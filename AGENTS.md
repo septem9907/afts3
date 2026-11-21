@@ -9,7 +9,7 @@ installable package (`src/afts3`) plus a Jupyter book (`book/`). Docs: `docs/int
 ```
 uv sync                              # install runtime + dev dependencies
 uv run pytest                        # unit, regression and integration tests
-uv run pytest --nbmake book          # execute the book notebooks
+uv run pytest --nbmake book book/solutions  # execute the book notebooks and solutions
 uv run ruff check src tests
 uv run black --check src tests
 uv run isort --check src tests

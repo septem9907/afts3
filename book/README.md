@@ -50,5 +50,10 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 
 | # | Notebook | AFTS chapters | Original file(s) |
 |---|----------|---------------|------------------|
+| **Part 0** | **Before you start** | | |
+| 00.1 | [How to use this book](00_1_how_to_use_this_book.ipynb) | — | — |
+| 00.2 | [Futures 101](00_2_futures_101.ipynb) | — | original CSVs (`tests/fixtures/csv/`) |
+| 00.3 | [A tour of the AFTS3 data](00_3_data_tour.ipynb) | — | original CSVs (`tests/fixtures/csv/`) |
+| 00.4 | [Honest expectations](00_4_honest_expectations.ipynb) | — | — |
 
 _Rows are added here as notebooks are written._
