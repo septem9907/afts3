@@ -44,8 +44,14 @@ def register(
     """
 
     def decorator(func: Callable[..., pd.Series]) -> Callable[..., pd.Series]:
-        params = tuple(p for p in inspect.signature(func).parameters if p != "inputs")
-        _RULES[name] = RuleEntry(func, needs_carry, params)
+        if name in _RULES:
+            raise ValueError(f"rule {name!r} already registered")
+        sig = inspect.signature(func).parameters
+        params = tuple(p for p in sig if p != "inputs")
+        empty = inspect.Parameter.empty
+        required = tuple(p for p in params if sig[p].default is empty)
+        defaults = {p: sig[p].default for p in params if sig[p].default is not empty}
+        _RULES[name] = RuleEntry(func, needs_carry, params, required, defaults)
         return func
 
     return decorator
