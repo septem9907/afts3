@@ -1,0 +1,83 @@
+"""Parse ``docs/chapter-map.md`` and inspect original scripts."""
+
+from __future__ import annotations
+
+import ast
+import importlib
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+
+@dataclass(frozen=True)
+class Row:
+    original: str
+    new: str
+    change: str
+    notes: str
+
+
+@dataclass
+class ChapterMap:
+    sections: dict[str, list[Row]] = field(default_factory=dict)
+    not_yet_ported: list[str] = field(default_factory=list)
+
+
+NOT_YET = "Not yet ported"
+
+
+def _cell(text: str) -> str:
+    return text.strip().strip("`").strip()
+
+
+def parse(path: Path) -> ChapterMap:
+    """Parse ``## file.py`` tables and the ``## Not yet ported`` list."""
+    cmap = ChapterMap()
+    current: str | None = None
+    for line in path.read_text().splitlines():
+        if line.startswith("## "):
+            current = line[3:].strip()
+            if current != NOT_YET:
+                cmap.sections[current] = []
+            continue
+        if current is None:
+            continue
+        stripped = line.strip()
+        if current == NOT_YET:
+            m = re.match(r"^[-*]\s+`?([\w.]+\.py)`?\s*$", stripped)
+            if m:
+                cmap.not_yet_ported.append(m.group(1))
+        elif stripped.startswith("|"):
+            cells = [c.strip() for c in stripped.strip("|").split("|")]
+            if len(cells) != 4 or cells[0] == "original" or set(cells[0]) <= set("-: "):
+                continue
+            cmap.sections[current].append(Row(*(_cell(c) for c in cells)))
+    return cmap
+
+
+def top_level_symbols(path: Path) -> set[str]:
+    """Names of top-level functions, classes and assigned constants in a script."""
+    names: set[str] = set()
+    for node in ast.parse(path.read_text()).body:
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            names.add(node.name)
+        elif isinstance(node, ast.Assign):
+            for t in node.targets:
+                names.update(n.id for n in ast.walk(t) if isinstance(n, ast.Name))
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            names.add(node.target.id)
+    return names
+
+
+def resolve_dotted(dotted: str) -> object:
+    """Import the longest module prefix of ``dotted`` then getattr the rest."""
+    parts = dotted.split(".")
+    for i in range(len(parts), 0, -1):
+        try:
+            obj = importlib.import_module(".".join(parts[:i]))
+        except ModuleNotFoundError:
+            continue
+        for attr in parts[i:]:
+            obj = getattr(obj, attr)
+        return obj
+    raise ImportError(f"cannot resolve {dotted}")

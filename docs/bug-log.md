@@ -1,0 +1,166 @@
+# Bug log
+
+## How to use this log
+
+This log records defects, suspicious behaviour and deliberate quirks found in Robert Carver's
+original AFTS example scripts (`legacy/afts_original/`), and what the refactored `afts3` package
+does about each. Line numbers refer to the files in `legacy/afts_original/`, which are read-only.
+
+- IDs: `BUG-nnn` (defect or suspected defect), `NOTE-nnn` (deliberate behaviour worth recording),
+  `MIG-nnn` (pandas-3 migration items, which change code but not intended results).
+- Resolution status: `candidate` (suspected, not yet verified or decided), `confirmed` (verified
+  against book text or logic), `fixed` (fixed in `afts3`, with a test), `kept` (original behaviour
+  retained on purpose), `open` (needs a decision). Pandas-3 items are additionally tagged `MIG`.
+- A fix is only claimed with a regression test named under "Fix location". Where a fix changes
+  results, the golden-master fixture is regenerated and flagged `fixed=<ID>`, and the "Effect on
+  results" field says by how much.
+- Do not add findings without evidence (book text, code comment or clear logic).
+
+### Entry template
+
+```
+### <ID> - <title>
+**Location:** original file:line, AFTS chapter
+**Symptom:** what goes wrong
+**Intended behaviour:** what was meant, with evidence (book text, code comment, logic)
+**Root cause:** why it happens
+**Resolution:** candidate | confirmed | fixed | kept | open  (+ MIG for pandas-3 items)
+**Fix location:** new module/function and the test proving it
+**Effect on results:** none | description / magnitude
+```
+
+## Summary
+
+| ID | File | One-line | Status |
+|---|---|---|---|
+| BUG-001 | chapter1.py:88 | `quant_ratio_lower` computed with the upper-ratio function | candidate |
+| BUG-002 | chapter1.py:190 | `demeaned_remove_zeros` mutates its input | candidate |
+| BUG-003 | chapter12.py:182 | `current_prices=` passed to a function that has no such parameter | candidate |
+| BUG-004 | chapter10.py:166, chapter15.py:221 | `ewm(span)` passes span as `com` | candidate |
+| BUG-005 | chapter16.py:150 | `ewm(30)` passes 30 as `com`, not span | candidate |
+| BUG-006 | chapter15.py:62, chapter26.py:471 | `ewm(5)` passes 5 as `com`, not span | open |
+| BUG-007 | chapter15.py:53-64, 99-112 | seasonal adjustment uses full-sample (forward-looking) average | candidate (proposed kept) |
+| BUG-008 | chapter30.py:48 | multipliers dict has key `edollar3` but instruments are `vix1/2/3` | candidate |
+| BUG-009 | chapter3.py:222 | `instrument_risk_ann_perc` is never defined (`NameError`) | confirmed |
+| NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate) | candidate (proposed kept) |
+| MIG-001 | various | pandas-3 migration group | candidate |
+
+## Entries
+
+### BUG-001 - quant_ratio_lower uses the upper ratio
+**Location:** `chapter1.py:88` (inside `calculate_stats`, lines 75-100); AFTS chapter 1. The correct
+helper `calculate_quant_ratio_lower` exists at line 176 and is never called.
+**Symptom:** The reported `quant_ratio_lower` is identical to `quant_ratio_upper`.
+**Intended behaviour:** Lower-tail quantile ratio. Evidence: a dedicated `calculate_quant_ratio_lower`
+function is defined and the result key is named `quant_ratio_lower`.
+**Root cause:** Copy/paste: line 88 calls `calculate_quant_ratio_upper`.
+**Resolution:** candidate
+**Fix location:** to be set when `chapter1` statistics are ported (analytics); a test will assert
+lower != upper on skewed data.
+**Effect on results:** Reported `quant_ratio_lower` changes. NB: the golden fixtures capture the
+buggy `quant_ratio_lower` (equal to the upper ratio); the regenerated fixture will be flagged `fixed=BUG-001`.
+
+### BUG-002 - demeaned_remove_zeros mutates its input
+**Location:** `chapter1.py:190-192`; AFTS chapter 1.
+**Symptom:** `x[x == 0] = np.nan` writes NaN into the caller's series.
+**Intended behaviour:** Return a demeaned copy with zeros treated as missing; the name and the
+return statement suggest a pure function.
+**Root cause:** In-place assignment on the argument (also unsafe under pandas-3 copy-on-write).
+**Resolution:** candidate
+**Fix location:** to be set when ported; a test will assert the input is unchanged.
+**Effect on results:** None on the return value; removes a side effect on callers' data.
+
+### BUG-003 - unexpected `current_prices` keyword
+**Location:** `chapter12.py:182` (`__main__`); the callee `calculate_position_series_given_variable_risk_for_dict`
+is defined in `chapter4.py:122-130` and has no `current_prices` parameter; AFTS chapter 12.
+**Symptom:** `TypeError: unexpected keyword argument 'current_prices'` when the script is run as written.
+**Intended behaviour:** Run the chapter 12 recipe; the argument is not needed by the callee.
+**Root cause:** Signature drift between chapter 4 and chapter 12.
+**Resolution:** candidate
+**Fix location:** to be set when chapter 12 is ported (backtest/chapters).
+**Effect on results:** None; the script fails before producing results.
+
+### BUG-004 - ewm(span) treated as centre of mass
+**Location:** `chapter10.py:166` (`smooth_carry = risk_adj_carry.ewm(span).mean()`), `chapter15.py:221`
+(`ewm(span)`, span = 20); AFTS chapters 10 and 15.
+**Symptom:** The first positional argument of `Series.ewm` is `com`, so the effective span is `2*span + 1`.
+**Intended behaviour:** Smooth carry with the span given (the variable is named `span`).
+**Root cause:** Missing `span=` keyword.
+**Resolution:** candidate
+**Fix location:** to be set when ported; use `ewm(span=span)` and a test comparing against a manual EWMA.
+**Effect on results:** Carry smoothing is roughly half as long as intended in the original; fixed results differ.
+
+### BUG-005 - ewm(30) in weighting smoothing
+**Location:** `chapter16.py:150` (`clipped_weighting.ewm(30).mean()`); AFTS chapter 16.
+**Symptom:** 30 is passed as `com`, i.e. span 61.
+**Intended behaviour:** Probably a 30-period span; the book text must be checked before deciding.
+**Root cause:** Missing `span=` keyword.
+**Resolution:** candidate
+**Fix location:** to be set when ported.
+**Effect on results:** Smoother weights than intended if a span of 30 was meant.
+
+### BUG-006 - ewm(5) in seasonal and equilibrium calculations
+**Location:** `chapter15.py:62` (`...ewm(5).mean().iloc[-1]`), `chapter26.py:471`
+(`adjusted_daily_prices.ewm(5).mean()`); AFTS chapters 15 and 26.
+**Symptom:** 5 is passed as `com` (span 11).
+**Intended behaviour:** Unclear; no comment or book evidence has been checked yet.
+**Root cause:** Missing `span=` keyword, or an intended `com` of 5.
+**Resolution:** open
+**Fix location:** to be set after a decision.
+**Effect on results:** Depends on the decision.
+
+### BUG-007 - forward-looking seasonal adjustment
+**Location:** `chapter15.py:53-64` (`calculate_average_seasonal`) and `chapter15.py:99-112`
+(`shift_seasonal_series`); AFTS chapter 15.
+**Symptom:** The average seasonal component is estimated over the full sample and applied to the
+whole history, so it uses future information.
+**Intended behaviour:** An illustrative seasonal adjustment recipe for the book; the chapter
+demonstrates the method rather than a tradeable backtest.
+**Root cause:** Design of the teaching example.
+**Resolution:** candidate (proposed: `kept`, as a teaching example, with a note in the notebook)
+**Fix location:** none unless decided otherwise.
+**Effect on results:** Backtests using this carry have look-ahead.
+
+### BUG-008 - edollar3 key in multipliers
+**Location:** `chapter30.py:48` (`multipliers = dict(vix1=1000, vix2=1000, edollar3=1000)`); AFTS chapter 30.
+**Symptom:** The script loads `vix1`, `vix2`, `vix3`, but the multipliers dict has an `edollar3` key and no `vix3`.
+**Intended behaviour:** A multiplier for each of the VIX instruments loaded just above (line 45).
+**Root cause:** Leftover key from a different instrument set.
+**Resolution:** candidate
+**Fix location:** to be set when chapter 30 is ported (config).
+**Effect on results:** Lookup of `vix3` would fail with `KeyError` as written.
+
+### BUG-009 - undefined instrument_risk_ann_perc
+**Location:** `chapter3.py:222` (`__main__`, `instrument_risk_ann_perc=instrument_risk_ann_perc[-1]`); AFTS chapter 3.
+**Symptom:** `NameError`: `instrument_risk_ann_perc` is never defined in the script.
+**Intended behaviour:** Pass the latest annualised vol estimate, i.e. `instrument_risk.iloc[-1]`.
+**Root cause:** Variable renamed or never defined.
+**Resolution:** confirmed
+**Fix location:** the golden-master harness for recipe 3 uses this workaround (recorded in
+`tests/fixtures/golden/3/meta.json`).
+**Effect on results:** None; the original fails before printing the minimum capital.
+
+### NOTE-001 - costs deflated by final volatility
+**Location:** `chapter5.py:177-178` (`final_stdev = stdev_daily_price[-1]`, `cost_deflator = stdev_daily_price / final_stdev`); AFTS chapter 5.
+**Symptom:** Historical costs are scaled by `vol_t / vol_last`, using the final value (future information).
+**Intended behaviour:** Deliberate: the book assumes costs proportional to volatility. Not a bug.
+**Root cause:** Method choice. See spec section 13, C2.
+**Resolution:** candidate (proposed: `kept`)
+**Fix location:** `backtest.costs`, default kept, with an optional non-look-ahead mode (planned).
+**Effect on results:** None by default.
+
+### MIG-001 - pandas-3 migrations (group)
+**Location:** throughout `legacy/afts_original/`.
+**Symptom:** Patterns that break or change meaning under pandas 3.
+**Intended behaviour:** Same numerical results as the original.
+**Root cause:** pandas API changes (positional `[]` fallback removed, offset aliases renamed,
+copy-on-write).
+**Resolution:** candidate (MIG); apply while porting each file:
+- positional `series[-1]` / `series[0]` becomes `.iloc[-1]` / `.iloc[0]`;
+- resample aliases `"Y"` / `"1M"` become `"YE"` / `"ME"`;
+- unnamed `ewm(x)` becomes named arguments (see BUG-004 to BUG-006 for the meaning decision);
+- no `pd.Series` subclass (`standardDeviation`); use a plain `Series` with a documented contract;
+- `reindex(method="ffill")` reviewed case by case;
+- no chained assignment.
+**Fix location:** per ported module, covered by its golden-master test.
+**Effect on results:** None intended.
