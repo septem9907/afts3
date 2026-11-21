@@ -25,6 +25,8 @@ DAILY_PRICES = TableSchema(
     "daily_prices", "date", {"adjusted": "float64", "current": "float64"}
 )
 HOURLY_PRICES = TableSchema("hourly_prices", "datetime", {"price": "float64"})
+# Note: the ``*_contract`` columns are nullable ``Int64``, so arithmetic on them
+# gives nullable ``Float64``; cast to ``float64`` at the consumer boundary.
 CARRY = TableSchema(
     "carry",
     "date",
@@ -115,6 +117,10 @@ def validate(df: pd.DataFrame, schema: TableSchema) -> None:
         t = df[schema.time_column]
         if t.isna().any():
             raise SchemaError(f"{schema.name}: null values in {schema.time_column!r}")
+        if schema.time_column == "date" and (t != t.dt.normalize()).any():
+            raise SchemaError(
+                f"{schema.name}: {schema.time_column!r} values must be at midnight"
+            )
         if t.duplicated().any():
             raise SchemaError(
                 f"{schema.name}: duplicate values in {schema.time_column!r}"

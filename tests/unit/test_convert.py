@@ -66,3 +66,28 @@ def test_convert_all_strict_names_missing_files(tmp_path):
     with pytest.raises(FileNotFoundError, match=r"us2\.csv") as exc:
         convert_all(CSV_FIXTURES, tmp_path)
     assert "vix3_carry.csv" in str(exc.value)
+
+
+def test_fx_late_stamps_floored_to_date_keep_last(tmp_path):
+    csv = tmp_path / "eur_fx.csv"
+    csv.write_text(
+        "index,price\n"
+        "2019-10-23,1.10\n"
+        "2019-10-24 00:00:00,1.11\n"
+        "2019-10-24 23:00:00,1.12\n"
+        "2019-10-25 23:00:00,1.13\n"
+    )
+    from afts3.data.convert import _fx
+
+    df = _fx(csv)
+    assert df["date"].tolist() == list(
+        pd.to_datetime(["2019-10-23", "2019-10-24", "2019-10-25"])
+    )
+    assert df["rate"].tolist() == [1.10, 1.12, 1.13]
+
+
+def test_stored_eur_fx_dates_are_all_midnight():
+    from afts3.data.parquet import ParquetRepository
+
+    idx = ParquetRepository().fx_rate("EUR").index
+    assert (idx == idx.normalize()).all()

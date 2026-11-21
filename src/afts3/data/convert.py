@@ -120,6 +120,11 @@ def _read_time_csv(path: Path, time_column: str) -> pd.DataFrame:
     df[time_column] = pd.to_datetime(df[time_column], format="ISO8601").astype(
         "datetime64[ns]"
     )
+    if time_column == "date":
+        # Daily tables are one row per date. Some source rows carry a late
+        # same-day stamp (BUG-010): floor to midnight, keep the last row per day.
+        df[time_column] = df[time_column].dt.normalize()
+        df = df.drop_duplicates(subset=time_column, keep="last").reset_index(drop=True)
     return df
 
 

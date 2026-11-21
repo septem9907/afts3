@@ -42,7 +42,10 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-007 | chapter15.py:53-64, 99-112 | seasonal adjustment uses full-sample (forward-looking) average | candidate (proposed kept) |
 | BUG-008 | chapter30.py:48 | multipliers dict has key `edollar3` but instruments are `vix1/2/3` | candidate |
 | BUG-009 | chapter3.py:222 | `instrument_risk_ann_perc` is never defined (`NameError`) | confirmed |
+| BUG-010 | eur_fx.csv, chapter4.py:87, chapter1.py `pd_readcsv` | EUR FX stamped 23:00 from 2019-10-24 freezes EURUSD under exact reindex | fixed |
 | NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate) | candidate (proposed kept) |
+| NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
+| NOTE-003 | `instrument_config.csv` | ETHANOL `SR_cost` = 14.38 is an outlier | kept |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
 ## Entries
@@ -140,6 +143,15 @@ demonstrates the method rather than a tradeable backtest.
 `tests/fixtures/golden/3/meta.json`).
 **Effect on results:** None; the original fails before printing the minimum capital.
 
+### BUG-010 - EUR FX stamped 23:00 freezes EURUSD
+**Location:** `eur_fx.csv` data + `chapter4.py:87` alignment (`reindex(adjusted.index).ffill()`) + `chapter1.py` `pd_readcsv(format="%Y-%m-%d")`.
+**Symptom:** From 2019-10-24 every EUR FX row is stamped 23:00 (787 rows to 2022-11-03; 2019-10-24 has both 00:00 and 23:00). The original's exact reindex therefore finds no FX row on any trading date and freezes EURUSD at 1.1101 from 2019-10-25 to 2022-11-03 (the true rate fell to about 0.98, roughly a 12% error in EUROSTX sizing and P&L) under pandas 1.x. Under pandas >= 2, `pd_readcsv` cannot even parse `eur_fx.csv` ("unconverted data remains").
+**Intended behaviour:** Daily FX on each trading date.
+**Root cause:** Late same-day snapshot stamps in the source file (Mon-Fri only) combined with an exact-match reindex.
+**Resolution:** fixed
+**Fix location:** `afts3.data.convert` (normalises `date` stamps to midnight, keeping the last row per day), `afts3.data.schemas.validate` (rejects non-midnight `date` values), `afts3.timeseries.align_to_index` (forward-fill from the last known value). Tests: `test_fx_late_stamps_floored_to_date_keep_last`, `test_stored_eur_fx_dates_are_all_midnight`, `test_validate_rejects_non_midnight_date_column`, `test_eur_fx_aligned_to_eurostx_dates`.
+**Effect on results:** EUR-denominated results (EUROSTX; chapter 25 recipes) differ from any frozen-FX run of the original; future EUR golden masters need a harness workaround citing BUG-010.
+
 ### NOTE-001 - costs deflated by final volatility
 **Location:** `chapter5.py:177-178` (`final_stdev = stdev_daily_price[-1]`, `cost_deflator = stdev_daily_price / final_stdev`); AFTS chapter 5.
 **Symptom:** Historical costs are scaled by `vol_t / vol_last`, using the final value (future information).
@@ -148,6 +160,24 @@ demonstrates the method rather than a tradeable backtest.
 **Resolution:** candidate (proposed: `kept`)
 **Fix location:** `backtest.costs`, default kept, with an optional non-look-ahead mode (planned).
 **Effect on results:** None by default.
+
+### NOTE-002 - carry calendar differs from price calendar
+**Location:** `*_carry.csv` vs `*.csv` data; `chapter10.py:173-180` (`ann_carry.ffill() / ann_price_vol.ffill()`); AFTS chapter 10.
+**Symptom:** SP500 carry has 261 dates that are not in the daily prices and GAS_US has 311 (mostly US holidays, where the price is NaN). US10 carry `price` equals the previous trading day's daily `current` on 9676 of 10096 overlapping days (stamped one business day late). SP500 carry ends 2022-09-09 while daily prices end 2022-09-30.
+**Intended behaviour:** Not stated; the data is passed through unchanged because golden masters depend on it.
+**Root cause:** Source data, not a code defect.
+**Resolution:** kept
+**Fix location:** none (data unchanged). The original computes carry forecasts on the union of the carry and price dates, forward-filling both; the port must reproduce that.
+**Effect on results:** None, if the port reproduces the union-then-ffill behaviour.
+
+### NOTE-003 - ETHANOL sr_cost outlier
+**Location:** `instrument_config.csv` (`SR_cost` column, ETHANOL row); AFTS chapter 5/Part II instrument selection.
+**Symptom:** ETHANOL `sr_cost` = 14.38 (every other instrument with a value is at most about 0.19).
+**Intended behaviour:** Unknown; looks like an outlier or a unit error in the source data.
+**Root cause:** Source data.
+**Resolution:** kept
+**Fix location:** none; passed through unchanged. Flag for Part II instrument selection.
+**Effect on results:** None yet; any cost-based instrument selection would treat ETHANOL as extremely expensive.
 
 ### MIG-001 - pandas-3 migrations (group)
 **Location:** throughout `legacy/afts_original/`.

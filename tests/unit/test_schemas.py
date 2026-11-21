@@ -77,3 +77,16 @@ def test_validate_rejects_stray_column():
     )
     with pytest.raises(SchemaError, match="unexpected"):
         validate(df, FX)
+
+
+def test_validate_rejects_non_midnight_date_column():
+    df = pd.DataFrame(
+        {
+            "date": pd.to_datetime(["2020-01-01 00:00", "2020-01-02 23:00"]).astype(
+                "datetime64[ns]"
+            ),
+            "rate": [1.0, 1.1],
+        }
+    )
+    with pytest.raises(SchemaError, match="midnight"):
+        validate(df, FX)
