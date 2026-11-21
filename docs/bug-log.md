@@ -43,7 +43,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-008 | chapter30.py:48 | multipliers dict has key `edollar3` but instruments are `vix1/2/3` | candidate |
 | BUG-009 | chapter3.py:222 | `instrument_risk_ann_perc` is never defined (`NameError`) | confirmed |
 | BUG-010 | eur_fx.csv, chapter4.py:87, chapter1.py `pd_readcsv` | EUR FX stamped 23:00 from 2019-10-24 freezes EURUSD under exact reindex | fixed |
-| NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate) | candidate (proposed kept) |
+| NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate) | kept |
 | NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
 | NOTE-003 | `instrument_config.csv` | ETHANOL `SR_cost` = 14.38 is an outlier | kept |
 | MIG-001 | various | pandas-3 migration group | candidate |
@@ -156,8 +156,8 @@ demonstrates the method rather than a tradeable backtest.
 **Symptom:** Historical costs are scaled by `vol_t / vol_last`, using the final value (future information).
 **Intended behaviour:** Deliberate: the book assumes costs proportional to volatility. Not a bug.
 **Root cause:** Method choice. See spec section 13, C2.
-**Resolution:** candidate (proposed: `kept`)
-**Fix location:** `backtest.costs`, default kept, with an optional non-look-ahead mode (planned).
+**Resolution:** kept
+**Fix location:** `afts3.trading.costs.deflated_cost_per_contract`, behaviour kept; covered by `tests/unit/test_costs.py::test_deflated_costs_scale_with_vol`.
 **Effect on results:** None by default.
 
 ### NOTE-002 - carry calendar differs from price calendar
