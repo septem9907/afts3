@@ -26,9 +26,7 @@ ALLOWED: dict[str, set[str]] = {
     "reporting": {"constants", "analytics", "timeseries"},
     # engine takes a StrategyConfig (Task 6), so backtest may import config.models
     "backtest": (_ALL - {"backtest"}) | {"config"},
-    "config": {
-        "constants", "instruments", "forecasts", "trading", "backtest", "timeseries",
-    },
+    "config": {"constants", "instruments", "forecasts", "trading", "timeseries"},
     "chapters": _ALL | {"config", "reporting"},
 }  # fmt: skip
 PARQUET = "afts3.data.parquet"
