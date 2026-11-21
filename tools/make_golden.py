@@ -1,0 +1,81 @@
+"""Generate golden-master fixtures by running the ORIGINAL scripts from `main`.
+
+Usage: python tools/make_golden.py [recipes...] [--all]
+"""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import subprocess
+import sys
+import tempfile
+import uuid
+from collections.abc import Callable
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+ALL_RECIPES = [str(i) for i in range(1, 12)]
+
+
+class GoldenError(RuntimeError):
+    """Raised when a golden-master recipe cannot be generated."""
+
+
+def run_in_legacy_env(worktree: Path, recipes: list[str], out_dir: Path) -> None:
+    """Run the harness under the legacy (pandas 2) environment."""
+    harness = REPO_ROOT / "tools" / "golden" / "run_harness.py"
+    cmd = [
+        "uv", "run", "--no-project", "--python", "3.12",
+        "--with", "pandas>=2.2,<3", "--with", "scipy",
+        "--with", "matplotlib", "--with", "pyarrow",
+        "python", str(harness),
+        "--source", str(worktree), "--out", str(Path(out_dir).resolve()),
+        *recipes,
+    ]  # fmt: skip
+    result = subprocess.run(cmd, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip() or result.stdout.strip())
+
+
+def _git(*args: str) -> None:
+    subprocess.run(["git", *args], cwd=REPO_ROOT, check=True, capture_output=True)
+
+
+def generate(
+    recipes: list[str],
+    out_dir: Path,
+    runner: Callable[[Path, list[str], Path], None] = run_in_legacy_env,
+) -> None:
+    worktree = Path(tempfile.gettempdir()) / f"afts3-golden-{uuid.uuid4().hex}"
+    _git("worktree", "add", "--detach", str(worktree), "main")
+    try:
+        for recipe in recipes:
+            try:
+                runner(worktree, [recipe], Path(out_dir))
+            except Exception as exc:
+                raise GoldenError(f"recipe '{recipe}' failed: {exc}") from exc
+    finally:
+        try:
+            _git("worktree", "remove", "--force", str(worktree))
+        except subprocess.CalledProcessError:
+            shutil.rmtree(worktree, ignore_errors=True)
+            _git("worktree", "prune")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("recipes", nargs="*")
+    parser.add_argument("--all", action="store_true", help="recipes 1-11")
+    parser.add_argument(
+        "--out", type=Path, default=REPO_ROOT / "tests" / "fixtures" / "golden"
+    )
+    args = parser.parse_args(argv)
+    recipes = ALL_RECIPES if args.all or not args.recipes else args.recipes
+    generate(recipes, out_dir=args.out)
+    print(f"generated golden fixtures for recipes {', '.join(recipes)} in {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
