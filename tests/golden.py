@@ -34,6 +34,17 @@ def assert_matches_golden(
         assert list(expected.columns) == list(actual.columns) or (
             expected.shape[1] == 1 and actual.shape[1] == 1
         ), f"{name}: columns differ"
+        missing = expected.index.difference(actual.index)
+        assert missing.empty, (
+            f"{name}: {len(missing)} golden dates missing from result, "
+            f"e.g. {list(missing[:5])}"
+        )
+        extra = actual.loc[actual.index.difference(expected.index)]
+        spurious = extra[extra.notna().any(axis=1)]
+        assert spurious.empty, (
+            f"{name}: {len(spurious)} non-NaN rows outside the golden index, "
+            f"e.g. {spurious.head(5).to_dict()}"
+        )
         actual = actual.reindex(expected.index)
         expected = expected.set_axis(actual.columns, axis=1)
         pd.testing.assert_frame_equal(
