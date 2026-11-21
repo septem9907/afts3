@@ -88,6 +88,7 @@ afts3/
 ├── src/afts3/
 │   ├── __init__.py
 │   ├── constants.py          # BUSINESS_DAYS_IN_YEAR=256, FORECAST_CAP=20, AVG_ABS_FORECAST=10 …
+│   ├── timeseries.py         # align_to_index (added after the M0 review)
 │   ├── data/
 │   │   ├── repository.py     # MarketDataRepository protocol
 │   │   ├── parquet.py        # ParquetRepository (default)
@@ -161,6 +162,7 @@ afts3/
 constants ← instruments ← data
 analytics, risk ← forecasts ← portfolio, trading ← backtest ← config/chapters ← cli
 reporting depends on analytics only; nothing in the core imports reporting, cli or data.parquet.
+timeseries (alignment helpers) depends only on pandas and may be imported by every layer.
 ```
 
 Calculation modules receive data as arguments; only `backtest.engine`, `chapters`, `cli` and notebooks
@@ -314,9 +316,10 @@ Applied everywhere and checked by tests/linting:
 
 1. Positional access via `.iloc` (`s.iloc[-1]`), never `s[-1]` on a date index.
 2. No chained assignment; write `s = s.where(...)` or `df.loc[mask, col] = ...` (copy-on-write).
-3. Alignment with explicit `reindex(index).ffill()` instead of `reindex(..., method="ffill")` where
-   semantics differ for non-monotonic or duplicate indexes; keep `method="ffill"` only when equivalent and
-   tested.
+3. Sparse series (FX, carry-derived values) are aligned to a target index with
+   `afts3.timeseries.align_to_index(series, index)` (union, forward-fill, then select the target dates).
+   Never an exact `reindex(index).ffill()`, which drops values stamped off the target dates (amended
+   after the M0 review; see BUG-010).
 4. Always name EWM parameters: `ewm(span=...)`, `ewm(com=...)`.
 5. No subclassing `pd.Series`/`pd.DataFrame` for domain types.
 6. String columns rely on the pandas 3 default string dtype; instrument codes are not used as numeric.
@@ -351,7 +354,7 @@ Pandas-3 migrations are logged once as a group entry (`MIG-001`), not as bugs.
 1. **`legacy/afts_original/`**: copy of the 36 original `.py` files from `main` (no CSVs; ignored by
    package, lint and format). Header `README.md` says it is read-only and not runnable from here.
 2. **`docs/chapter-map.md`**: per original file, a table `original symbol | new location | change` where
-   change ∈ {same, renamed, merged, generalised, split, replaced-by-config, dropped (reason)}; plus a
+   change ∈ {same, renamed, merged, generalised, split, replaced, replaced-by-config, dropped (reason)}; plus a
    reverse index per new module. The map is a Markdown file with a fixed table format so a test can
    parse it.
 3. **`tests/traceability/test_chapter_map.py`**: parses all top-level `def`/`class` in

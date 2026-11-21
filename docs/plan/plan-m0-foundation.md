@@ -248,7 +248,7 @@ def test_root_from_env_and_other_cwd(tmp_path, monkeypatch):
 
 def test_usd_fx_is_constant_one():
     idx = pd.date_range("2000-01-03", periods=3, freq="B")
-    assert ParquetRepository().fx_rate("USD").reindex(idx, method="ffill").eq(1.0).all()
+    assert align_to_index(ParquetRepository().fx_rate("USD"), idx).eq(1.0).all()   # amended after M0 review
 
 def test_catalogue_resolves_series_codes():
     cat = ParquetRepository().catalogue()
