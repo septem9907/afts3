@@ -63,5 +63,12 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | 01.3 | [Risk targeting with a fixed volatility](01_3_fixed_risk_targeting.ipynb) | 2 | `chapter2.py` |
 | 01.4 | [Estimating volatility that changes](01_4_variable_volatility.ipynb) | 3 | `chapter3.py` |
 | 01.5 | [Position sizing, minimum capital and turnover](01_5_position_sizing_and_minimum_capital.ipynb) | 2–3 | `chapter2.py`, `chapter3.py`, `chapter4.py` (`minimum_capital_for_sub_strategy`) |
+| **Part III** | **Trend following** | | |
+| 03.1 | [Trend filter: long only](03_1_trend_filter_long_only.ipynb) | 5 | `chapter5.py` |
+| 03.2 | [Trading costs and why they matter](03_2_trading_costs.ipynb) | 5 | `chapter5.py` |
+| 03.3 | [Long and short trend](03_3_long_short_trend.ipynb) | 6 | `chapter6.py` |
+| 03.4 | [Forecasts: scaling and capping](03_4_forecasts_scaling_capping.ipynb) | 7 | `chapter7.py` |
+| 03.5 | [Buffering: trading less](03_5_buffering.ipynb) | 8 | `chapter8.py` |
+| 03.6 | [Multiple trend speeds and the FDM](03_6_multiple_speeds_and_fdm.ipynb) | 9 | `chapter9.py` |
 
 _Rows are added here as notebooks are written._
