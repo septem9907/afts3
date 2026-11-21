@@ -24,7 +24,8 @@ ALLOWED: dict[str, set[str]] = {
         "constants", "analytics", "risk", "forecasts", "instruments", "timeseries",
     },
     "reporting": {"constants", "analytics", "timeseries"},
-    "backtest": _ALL - {"backtest"},
+    # engine takes a StrategyConfig (Task 6), so backtest may import config.models
+    "backtest": (_ALL - {"backtest"}) | {"config"},
     "config": {
         "constants", "instruments", "forecasts", "trading", "backtest", "timeseries",
     },
