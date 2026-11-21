@@ -222,3 +222,16 @@ def run_recipe(
         return recipe.runner(repo)
     assert recipe.config is not None
     return _chapter_result(run_backtest(load_config(recipe.config), repo))
+
+
+def backtest_as_chapter_result(result: BacktestResult) -> ChapterResult:
+    """Adapt a ``BacktestResult`` to a ``ChapterResult`` for reporting.
+
+    AFTS: new
+    """
+    outputs: dict[str, pd.Series | pd.DataFrame] = {
+        f"perc_return__{code}": result.instrument_returns[code]
+        for code in result.instrument_returns.columns
+    }
+    outputs["perc_return_agg"] = result.portfolio_returns
+    return ChapterResult(outputs=outputs, stats=result.stats, backtest=result)

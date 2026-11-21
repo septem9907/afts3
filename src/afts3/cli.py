@@ -5,6 +5,8 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from afts3 import __version__
 
 
@@ -20,6 +22,17 @@ def build_parser() -> argparse.ArgumentParser:
     convert.add_argument("--source", type=Path, required=True)
     convert.add_argument("--dest", type=Path, required=True)
     convert.set_defaults(func=_run_convert)
+    sub.add_parser("chapters", help="list chapter recipes").set_defaults(
+        func=_run_chapters
+    )
+    chapter = sub.add_parser("chapter", help="run a chapter recipe")
+    chapter.add_argument("id")
+    chapter.add_argument("--out", type=Path, default=None)
+    chapter.set_defaults(func=_run_chapter)
+    backtest = sub.add_parser("backtest", help="run a YAML strategy config")
+    backtest.add_argument("config", type=Path)
+    backtest.add_argument("--out", type=Path, default=None)
+    backtest.set_defaults(func=_run_backtest)
     return parser
 
 
@@ -32,6 +45,68 @@ def _run_convert(args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     print(f"wrote {len(written)} files to {args.dest}")
+    return 0
+
+
+def _run_chapters(args: argparse.Namespace) -> int:
+    from afts3.chapters import RECIPES
+
+    print(f"{'id':>3}  {'title':<32} {'AFTS ch':>7}  original files")
+    for rid in sorted(RECIPES, key=int):
+        r = RECIPES[rid]
+        print(
+            f"{rid:>3}  {r.title:<32} {r.afts_chapter!s:>7}  "
+            f"{', '.join(r.original_files)}"
+        )
+    return 0
+
+
+def _run_chapter(args: argparse.Namespace) -> int:
+    from afts3.chapters import RECIPES, run_recipe
+    from afts3.reporting.report import write_report
+
+    recipe = RECIPES.get(str(args.id))
+    if recipe is None:
+        ids = ", ".join(sorted(RECIPES, key=int))
+        print(f"error: unknown chapter {args.id!r}; valid ids: {ids}", file=sys.stderr)
+        return 2
+    out = args.out if args.out is not None else Path("outputs") / f"chapter-{args.id}"
+    try:
+        result = run_recipe(recipe.id)
+    except (FileNotFoundError, ValueError, ValidationError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    info = {
+        "Recipe": recipe.id,
+        "Title": recipe.title,
+        "AFTS chapter": str(recipe.afts_chapter),
+        "Original files": ", ".join(recipe.original_files),
+    }
+    path = write_report(result, out, f"Chapter {recipe.id}: {recipe.title}", info)
+    print(f"wrote {path}")
+    return 0
+
+
+def _run_backtest(args: argparse.Namespace) -> int:
+    from afts3.backtest.engine import run_backtest
+    from afts3.chapters import backtest_as_chapter_result
+    from afts3.config.models import load_config
+    from afts3.data.parquet import ParquetRepository
+    from afts3.reporting.report import write_report
+
+    out = args.out if args.out is not None else Path("outputs") / args.config.stem
+    try:
+        result = run_backtest(load_config(args.config), ParquetRepository())
+    except (FileNotFoundError, ValueError, ValidationError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    path = write_report(
+        backtest_as_chapter_result(result),
+        out,
+        f"Backtest: {args.config.stem}",
+        {"Config": str(args.config)},
+    )
+    print(f"wrote {path}")
     return 0
 
 
