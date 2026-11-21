@@ -8,7 +8,7 @@ table with the header `| original | new | change | notes |`:
 
 - `original`: a top-level function, class or constant in the original script.
 - `new`: dotted path of the new location (e.g. `afts3.risk.vol.ewma_vol`), or `—` for `dropped`.
-- `change`: one of `same`, `renamed`, `merged`, `generalised`, `split`, `replaced-by-config`, `dropped`.
+- `change`: one of `same`, `renamed`, `merged`, `generalised`, `split`, `replaced`, `replaced-by-config`, `dropped`.
   `dropped` requires an explanation in `notes`.
 - `notes`: anything worth knowing, e.g. a bug-log ID.
 

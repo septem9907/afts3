@@ -55,7 +55,6 @@ def test_show_stats_shapes():
 
 def test_setup_plotting_keeps_backend():
     import matplotlib
-
     from _helpers import setup_plotting
 
     before = matplotlib.get_backend()

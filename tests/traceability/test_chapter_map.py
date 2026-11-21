@@ -11,6 +11,7 @@ CHANGES = {
     "merged",
     "generalised",
     "split",
+    "replaced",
     "replaced-by-config",
     "dropped",
 }

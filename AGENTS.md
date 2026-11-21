@@ -10,14 +10,14 @@ installable package (`src/afts3`) plus a Jupyter book (`book/`). Docs: `docs/int
 uv sync                              # install runtime + dev dependencies
 uv run pytest                        # unit, regression and integration tests
 uv run pytest --nbmake book book/solutions  # execute the book notebooks and solutions
-uv run ruff check src tests
-uv run black --check src tests
-uv run isort --check src tests
+uv run ruff check src tests tools
+uv run black --check src tests tools
+uv run isort --check-only src tests tools
 ```
 
 Python >=3.12, pandas >=3.1. Black, isort and ruff all use 88 columns. `legacy/` and `book/`
-are excluded from linting. The original root `chapterN.py` scripts are being moved to
-`legacy/`; do not edit them.
+are excluded from linting. The original `chapterN.py` scripts live in
+`legacy/afts_original/` (the full original CSVs are on branch `main`); do not edit them.
 
 ## Rules
 
@@ -32,5 +32,9 @@ are excluded from linting. The original root `chapterN.py` scripts are being mov
   (golden master fixture, read original and log suspected bugs in the bug log, TDD new
   functions with an `AFTS:` docstring line, regression test, update the chapter map, write
   notebooks, commit on `develop`). Deviations from original behaviour must cite a bug ID.
-- Licence: the code is GPL-3.0; keep the GPL notice in ported source files.
+- Licence: the code is GPL-3.0. The first lines of every module derived from original code
+  must carry this notice (NFR-07), exactly:
+  `Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.`
+- FX and other sparse series are aligned to a price index with
+  `afts3.timeseries.align_to_index`, never an exact `reindex(...).ffill()`.
 - Work on `develop`; never commit to `main`.

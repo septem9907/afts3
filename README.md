@@ -17,7 +17,7 @@ uv run afts3 --version
 - Intent: [docs/intent/intent-afts3.md](docs/intent/intent-afts3.md)
 - Spec: [docs/spec/spec-afts3.md](docs/spec/spec-afts3.md)
 - Roadmap: [docs/plan/plan-afts3.md](docs/plan/plan-afts3.md)
-- Book: `book/` (added in later milestones; run with `uv run pytest --nbmake book`)
+- Book: `book/` (notebooks; execute with `uv run pytest --nbmake book book/solutions`)
 
 ## Licence and data provenance
 
