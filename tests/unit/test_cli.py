@@ -7,9 +7,39 @@ def test_version_flag(capsys):
     assert __version__ in capsys.readouterr().out
 
 
-def test_data_convert_subcommand(tmp_path):
+def test_data_convert_fails_on_incomplete_source(tmp_path, capsys):
     from tests.conftest import REPO_ROOT
 
     src = REPO_ROOT / "tests" / "fixtures" / "csv"
-    assert main(["data", "convert", "--source", str(src), "--dest", str(tmp_path)]) == 0
-    assert (tmp_path / "instruments" / "catalogue.parquet").exists()
+    assert main(["data", "convert", "--source", str(src), "--dest", str(tmp_path)]) == 2
+    assert "missing source files" in capsys.readouterr().err
+
+
+def test_data_convert_subcommand_full_source(tmp_path):
+    from afts3.data.convert import _plan
+
+    src = tmp_path / "src"
+    src.mkdir()
+    from tests.conftest import REPO_ROOT
+
+    fixtures = REPO_ROOT / "tests" / "fixtures" / "csv"
+    for name, _, _ in _plan():
+        # the 7-file fixture set is only partial; reuse a fixture of the same kind
+        kind = (
+            "sp500_hourly.csv"
+            if name.endswith("_hourly.csv")
+            else (
+                "us10_carry.csv"
+                if name.endswith("_carry.csv")
+                else (
+                    "us5.csv"
+                    if name.startswith(("sp500", "eurostx", "us", "gas", "vix"))
+                    and name != "us10_carry.csv"
+                    else name
+                )
+            )
+        )
+        (src / name).write_bytes((fixtures / kind).read_bytes())
+    out = tmp_path / "out"
+    assert main(["data", "convert", "--source", str(src), "--dest", str(out)]) == 0
+    assert (out / "instruments" / "catalogue.parquet").exists()

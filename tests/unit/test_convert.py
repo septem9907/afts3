@@ -1,4 +1,5 @@
 import pandas as pd
+import pytest
 
 from afts3.data.convert import build_catalogue, convert_all
 from afts3.data.schemas import (
@@ -16,7 +17,7 @@ CSV_FIXTURES = REPO_ROOT / "tests" / "fixtures" / "csv"
 
 
 def test_carry_keeps_partial_rows(tmp_path):
-    convert_all(CSV_FIXTURES, tmp_path)
+    convert_all(CSV_FIXTURES, tmp_path, allow_missing=True)
     df = pd.read_parquet(tmp_path / "carry" / "us10.parquet")
     validate(df, CARRY)
     assert str(df["price_contract"].dtype) == "Int64"
@@ -26,14 +27,14 @@ def test_carry_keeps_partial_rows(tmp_path):
 
 
 def test_daily_renames_underlying_and_handles_column_order(tmp_path):
-    convert_all(CSV_FIXTURES, tmp_path)
+    convert_all(CSV_FIXTURES, tmp_path, allow_missing=True)
     df = pd.read_parquet(tmp_path / "prices" / "daily" / "us5.parquet")
     assert list(df.columns) == ["date", "adjusted", "current"]
     validate(df, DAILY_PRICES)
 
 
 def test_other_tables_convert_and_validate(tmp_path):
-    written = convert_all(CSV_FIXTURES, tmp_path)
+    written = convert_all(CSV_FIXTURES, tmp_path, allow_missing=True)
     names = {p.relative_to(tmp_path).as_posix() for p in written}
     assert "prices/daily/sp500_micro.parquet" in names
     assert "prices/hourly/sp500_micro.parquet" in names
@@ -59,3 +60,9 @@ def test_catalogue_contains_series_and_config_codes():
     row = cat.set_index("instrument_code").loc["US10"]
     assert row["multiplier"] == 1000 and row["ib_symbol"] == "ZN"
     assert row["sr_cost"] > 0
+
+
+def test_convert_all_strict_names_missing_files(tmp_path):
+    with pytest.raises(FileNotFoundError, match=r"us2\.csv") as exc:
+        convert_all(CSV_FIXTURES, tmp_path)
+    assert "vix3_carry.csv" in str(exc.value)

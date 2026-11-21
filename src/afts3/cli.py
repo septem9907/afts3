@@ -1,6 +1,7 @@
 """Command-line entry point. Later tasks register sub-commands on the parser."""
 
 import argparse
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -25,7 +26,11 @@ def build_parser() -> argparse.ArgumentParser:
 def _run_convert(args: argparse.Namespace) -> int:
     from afts3.data.convert import convert_all
 
-    written = convert_all(args.source, args.dest)
+    try:
+        written = convert_all(args.source, args.dest)
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
     print(f"wrote {len(written)} files to {args.dest}")
     return 0
 

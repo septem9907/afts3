@@ -201,29 +201,50 @@ def build_catalogue(instrument_config_csv: Path) -> pd.DataFrame:
     return df
 
 
-def convert_all(source: Path, dest: Path) -> list[Path]:
-    """Convert every known CSV found in ``source`` into Parquet under ``dest``.
+HOURLY_STEMS = ("sp500", "us2", "us10")
 
-    Missing source files are skipped. Returns the list of files written.
-    """
-    source, dest = Path(source), Path(dest)
-    written: list[Path] = []
 
-    def convert(csv_name: str, reader, rel: str) -> None:
-        path = source / csv_name
-        if path.exists():
-            written.append(_write(reader(path), dest / rel))
-
+def _plan() -> list[tuple[str, object, str]]:
+    """Every expected (source csv name, reader, relative parquet path)."""
+    plan: list[tuple[str, object, str]] = []
     for stem, code in SERIES_MAP.items():
         fname = code.lower()
-        convert(f"{stem}.csv", _daily, f"prices/daily/{fname}.parquet")
-        convert(f"{stem}_hourly.csv", _hourly, f"prices/hourly/{fname}.parquet")
-        convert(f"{stem}_carry.csv", _carry, f"carry/{fname}.parquet")
-    convert("eur_fx.csv", _fx, "fx/eurusd.parquet")
-    convert(
-        "example_instrument_returns.csv",
-        _returns,
-        "returns/example_instrument_returns.parquet",
+        plan.append((f"{stem}.csv", _daily, f"prices/daily/{fname}.parquet"))
+        if stem in HOURLY_STEMS:
+            plan.append(
+                (f"{stem}_hourly.csv", _hourly, f"prices/hourly/{fname}.parquet")
+            )
+        plan.append((f"{stem}_carry.csv", _carry, f"carry/{fname}.parquet"))
+    plan.append(("eur_fx.csv", _fx, "fx/eurusd.parquet"))
+    plan.append(
+        (
+            "example_instrument_returns.csv",
+            _returns,
+            "returns/example_instrument_returns.parquet",
+        )
     )
-    convert("instrument_config.csv", build_catalogue, "instruments/catalogue.parquet")
-    return written
+    plan.append(
+        ("instrument_config.csv", build_catalogue, "instruments/catalogue.parquet")
+    )
+    return plan
+
+
+def convert_all(source: Path, dest: Path, *, allow_missing: bool = False) -> list[Path]:
+    """Convert the original CSVs in ``source`` into Parquet under ``dest``.
+
+    Raises ``FileNotFoundError`` naming every missing expected source file,
+    unless ``allow_missing`` is true (then missing files are skipped).
+    Returns the list of files written.
+    """
+    source, dest = Path(source), Path(dest)
+    plan = _plan()
+    missing = [name for name, _, _ in plan if not (source / name).exists()]
+    if missing and not allow_missing:
+        raise FileNotFoundError(
+            f"missing source files in {source}: {', '.join(missing)}"
+        )
+    return [
+        _write(reader(source / name), dest / rel)
+        for name, reader, rel in plan
+        if (source / name).exists()
+    ]

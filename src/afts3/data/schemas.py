@@ -70,9 +70,7 @@ EXAMPLE_RETURNS = TableSchema("example_returns", "date", {"*": "float64"})
 
 def _dtype_ok(series: pd.Series, expected: str) -> bool:
     if expected == "datetime64[ns]":
-        # any resolution is accepted on validation (pandas 3 infers us/s);
-        # the converter itself writes nanoseconds.
-        return series.dtype.kind == "M" and getattr(series.dtype, "tz", None) is None
+        return str(series.dtype) == "datetime64[ns]"
     if expected == "string":
         return pd.api.types.is_string_dtype(series.dtype) and not (
             series.dtype == object
@@ -108,6 +106,11 @@ def validate(df: pd.DataFrame, schema: TableSchema) -> None:
                     f"{schema.name}: column {col!r} has dtype {df[col].dtype}, "
                     f"expected {wildcard}"
                 )
+    if wildcard is None:
+        allowed = set(expected) | schema.optional
+        stray = [c for c in df.columns if c not in allowed]
+        if stray:
+            raise SchemaError(f"{schema.name}: unexpected columns {stray}")
     if schema.time_column is not None:
         t = df[schema.time_column]
         if t.isna().any():
