@@ -27,8 +27,8 @@ _helpers.setup_plotting()
 # |---|---|
 # | AFTS chapter | e.g. Chapter 4 |
 # | Original file | e.g. `legacy/afts_original/...` |
-# | `afts3` modules | e.g. `afts3.volatility` |
-# | Recipe id | e.g. `R-04-01` |
+# | `afts3` modules | e.g. `afts3.risk.volatility` |
+# | Recipe id | e.g. `1` (recipes are numbered 1–30) |
 
 # %% [markdown]
 # ## Why this matters

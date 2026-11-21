@@ -27,7 +27,7 @@ _helpers.setup_plotting()
 # Worked answers to the exercises in `00_2_futures_101`. Try them yourself first!
 
 # %%
-from afts3.data.repository import ParquetRepository
+from afts3.data.parquet import ParquetRepository
 
 repo = ParquetRepository()
 prices = repo.daily_prices("SP500_micro")

@@ -29,7 +29,7 @@ _helpers.setup_plotting()
 # %%
 import pandas as pd
 
-from afts3.data.repository import ParquetRepository
+from afts3.data.parquet import ParquetRepository
 
 repo = ParquetRepository()
 catalogue = repo.catalogue()

@@ -27,8 +27,8 @@ _helpers.setup_plotting()
 # | | |
 # |---|---|
 # | AFTS chapter | — (background for Chapter 1) |
-# | Original file | the price CSVs used by `legacy/afts_original/chapter1.py` onwards (kept in `tests/fixtures/csv/`) |
-# | `afts3` modules | `afts3.data.repository`, `afts3.instruments` |
+# | Original file | the price CSVs used by `legacy/afts_original/chapter1.py` onwards (full originals are on branch `main`, e.g. `git show main:sp500.csv`; `tests/fixtures/csv/` holds 30-row excerpts for tests) |
+# | `afts3` modules | `afts3.data.parquet`, `afts3.instruments` |
 # | Recipe id | — |
 
 # %% [markdown]
@@ -81,7 +81,7 @@ _helpers.setup_plotting()
 #
 # To open a position you do **not** pay the notional value. You deposit **margin**: a
 # good-faith deposit held by your broker, typically a small fraction of the notional
-# (often somewhere around 5–15%; it varies by contract and broker and changes over time).
+# (a common pattern is somewhere around 5–15%; it varies by contract and broker and changes over time).
 # Every day the exchange **marks to market**: your account is credited with gains or
 # debited with losses in cash. If losses eat into the margin, your broker asks for more
 # money (a **margin call**) or closes your position.
@@ -118,7 +118,7 @@ _helpers.setup_plotting()
 # %%
 import matplotlib.pyplot as plt
 
-from afts3.data.repository import ParquetRepository
+from afts3.data.parquet import ParquetRepository
 
 repo = ParquetRepository()
 prices = repo.daily_prices("SP500_micro")

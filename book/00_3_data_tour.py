@@ -28,8 +28,8 @@ _helpers.setup_plotting()
 # | | |
 # |---|---|
 # | AFTS chapter | — (the data used throughout) |
-# | Original file | the CSVs read by `legacy/afts_original/chapter*.py` (kept in `tests/fixtures/csv/`) |
-# | `afts3` modules | `afts3.data.repository`, `afts3.instruments` |
+# | Original file | the CSVs read by `legacy/afts_original/chapter*.py` (full originals are on branch `main`, e.g. `git show main:sp500.csv`; `tests/fixtures/csv/` holds 30-row excerpts for tests) |
+# | `afts3` modules | `afts3.data.parquet`, `afts3.instruments`, `afts3.timeseries` |
 # | Recipe id | — |
 
 # %% [markdown]
@@ -72,7 +72,8 @@ _helpers.setup_plotting()
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from afts3.data.repository import ParquetRepository
+from afts3.data.parquet import ParquetRepository
+from afts3.timeseries import align_to_index
 
 repo = ParquetRepository()
 print("data folder:", repo.root)
@@ -261,17 +262,18 @@ _checks.check_true(
 # ## The library way
 #
 # Converting a price series to dollars works the same way for every currency. FX rates
-# are not stored on exactly the same days as prices (and some FX timestamps are at 23:00
-# rather than midnight), so we **reindex** the rate to the price dates and
-# **forward-fill**: each price day uses the most recent rate known at that time. For USD
-# the single 1.0 is forward-filled to every date.
+# are not stored on exactly the same days as prices, so we use `align_to_index`: each price
+# day gets the most recent rate known at or before that day. For USD the single 1.0 is
+# carried forward to every date. (The original EUR file stamped many rows at 23:00 rather
+# than midnight, which would have frozen the rate under an exact join; the converter now
+# normalises those stamps to midnight, see BUG-010 in the bug log.)
 
 # %%
 def notional_usd(code: str) -> pd.Series:
     """Notional value of one contract in US dollars, every day."""
     instrument = catalogue.get(code)
     current = repo.daily_prices(code)["current"]
-    fx = repo.fx_rate(instrument.currency).reindex(current.index, method="ffill")
+    fx = align_to_index(repo.fx_rate(instrument.currency), current.index)
     return current * instrument.multiplier * fx
 
 
@@ -301,8 +303,8 @@ _helpers.show_stats(
 # - **Using codes that do not exist.** The old names (`sp500`, `gas`, `vix1`) are gone. The
 #   repository raises a `KeyError` that lists the available codes.
 # - **Forgetting currency.** A EUROSTX profit of 100 is 100 euros, not dollars.
-# - **Exact date matching for FX.** Joining FX on identical timestamps would drop the
-#   23:00 rows; reindex with `method="ffill"` instead.
+# - **Exact date matching for FX.** Joining FX on identical timestamps leaves gaps (or
+#   all-NaN for USD); use `align_to_index`, which forward-fills from the last known rate.
 
 # %% [markdown]
 # ## Recap

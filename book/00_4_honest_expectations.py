@@ -29,14 +29,14 @@ _helpers.setup_plotting()
 # |---|---|
 # | AFTS chapter | — (themes from the Introduction and Chapters 1–2) |
 # | Original file | — |
-# | `afts3` modules | `afts3.data.repository`, `afts3.constants` |
+# | `afts3` modules | `afts3.data.parquet`, `afts3.constants` |
 # | Recipe id | — |
 
 # %% [markdown]
 # ## Why this matters
 #
-# Most retail traders who lose money do not lose it because their idea was bad, but
-# because they took far too much risk, paid too much in costs, or believed a backtest that
+# A common pattern among traders who lose money is that the idea was not the problem:
+# they took far too much risk, paid too much in costs, or believed a backtest that
 # was too good to be true.
 #
 # > **This is not financial advice. Nothing in this book is a recommendation to trade.
@@ -116,7 +116,7 @@ import numpy as np
 import pandas as pd
 
 from afts3.constants import BUSINESS_DAYS_IN_YEAR, ROOT_BDAYS_INYEAR
-from afts3.data.repository import ParquetRepository
+from afts3.data.parquet import ParquetRepository
 
 repo = ParquetRepository()
 prices = repo.daily_prices("SP500_micro")

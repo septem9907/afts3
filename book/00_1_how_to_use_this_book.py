@@ -234,7 +234,7 @@ _checks.check_close(ewm_last, prices.ewm(span=3, adjust=False).mean().iloc[-1], 
 # notebook 00.2 on, you will load real market data with the `afts3` package:
 #
 # ```python
-# from afts3.data.repository import ParquetRepository
+# from afts3.data.parquet import ParquetRepository
 # repo = ParquetRepository()
 # repo.daily_prices("SP500_micro")
 # ```

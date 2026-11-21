@@ -7,22 +7,31 @@ SRC = REPO_ROOT / "src"
 
 _ALL = {
     "constants", "instruments", "data", "analytics", "risk", "forecasts",
-    "portfolio", "trading", "backtest",
+    "portfolio", "trading", "backtest", "timeseries",
 }  # fmt: skip
 ALLOWED: dict[str, set[str]] = {
     "constants": set(),
-    "instruments": {"constants"},
-    "data": {"constants", "instruments"},
-    "analytics": {"constants"},
-    "risk": {"constants", "analytics"},
-    "forecasts": {"constants", "instruments", "analytics", "risk"},
-    "portfolio": {"constants", "instruments", "analytics", "risk", "forecasts"},
-    "trading": {"constants", "analytics", "risk", "forecasts", "instruments"},
-    "reporting": {"constants", "analytics"},
+    "timeseries": {"constants"},
+    "instruments": {"constants", "timeseries"},
+    "data": {"constants", "instruments", "timeseries"},
+    "analytics": {"constants", "timeseries"},
+    "risk": {"constants", "analytics", "timeseries"},
+    "forecasts": {"constants", "instruments", "analytics", "risk", "timeseries"},
+    "portfolio": {
+        "constants", "instruments", "analytics", "risk", "forecasts", "timeseries",
+    },
+    "trading": {
+        "constants", "analytics", "risk", "forecasts", "instruments", "timeseries",
+    },
+    "reporting": {"constants", "analytics", "timeseries"},
     "backtest": _ALL - {"backtest"},
-    "config": {"constants", "instruments", "forecasts", "trading", "backtest"},
+    "config": {
+        "constants", "instruments", "forecasts", "trading", "backtest", "timeseries",
+    },
     "chapters": _ALL | {"config", "reporting"},
-}
+}  # fmt: skip
+PARQUET = "afts3.data.parquet"
+PARQUET_USERS = {"chapters", "cli"}
 ANY = "cli"
 
 
@@ -35,6 +44,13 @@ def violations_for(pairs) -> list[str]:
     out = []
     for mod, target in pairs:
         layer, target_layer = layer_of(mod), layer_of(target)
+        if (
+            (target == PARQUET or target.startswith(PARQUET + "."))
+            and mod != PARQUET
+            and layer not in PARQUET_USERS
+        ):
+            out.append(f"{mod} ({layer}) imports {target}: only chapters and cli may")
+            continue
         if layer in (ANY, "__root__") or target_layer == "__root__":
             continue
         if target_layer == layer:
@@ -73,3 +89,17 @@ def test_every_existing_module_has_known_layer():
         if layer_of(m) not in ALLOWED and layer_of(m) not in (ANY, "__root__")
     }
     assert unknown == set()
+
+
+def test_only_chapters_and_cli_import_parquet():
+    pairs = [
+        ("afts3.backtest.engine", "afts3.data.parquet"),
+        ("afts3.data.repository", "afts3.data.parquet"),
+        ("afts3.reporting.plots", "afts3.data.parquet"),
+    ]
+    assert len(violations_for(pairs)) == 3
+    assert violations_for([("afts3.chapters.ch04", "afts3.data.parquet")]) == []
+    assert violations_for([("afts3.cli", "afts3.data.parquet")]) == []
+    src = "from afts3.data.parquet import ParquetRepository\n"
+    found = afts3_imports_in_source("afts3.risk.vol", src)
+    assert len(violations_for([("afts3.risk.vol", t) for t in found])) == 1

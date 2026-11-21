@@ -3,7 +3,8 @@ import dataclasses
 import pandas as pd
 import pytest
 
-from afts3.data.repository import ParquetRepository
+from afts3.data.parquet import ParquetRepository
+from afts3.timeseries import align_to_index
 
 
 def test_daily_prices_shape():
@@ -27,9 +28,25 @@ def test_unknown_series_code_lists_canonical_form():
 def test_root_from_env_and_other_cwd(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     assert ParquetRepository().available("daily")
-    monkeypatch.setenv("AFTS3_DATA", str(tmp_path))
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    monkeypatch.setenv("AFTS3_DATA", str(empty))
     assert ParquetRepository().available("daily") == []
     assert ParquetRepository().available("fx") == []
+
+
+def test_missing_data_root_raises(tmp_path, monkeypatch):
+    missing = tmp_path / "nope"
+    with pytest.raises(FileNotFoundError, match="nope.*AFTS3_DATA"):
+        ParquetRepository(missing)
+    monkeypatch.setenv("AFTS3_DATA", str(missing))
+    with pytest.raises(FileNotFoundError, match="AFTS3_DATA"):
+        ParquetRepository()
+
+
+def test_catalogue_missing_file_raises(tmp_path):
+    with pytest.raises(FileNotFoundError, match="catalogue.parquet"):
+        ParquetRepository(tmp_path).catalogue()
 
 
 def test_explicit_root_beats_env(tmp_path, monkeypatch):
@@ -45,7 +62,7 @@ def test_lookup_case_insensitive():
 
 def test_usd_fx_is_constant_one():
     idx = pd.date_range("2000-01-03", periods=3, freq="B")
-    assert ParquetRepository().fx_rate("USD").reindex(idx, method="ffill").eq(1.0).all()
+    assert align_to_index(ParquetRepository().fx_rate("USD"), idx).eq(1.0).all()
 
 
 def test_eur_fx_series():

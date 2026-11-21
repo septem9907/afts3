@@ -30,7 +30,7 @@ _helpers.setup_plotting()
 import numpy as np
 
 from afts3.constants import BUSINESS_DAYS_IN_YEAR, ROOT_BDAYS_INYEAR
-from afts3.data.repository import ParquetRepository
+from afts3.data.parquet import ParquetRepository
 
 repo = ParquetRepository()
 prices = repo.daily_prices("SP500_micro")

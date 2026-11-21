@@ -1,0 +1,32 @@
+import pandas as pd
+
+from afts3.data.parquet import ParquetRepository
+from afts3.timeseries import align_to_index
+
+
+def test_usd_placeholder_aligned_to_real_dates_is_all_one():
+    repo = ParquetRepository()
+    idx = repo.daily_prices("SP500_micro").index
+    out = align_to_index(repo.fx_rate("USD"), idx)
+    assert out.index.equals(idx)
+    assert out.notna().all() and out.eq(1.0).all()
+
+
+def test_eur_fx_aligned_to_eurostx_dates():
+    repo = ParquetRepository()
+    fx = repo.fx_rate("EUR")
+    idx = repo.daily_prices("EUROSTX").index
+    out = align_to_index(fx, idx)
+    after = idx >= fx.index[0]
+    assert out[after].notna().all()
+    assert out[~after].isna().all()
+    for d in idx[after][::500]:
+        assert out[d] == fx[fx.index <= d].iloc[-1]
+
+
+def test_target_before_first_value_is_nan():
+    s = pd.Series([1.0, 2.0], index=pd.to_datetime(["2020-01-02", "2020-01-06"]))
+    idx = pd.to_datetime(["2020-01-01", "2020-01-02", "2020-01-03", "2020-01-07"])
+    out = align_to_index(s, idx)
+    assert pd.isna(out.iloc[0])
+    assert out.iloc[1:].tolist() == [1.0, 1.0, 2.0]
