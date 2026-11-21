@@ -33,6 +33,8 @@ with a `# TODO` comment. Replace `None` with your answer, then run the check cel
 
 Stuck? Peek at the matching notebook in `book/solutions/`.
 
+New words are defined where they first appear and collected in the [glossary](glossary.md).
+
 ## Running everything
 
 ```bash
@@ -55,5 +57,11 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | 00.2 | [Futures 101](00_2_futures_101.ipynb) | — | original CSVs (full set on branch `main`; 30-row excerpts in `tests/fixtures/csv/`) |
 | 00.3 | [A tour of the AFTS3 data](00_3_data_tour.ipynb) | — | original CSVs (full set on branch `main`; 30-row excerpts in `tests/fixtures/csv/`) |
 | 00.4 | [Honest expectations](00_4_honest_expectations.ipynb) | — | — |
+| **Part I** | **Measuring returns and risk** | | |
+| 01.1 | [Returns and performance statistics](01_1_returns_and_statistics.ipynb) | 1 | `chapter1.py` |
+| 01.2 | [Buy and hold a single contract](01_2_buy_and_hold_one_contract.ipynb) | 1 | `chapter1.py` |
+| 01.3 | [Risk targeting with a fixed volatility](01_3_fixed_risk_targeting.ipynb) | 2 | `chapter2.py` |
+| 01.4 | [Estimating volatility that changes](01_4_variable_volatility.ipynb) | 3 | `chapter3.py` |
+| 01.5 | [Position sizing, minimum capital and turnover](01_5_position_sizing_and_minimum_capital.ipynb) | 2–3 | `chapter2.py`, `chapter3.py`, `chapter4.py` (`minimum_capital_for_sub_strategy`) |
 
 _Rows are added here as notebooks are written._
