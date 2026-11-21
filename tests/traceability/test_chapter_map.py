@@ -73,3 +73,22 @@ def test_parser_handles_ported_sections(tmp_path):
     assert [r.original for r in cmap.sections["chapter1.py"]] == ["foo", "bar"]
     assert cmap.sections["chapter1.py"][0].new == "afts3.constants.EPS"
     assert cmap.not_yet_ported == ["chapter2.py"]
+
+
+def _files_without_recipe(cmap, recipes) -> list[str]:
+    covered = {f for r in recipes.values() for f in r.original_files}
+    return sorted(set(cmap.sections) - covered)
+
+
+def test_ported_files_have_recipes():
+    from afts3.chapters import RECIPES
+
+    assert _files_without_recipe(parse(CHAPTER_MAP), RECIPES) == []
+
+
+def test_ported_file_without_recipe_is_detected():
+    from afts3.chapters import RECIPES
+    from tests.traceability.chapter_map import ChapterMap
+
+    synthetic = ChapterMap(sections={"chapter1.py": [], "chapter99.py": []})
+    assert _files_without_recipe(synthetic, RECIPES) == ["chapter99.py"]

@@ -72,7 +72,7 @@ def _forecast(
 
 
 def _frame(columns: dict[str, pd.Series]) -> pd.DataFrame:
-    return pd.concat(columns, axis=1)
+    return pd.concat(columns, axis=1, sort=True)
 
 
 def run_backtest(config: StrategyConfig, repo: MarketDataRepository) -> BacktestResult:

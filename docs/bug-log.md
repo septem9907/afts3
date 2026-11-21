@@ -41,7 +41,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-006 | chapter15.py:62, chapter26.py:471 | `ewm(5)` passes 5 as `com`, not span | open |
 | BUG-007 | chapter15.py:53-64, 99-112 | seasonal adjustment uses full-sample (forward-looking) average | candidate (proposed kept) |
 | BUG-008 | chapter30.py:48 | multipliers dict has key `edollar3` but instruments are `vix1/2/3` | candidate |
-| BUG-009 | chapter3.py:222 | `instrument_risk_ann_perc` is never defined (`NameError`) | confirmed |
+| BUG-009 | chapter3.py:222 | `instrument_risk_ann_perc` is never defined (`NameError`) | fixed |
 | BUG-010 | eur_fx.csv, chapter4.py:87, chapter1.py `pd_readcsv` | EUR FX stamped 23:00 from 2019-10-24 freezes EURUSD under exact reindex | fixed |
 | NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate) | kept |
 | NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
@@ -138,9 +138,10 @@ demonstrates the method rather than a tradeable backtest.
 **Symptom:** `NameError`: `instrument_risk_ann_perc` is never defined in the script.
 **Intended behaviour:** Pass the latest annualised vol estimate, i.e. `instrument_risk.iloc[-1]`.
 **Root cause:** Variable renamed or never defined.
-**Resolution:** confirmed
-**Fix location:** the golden-master harness for recipe 3 uses this workaround (recorded in
-`tests/fixtures/golden/3/meta.json`).
+**Resolution:** fixed
+**Fix location:** `afts3.chapters` recipe 3 runner (`_run_chapter3`, uses `vol.values.iloc[-1]`); the
+golden-master harness uses the same workaround (recorded in `tests/fixtures/golden/3/meta.json`).
+**Test:** `test_recipe_matches_original[3]`
 **Effect on results:** None; the original fails before printing the minimum capital.
 
 ### BUG-010 - EUR FX stamped 23:00 freezes EURUSD

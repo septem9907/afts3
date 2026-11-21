@@ -1,0 +1,11 @@
+name: ch04_portfolio_buy_and_hold
+afts_chapter: 4
+original: chapter4.py
+capital: 1_000_000
+risk_target: 0.20
+idm: 1.5
+instruments:
+  SP500_micro: {weight: 0.5}
+  US10: {weight: 0.5, cost_per_contract: 5}
+forecast_mode: none
+costs_enabled: false

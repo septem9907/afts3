@@ -25,6 +25,8 @@ WORKAROUNDS: dict[str, list[str]] = {
         "(NameError); harness uses `instrument_risk.iloc[-1]`"
     ],
     "2": ["harness uses `current_price.iloc[-1]` for the original `current_price[-1]`"],
+    "10@BUG-004": ["BUG-004 fix applied"],
+    "11@BUG-004": ["BUG-004 fix applied"],
 }
 
 
@@ -453,6 +455,33 @@ def harness_11():
     )
 
 
+def _apply_bug_004_fix() -> None:
+    """Monkeypatch chapter10.calculate_smoothed_carry to use ``ewm(span=span)``.
+
+    BUG-004: the original calls ``ewm(span)`` which passes span as ``com``. The
+    patched function is the original logic with only the keyword added.
+    """
+    import chapter10
+
+    def calculate_smoothed_carry(stdev_ann_perc, carry_price, span):
+        risk_adj_carry = chapter10.calculate_vol_adjusted_carry(
+            stdev_ann_perc=stdev_ann_perc, carry_price=carry_price
+        )
+        return risk_adj_carry.ewm(span=span).mean()
+
+    chapter10.calculate_smoothed_carry = calculate_smoothed_carry
+
+
+def _with_bug_004_fix(harness: Callable[[], tuple[dict, dict]]):
+    def run() -> tuple[dict, dict]:
+        _apply_bug_004_fix()
+        return harness()
+
+    return run
+
+
 HARNESSES: dict[str, Callable[[], tuple[dict, dict]]] = {
     str(i): globals()[f"harness_{i}"] for i in range(1, 12)
 }
+HARNESSES["10@BUG-004"] = _with_bug_004_fix(harness_10)
+HARNESSES["11@BUG-004"] = _with_bug_004_fix(harness_11)

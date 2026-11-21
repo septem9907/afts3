@@ -9,3 +9,48 @@ GOLDEN_ROOT = Path(__file__).resolve().parent / "fixtures" / "golden"
 
 def load_golden(recipe: str) -> GoldenFixture:
     return read_fixture(GOLDEN_ROOT, str(recipe))
+
+
+def assert_matches_golden(
+    result,
+    golden: GoldenFixture,
+    skip_stats: set[str] = frozenset(),
+    rtol: float = 1e-9,
+    atol: float = 1e-12,
+) -> None:
+    """Assert a ``ChapterResult`` reproduces a golden master.
+
+    Every golden output must exist in ``result.outputs`` and match on the
+    golden's index; every golden stat except ``skip_stats`` must match.
+    """
+    import numpy as np
+    import pandas as pd
+
+    for name in golden.names():
+        assert name in result.outputs, f"missing output {name!r}"
+        actual, expected = result.outputs[name], golden.frame(name)
+        if isinstance(actual, pd.Series):
+            actual = actual.to_frame("value")
+        assert list(expected.columns) == list(actual.columns) or (
+            expected.shape[1] == 1 and actual.shape[1] == 1
+        ), f"{name}: columns differ"
+        actual = actual.reindex(expected.index)
+        expected = expected.set_axis(actual.columns, axis=1)
+        pd.testing.assert_frame_equal(
+            actual.astype(float),
+            expected.astype(float),
+            check_freq=False,
+            check_names=False,
+            rtol=rtol,
+            atol=atol,
+            obj=name,
+        )
+    for group, stats in golden.stats.items():
+        assert group in result.stats, f"missing stats group {group!r}"
+        for key, expected_value in stats.items():
+            if key in skip_stats:
+                continue
+            actual_value = result.stats[group][key]
+            assert np.isclose(
+                actual_value, expected_value, rtol=rtol, atol=atol, equal_nan=True
+            ), f"{group}.{key}: {actual_value} != {expected_value}"

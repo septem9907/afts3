@@ -1,0 +1,12 @@
+name: ch07_trend_forecast
+afts_chapter: 7
+original: chapter7.py
+capital: 1_000_000
+risk_target: 0.20
+idm: 1.5
+instruments:
+  SP500_micro: {weight: 0.5}
+  US10: {weight: 0.5, cost_per_contract: 5}
+rules:
+  - {rule: ewmac, fast_span: 64}
+fdm: 1.0
