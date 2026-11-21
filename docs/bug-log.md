@@ -70,7 +70,11 @@ return statement suggest a pure function.
 **Root cause:** In-place assignment on the argument (also unsafe under pandas-3 copy-on-write).
 **Resolution:** fixed
 **Fix location:** `afts3.analytics.stats` (`_demeaned_remove_zeros` works on a copy; used by `quant_ratio_lower`/`quant_ratio_upper`). Test: `test_stats_do_not_mutate_input`.
-**Effect on results:** None on the return value; removes a side effect on callers' data.
+**Effect on results:** The return value is unchanged, but the original's in-place mutation does
+change aggregate statistics when `calculate_stats` is called before `aggregate_returns` on the same
+data (e.g. the original chapter7 printout): zeros in the per-instrument returns become NaN, which
+`aggregate_returns` then treats as missing. The port's returns and positions are unaffected, and
+`calculate_stats` no longer alters its input.
 
 ### BUG-003 - unexpected `current_prices` keyword
 **Location:** `chapter12.py:182` (`__main__`); the callee `calculate_position_series_given_variable_risk_for_dict`
@@ -91,7 +95,11 @@ is defined in `chapter4.py:122-130` and has no `current_prices` parameter; AFTS 
 **Resolution:** fixed (chapter10.py:166); chapter15.py:221 pending M3
 **Fix location:** `afts3.forecasts.rules.carry.smoothed_carry` (chapter 10); chapter 15 part to be set in M3.
 **Test:** `test_smoothed_carry_uses_span`
-**Effect on results:** Carry smoothing is roughly half as long as intended in the original; fixed results differ.
+**Effect on results:** Carry smoothing is roughly half as long as intended in the original; fixed
+results differ. Aggregate Sharpe ratio, original (`tests/fixtures/golden/10`) vs fixed
+(`10@BUG-004`): recipe 10 (carry) 0.1774 vs 0.1671; recipe 11 (trend and carry) 0.3699 vs 0.3707.
+Annualised mean 4.05% vs 3.82% (recipe 10) and 8.06% vs 8.08% (recipe 11). The port matches the
+`@BUG-004` fixtures.
 
 ### BUG-005 - ewm(30) in weighting smoothing
 **Location:** `chapter16.py:150` (`clipped_weighting.ewm(30).mean()`); AFTS chapter 16.
@@ -186,12 +194,15 @@ golden-master harness uses the same workaround (recorded in `tests/fixtures/gold
 **Intended behaviour:** Same numerical results as the original.
 **Root cause:** pandas API changes (positional `[]` fallback removed, offset aliases renamed,
 copy-on-write).
-**Resolution:** candidate (MIG); apply while porting each file:
-- positional `series[-1]` / `series[0]` becomes `.iloc[-1]` / `.iloc[0]`;
-- resample aliases `"Y"` / `"1M"` become `"YE"` / `"ME"` (applied in `afts3.analytics.stats`, test `test_monthly_stats_annualisation`);
-- unnamed `ewm(x)` becomes named arguments (see BUG-004 to BUG-006 for the meaning decision);
-- no `pd.Series` subclass (`standardDeviation`); use a plain `Series` with a documented contract;
-- `reindex(method="ffill")` reviewed case by case;
-- no chained assignment.
+**Resolution:** candidate (MIG); migrations made so far (chapters 1 to 11, M1), the rest to be applied
+while porting each file:
+- done: positional `series[-1]` / `series[0]` becomes `.iloc[-1]` / `.iloc[0]` (`afts3.analytics.stats.years_in_data`, `afts3.trading.buffering.buffer_position`, recipe runners);
+- done: resample aliases `"Y"` / `"1M"` become `"YE"` / `"ME"` (`afts3.analytics.stats`, test `test_monthly_stats_annualisation`);
+- done: unnamed `ewm(x)` becomes `ewm(span=...)` in `afts3.forecasts.rules.carry.smoothed_carry` (BUG-004); the other `ewm` calls in chapters 1 to 11 were already named. BUG-005 and BUG-006 are still to be decided;
+- done: `pd.Series` subclass `standardDeviation` replaced by the frozen dataclass `afts3.risk.volatility.VolEstimate`;
+- done: exact `reindex(...).ffill()` and `reindex(method="ffill")` of FX and cost series replaced by `afts3.timeseries.align_to_index` (see BUG-010);
+- done: frames of per-instrument series built with `pd.concat(..., sort=True)` (`afts3.backtest.engine`) so column and index order is deterministic;
+- done: no chained assignment (copies are made explicitly, e.g. `trend_filter_position`, `_demeaned_remove_zeros`);
+- open: the same review for chapters 12 to 30 and the remaining scripts.
 **Fix location:** per ported module, covered by its golden-master test.
 **Effect on results:** None intended.

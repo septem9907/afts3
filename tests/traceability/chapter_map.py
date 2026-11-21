@@ -36,8 +36,11 @@ def parse(path: Path) -> ChapterMap:
     current: str | None = None
     for line in path.read_text().splitlines():
         if line.startswith("## "):
-            current = line[3:].strip()
-            if current != NOT_YET:
+            heading = line[3:].strip()
+            # Only ``## <file>.py`` and ``## Not yet ported`` are parsed; other
+            # sections (e.g. the reverse index) are free-form documentation.
+            current = heading if heading == NOT_YET or heading.endswith(".py") else None
+            if current is not None and current != NOT_YET:
                 cmap.sections[current] = []
             continue
         if current is None:
@@ -49,8 +52,13 @@ def parse(path: Path) -> ChapterMap:
                 cmap.not_yet_ported.append(m.group(1))
         elif stripped.startswith("|"):
             cells = [c.strip() for c in stripped.strip("|").split("|")]
-            if len(cells) != 4 or cells[0] == "original" or set(cells[0]) <= set("-: "):
+            if cells[0] == "original" or set(cells[0]) <= set("-: "):
                 continue
+            if len(cells) != 4:
+                raise ValueError(
+                    f"{path.name} section {current!r}: malformed table row "
+                    f"(expected 4 cells, got {len(cells)}): {stripped!r}"
+                )
             cmap.sections[current].append(Row(*(_cell(c) for c in cells)))
     return cmap
 

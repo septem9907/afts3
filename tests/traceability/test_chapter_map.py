@@ -92,3 +92,26 @@ def test_ported_file_without_recipe_is_detected():
 
     synthetic = ChapterMap(sections={"chapter1.py": [], "chapter99.py": []})
     assert _files_without_recipe(synthetic, RECIPES) == ["chapter99.py"]
+
+
+def test_parser_rejects_malformed_row_in_ported_section(tmp_path):
+    md = (
+        "## chapter1.py\n\n"
+        "| original | new | change | notes |\n|---|---|---|---|\n"
+        "| `foo` | `afts3.constants.EPS` | renamed |\n"
+    )
+    p = tmp_path / "m.md"
+    p.write_text(md)
+    with pytest.raises(ValueError, match=r"chapter1\.py.*foo"):
+        parse(p)
+
+
+def test_parser_ignores_tables_outside_ported_sections(tmp_path):
+    md = (
+        "## chapter1.py\n\n| original | new | change | notes |\n|---|---|---|---|\n"
+        "| `foo` | `afts3.constants.EPS` | renamed | n |\n\n"
+        "## Reverse index\n\n| a | b |\n|---|---|\n| x | y |\n"
+    )
+    p = tmp_path / "m.md"
+    p.write_text(md)
+    assert list(parse(p).sections) == ["chapter1.py"]
