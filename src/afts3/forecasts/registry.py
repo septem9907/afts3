@@ -28,6 +28,8 @@ class RuleEntry:
     func: Callable[..., pd.Series]
     needs_carry: bool
     params: tuple[str, ...]
+    required: tuple[str, ...]
+    defaults: dict[str, object]
 
 
 _RULES: dict[str, RuleEntry] = {}
