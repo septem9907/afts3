@@ -36,7 +36,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-001 | chapter1.py:88 | `quant_ratio_lower` computed with the upper-ratio function | fixed |
 | BUG-002 | chapter1.py:190 | `demeaned_remove_zeros` mutates its input | fixed |
 | BUG-003 | chapter12.py:182 | `current_prices=` passed to a function that has no such parameter | candidate |
-| BUG-004 | chapter10.py:166, chapter15.py:221 | `ewm(span)` passes span as `com` | candidate |
+| BUG-004 | chapter10.py:166, chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10); ch15 pending M3 |
 | BUG-005 | chapter16.py:150 | `ewm(30)` passes 30 as `com`, not span | candidate |
 | BUG-006 | chapter15.py:62, chapter26.py:471 | `ewm(5)` passes 5 as `com`, not span | open |
 | BUG-007 | chapter15.py:53-64, 99-112 | seasonal adjustment uses full-sample (forward-looking) average | candidate (proposed kept) |
@@ -88,8 +88,9 @@ is defined in `chapter4.py:122-130` and has no `current_prices` parameter; AFTS 
 **Symptom:** The first positional argument of `Series.ewm` is `com`, so the effective span is `2*span + 1`.
 **Intended behaviour:** Smooth carry with the span given (the variable is named `span`).
 **Root cause:** Missing `span=` keyword.
-**Resolution:** candidate
-**Fix location:** to be set when ported; use `ewm(span=span)` and a test comparing against a manual EWMA.
+**Resolution:** fixed (chapter10.py:166); chapter15.py:221 pending M3
+**Fix location:** `afts3.forecasts.rules.carry.smoothed_carry` (chapter 10); chapter 15 part to be set in M3.
+**Test:** `test_smoothed_carry_uses_span`
 **Effect on results:** Carry smoothing is roughly half as long as intended in the original; fixed results differ.
 
 ### BUG-005 - ewm(30) in weighting smoothing

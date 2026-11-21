@@ -1,0 +1,4 @@
+"""Trading rules; importing this package registers them."""
+
+from afts3.forecasts.rules import carry as carry  # noqa: F401
+from afts3.forecasts.rules import trend as trend  # noqa: F401
