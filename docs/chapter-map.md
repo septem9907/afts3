@@ -50,11 +50,13 @@ of its script, and that every `new` path imports.
 
 ## chapter2.py
 
+Recipe 2's `monthly` stats are computed at monthly frequency on purpose: the original passes `MONTH` to `print`, not to `calculate_stats`, so its second printed stats line is really daily.
+
 | original | new | change | notes |
 |---|---|---|---|
 | `calculate_standard_deviation_for_risk_targeting` | `afts3.risk.volatility.fixed_vol` | renamed | Annualised std of the last 30 percentage returns. |
 | `calculate_position_series_given_fixed_risk` | `afts3.risk.sizing.position_fixed_risk` | renamed |  |
-| `calculate_minimum_capital` | `afts3.risk.sizing.minimum_capital` | merged | Merged with chapter4.minimum_capital_for_sub_strategy (idm and weight default to 1). Recipe 2 `monthly` stats are computed at monthly frequency on purpose: the original passes `MONTH` to `print`, not to `calculate_stats`, so its second printed stats line is really daily. |
+| `calculate_minimum_capital` | `afts3.risk.sizing.minimum_capital` | merged | Merged with chapter4.minimum_capital_for_sub_strategy (idm and weight default to 1). |
 
 ## chapter3.py
 
@@ -80,7 +82,7 @@ of its script, and that every `new` path imports.
 | `calculate_variable_standard_deviation_for_risk_targeting_from_dict` | `afts3.backtest.engine.run_backtest` | merged | Dict loops live in the engine. |
 | `calculate_position_series_given_variable_risk_for_dict` | `afts3.backtest.engine.run_backtest` | merged | Per-instrument maths is `afts3.risk.sizing.average_position`. |
 | `calculate_perc_returns_for_dict` | `afts3.backtest.engine.run_backtest` | merged | Dict loops live in the engine. |
-| `aggregate_returns` | `afts3.analytics.returns.aggregate_returns` | same |  |
+| `aggregate_returns` | `afts3.analytics.returns.aggregate_returns` | merged | Takes a DataFrame of instrument returns (the engine builds it); absorbs `perc_returns_to_df`'s `dropna(how="all")`. |
 | `perc_returns_to_df` | `afts3.backtest.engine.BacktestResult` | replaced | Frame is `BacktestResult.instrument_returns`, assembled with `pd.concat(..., sort=True)` (MIG-001). |
 | `minimum_capital_for_sub_strategy` | `afts3.risk.sizing.minimum_capital` | merged | Merged with chapter2.calculate_minimum_capital. |
 
@@ -141,7 +143,7 @@ of its script, and that every `new` path imports.
 | `calculate_position_with_multiple_carry_forecast_applied` | `afts3.risk.sizing.position_from_forecast` | merged |  |
 | `calculate_combined_carry_forecast` | `afts3.forecasts.combine.combine_forecasts` | merged | Carry FDM table (`get_fdm(n, "carry")`). |
 | `calculate_forecast_for_carry` | `afts3.forecasts.rules.carry.carry_forecast` | renamed |  |
-| `calculate_smoothed_carry` | `afts3.forecasts.rules.carry.smoothed_carry` | same | BUG-004 fixed: `ewm(span=span)`. |
+| `calculate_smoothed_carry` | `afts3.forecasts.rules.carry.smoothed_carry` | renamed | Takes a `VolEstimate` instead of a `standardDeviation`; BUG-004 fixed: `ewm(span=span)`. |
 | `calculate_vol_adjusted_carry` | `afts3.forecasts.rules.carry.vol_adjusted_carry` | renamed |  |
 | `calculate_annualised_carry` | `afts3.forecasts.rules.carry.annualised_carry` | renamed |  |
 | `_total_year_frac_from_contract_series` | `afts3.forecasts.rules.carry.contract_year_fraction` | renamed |  |
