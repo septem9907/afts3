@@ -67,8 +67,8 @@ _helpers.setup_plotting()
 # With $\tau = 0.2$ (20%) and \$100,000, a typical year ends roughly \$20,000 above or below
 # its average, and worse years happen: about one year in twenty you would expect a swing
 # of twice that, \$40,000, and fat tails make bigger swings possible. Twenty percent is
-# the value Carver uses in his examples; it is a lot of risk, and many people would choose
-# less. (This is a teaching example, not a recommendation.)
+# the value Carver uses in his examples; it is a lot of risk, and one option is to choose
+# a lower target. (This is a teaching example, not a recommendation.)
 #
 # ### Then size the position
 #
@@ -229,8 +229,9 @@ _checks.check_close(
 )
 
 # %% [markdown]
-# About 16%, not 20%. The last 30 days of September 2022 were more turbulent than the
-# 40-year average, so a position sized on them is too small for most of history.
+# About 16%, not 20%. The last 30 trading days (mid-August to September 2022) were more
+# turbulent than the 40-year average, so a position sized on them is too small for most
+# of history.
 
 # %% [markdown]
 # ## The library way

@@ -299,8 +299,8 @@ print(f"peak {_peak.date()}, bottom {_bottom.date()}: {_dd.max():.0%} summed dra
 # %% [markdown]
 # From the dot-com peak in March 2000 to the depths of the financial crisis in February
 # 2009, nine years. Someone who held on through that and never added fresh money would
-# have seen their account roughly halve twice; that is what "buy and hold" can mean in
-# practice.
+# have seen their account lose roughly 60% of its value from the 2000 peak to the 2009
+# low; that is what "buy and hold" can mean in practice.
 
 # %% [markdown]
 # ## The library way

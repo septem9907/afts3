@@ -49,7 +49,8 @@ returns = percentage_returns(adjusted, current)
 # %% [markdown]
 # ## Exercise 1: the 30-day volatility
 #
-# About 23.4% a year (September 2022 was a turbulent month).
+# About 23.4% a year (the last 30 trading days, mid-August to September 2022, were
+# turbulent).
 
 # %%
 sigma = returns.tail(30).std() * ROOT_BDAYS_INYEAR

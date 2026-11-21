@@ -264,8 +264,8 @@ _helpers.show_stats(result.stats)
 # From a terminal, `uv run afts3 chapter 1` prints the same statistics.
 #
 # Plotting the running total of the daily returns shows the history of buy and hold: the
-# 1987 crash, the long rise of the 1990s, the two halvings of 2000–2002 and 2007–2009, and
-# the recovery since.
+# 1987 crash, the long rise of the 1990s, two falls of more than half (2000–2002 and
+# 2007–2009), and the recovery since.
 
 # %%
 ax = result.outputs["perc_return"].cumsum().plot(

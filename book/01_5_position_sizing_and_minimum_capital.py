@@ -334,8 +334,8 @@ _helpers.show_stats(rows).sort_values("min capital (USD)")
 #   one contract you cannot scale with volatility at all.
 # - **Minimum capital moves.** It rises when prices or volatility rise; recompute it
 #   before you rely on it.
-# - If your account is below the minimum, a perfectly reasonable choice is to keep paper
-#   trading until it is not. This is not financial advice.
+# - If your account is below the minimum, one option is to keep paper trading until it
+#   is not. This is not financial advice.
 
 # %% [markdown]
 # ## Experiment
