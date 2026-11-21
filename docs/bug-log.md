@@ -33,8 +33,8 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 
 | ID | File | One-line | Status |
 |---|---|---|---|
-| BUG-001 | chapter1.py:88 | `quant_ratio_lower` computed with the upper-ratio function | candidate |
-| BUG-002 | chapter1.py:190 | `demeaned_remove_zeros` mutates its input | candidate |
+| BUG-001 | chapter1.py:88 | `quant_ratio_lower` computed with the upper-ratio function | fixed |
+| BUG-002 | chapter1.py:190 | `demeaned_remove_zeros` mutates its input | fixed |
 | BUG-003 | chapter12.py:182 | `current_prices=` passed to a function that has no such parameter | candidate |
 | BUG-004 | chapter10.py:166, chapter15.py:221 | `ewm(span)` passes span as `com` | candidate |
 | BUG-005 | chapter16.py:150 | `ewm(30)` passes 30 as `com`, not span | candidate |
@@ -57,9 +57,8 @@ helper `calculate_quant_ratio_lower` exists at line 176 and is never called.
 **Intended behaviour:** Lower-tail quantile ratio. Evidence: a dedicated `calculate_quant_ratio_lower`
 function is defined and the result key is named `quant_ratio_lower`.
 **Root cause:** Copy/paste: line 88 calls `calculate_quant_ratio_upper`.
-**Resolution:** candidate
-**Fix location:** to be set when `chapter1` statistics are ported (analytics); a test will assert
-lower != upper on skewed data.
+**Resolution:** fixed
+**Fix location:** `afts3.analytics.stats.calculate_stats` (calls `quant_ratio_lower`). Test: `test_quant_ratio_lower_uses_lower_tail`.
 **Effect on results:** Reported `quant_ratio_lower` changes. NB: the golden fixtures capture the
 buggy `quant_ratio_lower` (equal to the upper ratio); the regenerated fixture will be flagged `fixed=BUG-001`.
 
@@ -69,8 +68,8 @@ buggy `quant_ratio_lower` (equal to the upper ratio); the regenerated fixture wi
 **Intended behaviour:** Return a demeaned copy with zeros treated as missing; the name and the
 return statement suggest a pure function.
 **Root cause:** In-place assignment on the argument (also unsafe under pandas-3 copy-on-write).
-**Resolution:** candidate
-**Fix location:** to be set when ported; a test will assert the input is unchanged.
+**Resolution:** fixed
+**Fix location:** `afts3.analytics.stats` (`_demeaned_remove_zeros` works on a copy; used by `quant_ratio_lower`/`quant_ratio_upper`). Test: `test_stats_do_not_mutate_input`.
 **Effect on results:** None on the return value; removes a side effect on callers' data.
 
 ### BUG-003 - unexpected `current_prices` keyword
@@ -187,7 +186,7 @@ demonstrates the method rather than a tradeable backtest.
 copy-on-write).
 **Resolution:** candidate (MIG); apply while porting each file:
 - positional `series[-1]` / `series[0]` becomes `.iloc[-1]` / `.iloc[0]`;
-- resample aliases `"Y"` / `"1M"` become `"YE"` / `"ME"`;
+- resample aliases `"Y"` / `"1M"` become `"YE"` / `"ME"` (applied in `afts3.analytics.stats`, test `test_monthly_stats_annualisation`);
 - unnamed `ewm(x)` becomes named arguments (see BUG-004 to BUG-006 for the meaning decision);
 - no `pd.Series` subclass (`standardDeviation`); use a plain `Series` with a documented contract;
 - `reindex(method="ffill")` reviewed case by case;
