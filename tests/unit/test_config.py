@@ -61,3 +61,10 @@ def test_load_config_yaml(tmp_path):
     )
     cfg = load_config(p)
     assert cfg.rules[0].params == {"fast_span": 16}
+
+
+def test_load_config_invalid_yaml_is_value_error(tmp_path):
+    p = tmp_path / "bad.yaml"
+    p.write_text("name: [unclosed\n")
+    with pytest.raises(ValueError, match="invalid YAML"):
+        load_config(p)

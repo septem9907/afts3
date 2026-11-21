@@ -35,3 +35,41 @@ def test_unknown_chapter_id(capsys):
 def test_missing_config(tmp_path, capsys):
     assert main(["backtest", str(tmp_path / "nope.yaml")]) == 2
     assert "error" in capsys.readouterr().err
+
+
+def _write(tmp_path, text):
+    path = tmp_path / "c.yaml"
+    path.write_text(text)
+    return path
+
+
+_BASE = "name: t\ncapital: 1000000\nrisk_target: 0.2\n"
+
+
+@pytest.mark.integration
+def test_invalid_yaml(tmp_path, capsys):
+    cfg = _write(tmp_path, "name: [unclosed\n")
+    assert main(["backtest", str(cfg), "--out", str(tmp_path / "o")]) == 2
+    assert "invalid YAML" in capsys.readouterr().err
+
+
+@pytest.mark.integration
+def test_validation_error_unknown_rule(tmp_path, capsys):
+    cfg = _write(
+        tmp_path,
+        _BASE + "instruments:\n  US10: {weight: 1.0}\nrules:\n  - {rule: nope}\n",
+    )
+    assert main(["backtest", str(cfg), "--out", str(tmp_path / "o")]) == 2
+    assert "error" in capsys.readouterr().err
+
+
+@pytest.mark.integration
+def test_unknown_instrument_code(tmp_path, capsys):
+    cfg = _write(
+        tmp_path,
+        _BASE
+        + "instruments:\n  NOPE: {weight: 1.0}\n"
+        + "rules:\n  - {rule: ewmac, fast_span: 16}\n",
+    )
+    assert main(["backtest", str(cfg), "--out", str(tmp_path / "o")]) == 2
+    assert "error" in capsys.readouterr().err

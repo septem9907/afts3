@@ -73,7 +73,7 @@ def _run_chapter(args: argparse.Namespace) -> int:
     out = args.out if args.out is not None else Path("outputs") / f"chapter-{args.id}"
     try:
         result = run_recipe(recipe.id)
-    except (FileNotFoundError, ValueError, ValidationError) as exc:
+    except (FileNotFoundError, KeyError, ValueError, ValidationError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     info = {
@@ -97,7 +97,7 @@ def _run_backtest(args: argparse.Namespace) -> int:
     out = args.out if args.out is not None else Path("outputs") / args.config.stem
     try:
         result = run_backtest(load_config(args.config), ParquetRepository())
-    except (FileNotFoundError, ValueError, ValidationError) as exc:
+    except (FileNotFoundError, KeyError, ValueError, ValidationError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     path = write_report(

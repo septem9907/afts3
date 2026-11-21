@@ -121,4 +121,8 @@ def load_config(path: Path) -> StrategyConfig:
     AFTS: new
     """
     with Path(path).open() as handle:
-        return StrategyConfig.model_validate(yaml.safe_load(handle))
+        try:
+            data = yaml.safe_load(handle)
+        except yaml.YAMLError as exc:
+            raise ValueError(f"invalid YAML in {path}: {exc}") from exc
+    return StrategyConfig.model_validate(data)
