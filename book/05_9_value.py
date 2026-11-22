@@ -23,7 +23,7 @@ _helpers.setup_plotting()
 #
 # ## Where this comes from
 #
-# Every rule so far follows a move. Chapter 22 does the opposite, slowly: if an instrument
+# Every trend rule so far follows a move. Chapter 22 does the opposite, slowly: if an instrument
 # has **outperformed** its asset class over the last five years, bet that it will give some
 # of that back; if it has underperformed, bet on a catch-up. This is a long-horizon
 # **mean reversion** (the idea that a gap tends to shrink) rule, and it is built on the
@@ -132,7 +132,7 @@ value_f = {
 fig, (ax, ax2) = plt.subplots(2, 1, sharex=True, figsize=(9, 6))
 ax.plot(rel["US10"], color="black")
 ax.axhline(0, color="grey", linewidth=0.8)
-ax.set_title("US10: relative price to its class (units of 100 x daily vol)")
+ax.set_title("US10: relative price to its class (hundredths of a daily vol)")
 ax2.plot(value_f["US10"], color="tab:red")
 ax2.axhline(0, color="grey", linewidth=0.8)
 ax2.set_title("US10: value forecast (rule output, before the engine's cap)")
@@ -254,9 +254,10 @@ print("mean |span 32 - span 65| relative to mean |span 32|:",
       float((as_span_32 - as_span_65).abs().mean() / as_span_32.abs().mean()))
 
 # %% [markdown]
-# The last line shows how little the forecast changes: against a five-year look-back, the
-# difference between smoothing over 32 and 65 days is small (the bug log notes the same,
-# for the mean size). `afts3` uses `span=smooth`, so the original's behaviour is a port
+# The last line (US10 only) is the average gap between the two smoothings as a fraction of
+# the average size of the span-32 series: against a five-year look-back, the difference
+# between smoothing over 32 and 65 days is small (the bug log notes the same, for the mean
+# size). `afts3` uses `span=smooth`, so the original's behaviour is a port
 # setting of `smooth=65`.
 
 # %% [markdown]
@@ -361,21 +362,24 @@ _checks.check_close(
 )
 
 # %% [markdown]
-# ### Exercise 2: history lost
+# ### Exercise 2: when does the first forecast appear?
 #
-# How many **calendar years** (use 365.25 days to the year) pass between the first
-# SP500_micro adjusted price and the first value forecast of SP500_micro in `value_f`? Set
-# `years_without_forecast` to it.
+# Without reading it off the table: find the first date on which SP500_micro's relative
+# price (`rel["SP500_micro"]`) has a value, then count `D` rows ahead in that series' own
+# index (the rows include dates on which the relative price is missing). Set
+# `first_forecast_date` to that date. It should be the date of the instrument's first value
+# forecast.
 
 # %%
-years_without_forecast = None  # TODO: years from SP500_micro's first price to its first forecast
+first_forecast_date = None  # TODO: the date D rows after the first relative price
 
 # %%
-_first = universe.members["SP500_micro"].adjusted_price.index[0]
-_checks.check_close(
-    years_without_forecast,
-    (value_f["SP500_micro"].dropna().index[0] - _first).days / 365.25,
-    "years_without_forecast",
+_checks.check_true(
+    None
+    if first_forecast_date is None
+    else pd.Timestamp(first_forecast_date) == value_f["SP500_micro"].first_valid_index(),
+    "first_forecast_date",
+    "The look-back needs D earlier rows of the relative price; count rows, not years.",
 )
 
 # %% [markdown]
@@ -451,6 +455,10 @@ _helpers.show_stats(
 #   forecasts that average below 10 for bonds and are missing for years; the table does not
 #   separate those causes.
 # - Costs are included (03.2).
+# - NOTE-011 (bug log): for the class-based recipes the original's buffering runs over the
+#   union of the class price's dates and the average position's dates, while `afts3` works
+#   on each instrument's own dates. The bug log records it as kept; it does not change the
+#   forecasts or the statistics here.
 
 # %% [markdown]
 # ## Experiment

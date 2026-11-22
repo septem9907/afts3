@@ -52,7 +52,7 @@ fcst = {hz: breakout(rule_inputs["SP500_micro"], hz) for hz in HORIZONS}
 
 # %%
 adjusted = inputs["SP500_micro"].adjusted
-day = pd.Timestamp("2020-03-16")
+day = pd.Timestamp("2020-04-03")
 last4 = adjusted.loc[:day].iloc[-4:]
 top, bottom = last4.max(), last4.min()
 by_hand = float(40 * (last4.iloc[-1] - (top + bottom) / 2) / (top - bottom))
@@ -113,11 +113,6 @@ disagree
 _both = pd.concat([fcst[10], fcst[320]], axis=1, keys=["fast", "slow"]).dropna()
 _checks.check_close(
     disagree,
-    float(
-        (
-            ((_both["fast"] > 0) & (_both["slow"] < 0))
-            | ((_both["fast"] < 0) & (_both["slow"] > 0))
-        ).mean()
-    ),
+    float((_both["fast"] * _both["slow"] < 0).mean()),
     "disagree",
 )

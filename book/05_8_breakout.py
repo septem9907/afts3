@@ -169,6 +169,11 @@ plt.show()
 #
 # ### The channel position
 #
+# A word on the name. "Channel position" appears in three forms in this notebook: the toy
+# table's version from −1 to +1; the unsmoothed $B_t$ below (−20 to +20); and the smoothed
+# $B_t$ that `breakout_raw` returns. We say "channel position" for $B_t$ and "smoothed
+# channel position" for the output of `breakout_raw`.
+#
 # Let $P_t$ be the price (the **adjusted price**, 01.2, as for every rule that works on
 # price levels) and, over the last $N$ days including today, let $H_t$ be the highest and
 # $L_t$ the lowest price, with middle $M_t = (H_t + L_t)/2$. The unsmoothed forecast is
@@ -308,11 +313,27 @@ size_table = pd.DataFrame(rows).T
 size_table.index.names = ["instrument", "horizon"]
 size_table.round(2)
 
+# %%
+after_start = pd.DataFrame(
+    {
+        hz: {code: breakout(rule_inputs[code], hz).iloc[320:].abs().max() for code in CODES}
+        for hz in HORIZONS
+    }
+)
+after_start.index.name = "max |forecast| after the first 320 rows"
+after_start.columns.name = "horizon"
+after_start.round(2)
+
 # %% [markdown]
-# Reading the table:
+# Reading the table (and, for the largest values, the one above it):
 #
 # - The largest unscaled value is 20, as the maths says. The largest scaled value equals
-#   `20 x scalar` (last column) exactly, so the rule alone never comes near the ±20 cap.
+#   `20 x scalar` (last column) exactly, but that exact value comes from
+#   the very start of each series: on the second row the window holds two prices, the price
+#   is the higher or the lower of them, and the EWMA of a single value is that value. The
+#   second table leaves out the first 320 rows: later in the data the largest forecasts are
+#   a little below the bound, so the bound is approached but not met. Either way the rule
+#   alone stays well inside the ±20 cap.
 # - The mean absolute forecast of each rule sits below the target of 10 for every
 #   horizon and instrument. The published scalars are close to it but the data here give a
 #   somewhat smaller average. One reading is that the scalars were estimated on a
@@ -393,7 +414,7 @@ churn.round(3)
 
 # %%
 adjusted = inputs["SP500_micro"].adjusted
-day = pd.Timestamp("2020-03-16")
+day = pd.Timestamp("2020-04-03")
 by_hand = None  # TODO: 40 * (last price - middle) / (top - bottom) over the last four prices
 
 # %%
@@ -422,6 +443,9 @@ _checks.check_close(
 # %% [markdown]
 # ### Exercise 3: the largest forecast a rule can give
 #
+# (The check compares your bound with the largest value in the data, which, as the tables
+# above show, is met exactly only at the start of each series.)
+#
 # Without looking at the table: what is the largest absolute forecast a **horizon-160**
 # breakout can ever produce, given what you know about the range of the unscaled value and
 # the scalar for that horizon? Set `largest_h160` to it.
@@ -441,7 +465,9 @@ _checks.check_close(
 #
 # For SP500_micro, set `disagree` to the *share of days* on which the horizon-10 and the
 # horizon-320 forecasts have **opposite signs** (one positive and the other negative; use
-# `fcst`).
+# `fcst`). Count only days on which **both** forecasts have a value (drop the others
+# first); the sign-agreement column of the table above counts differently, so it will not
+# equal one minus your answer.
 
 # %%
 disagree = None  # TODO: share of days with one forecast positive and the other negative
@@ -450,12 +476,7 @@ disagree = None  # TODO: share of days with one forecast positive and the other 
 _both = pd.concat([fcst[10], fcst[320]], axis=1, keys=["fast", "slow"]).dropna()
 _checks.check_close(
     disagree,
-    float(
-        (
-            ((_both["fast"] > 0) & (_both["slow"] < 0))
-            | ((_both["fast"] < 0) & (_both["slow"] > 0))
-        ).mean()
-    ),
+    float((_both["fast"] * _both["slow"] < 0).mean()),
     "disagree",
 )
 
@@ -505,7 +526,8 @@ _helpers.show_stats(
 #   risk below the target is consistent with the combined forecast averaging below 10 (see
 #   the combined-forecast table above); this table does not prove that cause.
 # - Costs are included (03.2). The fast horizons change their forecast the most (churn
-#   table), so they pay the most in trading costs.
+#   table), so they should pay the most in trading costs; the Experiment table lets you compare the
+#   Sharpe ratios of the single horizons, but does not separate out the costs.
 
 # %% [markdown]
 # ## Experiment

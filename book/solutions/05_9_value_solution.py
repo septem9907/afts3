@@ -90,20 +90,21 @@ _checks.check_close(
 )
 
 # %% [markdown]
-# ## Exercise 2: history lost
+# ## Exercise 2: when does the first forecast appear?
 
 # %%
-first_price = universe.members["SP500_micro"].adjusted_price.index[0]
-first_forecast = value_f["SP500_micro"].first_valid_index()
-years_without_forecast = (first_forecast - first_price).days / 365.25
-years_without_forecast
+r_sp = rel["SP500_micro"]
+start = r_sp.index.get_loc(r_sp.first_valid_index())
+first_forecast_date = r_sp.index[start + D]
+first_forecast_date
 
 # %%
-_first = universe.members["SP500_micro"].adjusted_price.index[0]
-_checks.check_close(
-    years_without_forecast,
-    (value_f["SP500_micro"].dropna().index[0] - _first).days / 365.25,
-    "years_without_forecast",
+_checks.check_true(
+    None
+    if first_forecast_date is None
+    else pd.Timestamp(first_forecast_date) == value_f["SP500_micro"].first_valid_index(),
+    "first_forecast_date",
+    "The look-back needs D earlier rows of the relative price; count rows, not years.",
 )
 
 # %% [markdown]
