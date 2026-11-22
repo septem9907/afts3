@@ -19,6 +19,12 @@ from afts3.backtest.engine import BacktestResult, run_backtest
 from afts3.config.models import load_config
 from afts3.data.parquet import ParquetRepository
 from afts3.data.repository import MarketDataRepository
+from afts3.portfolio.correlation import (
+    covariance_matrices,
+    weekly_percentage_returns,
+)
+from afts3.portfolio.handcrafting import handcraft_weights
+from afts3.portfolio.selection import selection_universe, static_selection
 from afts3.risk.sizing import (
     minimum_capital,
     position_fixed_risk,
@@ -29,6 +35,12 @@ from afts3.risk.volatility import blended_vol, fixed_vol
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "examples" / "configs"
 ORIGINAL_CODES = {"SP500_micro": "sp500", "US10": "us10", "GAS_US": "gas"}
+_CORRELATION_CODES = {
+    "SP500_micro": "sp500",
+    "EUROSTX": "eurostx",
+    "US10": "us10",
+    "US2": "us2",
+}
 
 _SINGLE_CODE = "SP500_micro"
 _SINGLE_MULTIPLIER = 5
@@ -141,6 +153,87 @@ def _run_chapter3(repo: MarketDataRepository) -> ChapterResult:
     )
 
 
+def _run_correlation(repo: MarketDataRepository) -> ChapterResult:
+    """Weekly returns and shrunk exponential covariance matrices of four assets.
+
+    AFTS: ch25 · original: correlation_estimate (``__main__``)
+    """
+    adjusted, current, vols = {}, {}, {}
+    for code in _CORRELATION_CODES:
+        data = repo.daily_prices(code).dropna()
+        adjusted[code], current[code] = data["adjusted"], data["current"]
+        vols[code] = blended_vol(adjusted[code], current[code])
+    cov = covariance_matrices(adjusted, current, vols)
+    weekly = weekly_percentage_returns(adjusted, current)
+    names = list(_CORRELATION_CODES.values())
+    weekly.columns = names
+    pairs = sorted((a, b) for a in names for b in names if a <= b)
+    flat = pd.DataFrame(
+        {
+            f"{a}__{b}": [m.loc[_code(a), _code(b)] for m in cov.matrices]
+            for a, b in pairs
+        },
+        index=cov.fit_dates,
+    )
+    return ChapterResult(
+        outputs={"weekly_returns": weekly, "covariance_flat": flat},
+        stats={"extra": {"n_fit_dates": len(cov.fit_dates)}},
+    )
+
+
+def _code(short: str) -> str:
+    return next(c for c, s in _CORRELATION_CODES.items() if s == short)
+
+
+def _run_handcrafting(repo: MarketDataRepository) -> ChapterResult:
+    """Handcrafted weights for the example returns' instruments.
+
+    AFTS: ch4 · original: chapter4_handcrafting (``__main__``)
+    """
+    corr = repo.example_returns().corr()
+    trace: list[list[list[str]]] = []
+    weights = handcraft_weights(corr, trace=trace).sort_index()
+    splits = pd.DataFrame(
+        [["|".join(first), "|".join(second)] for first, second in trace],
+        columns=["first", "second"],
+    )
+    return ChapterResult(
+        outputs={"weights": weights, "splits": splits},
+        stats={"extra": {"n_splits": len(trace)}},
+    )
+
+
+def _run_selection(repo: MarketDataRepository) -> ChapterResult:
+    """Static instrument selection (BUG-012 and BUG-013 fixed).
+
+    AFTS: ch4 · original: chapter4_static_instrument_selection (``__main__``)
+    """
+    corr = repo.example_returns().corr()
+    catalogue = repo.catalogue()
+    known = set(catalogue.codes())
+    instruments = [catalogue.get(c) for c in corr.columns if c in known]
+    universe, _ = selection_universe(instruments, corr)
+    steps = static_selection(
+        universe,
+        corr,
+        capital=50_000_000,
+        risk_target=0.2,
+        approx_number_of_instruments=5,
+        approx_idm=2.5,
+        position_turnover=5,
+        pre_cost_sr=0.4,
+    )
+    frame = pd.DataFrame(
+        {
+            "selected": ["|".join(s.selected) for s in steps],
+            "sr": [s.sr for s in steps],
+        }
+    )
+    return ChapterResult(
+        outputs={"steps": frame}, stats={"extra": {"n_steps": len(steps)}}
+    )
+
+
 def _chapter_result(result: BacktestResult) -> ChapterResult:
     """Name the outputs of a backtest as in the golden masters."""
     config = result.config
@@ -198,10 +291,48 @@ RECIPES: dict[str, Recipe] = {
 }
 RECIPES.update(
     {
+        "correlation": Recipe(
+            "correlation",
+            "Correlation and covariance estimation",
+            25,
+            ("correlation_estimate.py",),
+            None,
+            _run_correlation,
+        ),
+        "4-handcrafting": Recipe(
+            "4-handcrafting",
+            "Handcrafted portfolio weights",
+            4,
+            ("chapter4_handcrafting.py",),
+            None,
+            _run_handcrafting,
+        ),
+        "4-selection": Recipe(
+            "4-selection",
+            "Static instrument selection",
+            4,
+            ("chapter4_static_instrument_selection.py",),
+            None,
+            _run_selection,
+        ),
+    }
+)
+RECIPES.update(
+    {
         rid: _config_recipe(rid, title, int(rid), f"{name}.yaml")
         for rid, title, name in _CONFIGS
     }
 )
+
+
+def recipe_ids() -> list[str]:
+    """Recipe ids: numeric chapters first in order, then the named recipes.
+
+    AFTS: new
+    """
+    return sorted(
+        RECIPES, key=lambda r: (not r.isdigit(), int(r) if r.isdigit() else 0, r)
+    )
 
 
 def run_recipe(
@@ -215,7 +346,7 @@ def run_recipe(
         recipe = RECIPES[str(recipe_id)]
     except KeyError:
         raise KeyError(
-            f"Unknown recipe {recipe_id!r}; available: {sorted(RECIPES, key=int)}"
+            f"Unknown recipe {recipe_id!r}; available: {recipe_ids()}"
         ) from None
     repo = repo if repo is not None else ParquetRepository()
     if recipe.runner is not None:

@@ -37,3 +37,16 @@ def test_extra_non_nan_row_fails(tmp_path):
     extra = pd.Series([9.0], index=pd.DatetimeIndex(["2021-01-01"]))
     with pytest.raises(AssertionError, match="outside the golden index"):
         assert_matches_golden(_result(pd.concat([series, extra])), golden)
+
+
+def test_string_columns_compared_exactly(tmp_path):
+    frame = pd.DataFrame({"s": ["a|b", "c"], "x": [1.0, 2.0]})
+    write_fixture(tmp_path, "r", {"t": frame}, {}, {})
+    golden = read_fixture(tmp_path, "r")
+    assert_matches_golden(SimpleNamespace(outputs={"t": frame}, stats={}), golden)
+    wrong = frame.assign(s=["a|b", "d"])
+    with pytest.raises(AssertionError, match="s"):
+        assert_matches_golden(SimpleNamespace(outputs={"t": wrong}, stats={}), golden)
+    near = frame.assign(x=[1.0, 2.1])
+    with pytest.raises(AssertionError):
+        assert_matches_golden(SimpleNamespace(outputs={"t": near}, stats={}), golden)

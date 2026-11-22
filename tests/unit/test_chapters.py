@@ -1,15 +1,17 @@
 import pytest
 
-from afts3.chapters import ORIGINAL_CODES, RECIPES, run_recipe
+from afts3.chapters import ORIGINAL_CODES, RECIPES, recipe_ids, run_recipe
 from afts3.config.models import load_config
 from tests.conftest import LEGACY_DIR
 
 
 def test_recipe_ids_one_to_eleven():
-    assert sorted(RECIPES, key=int) == [str(i) for i in range(1, 12)]
+    ids = recipe_ids()
+    assert ids[:11] == [str(i) for i in range(1, 12)]
+    assert set(ids[11:]) == {"4-handcrafting", "4-selection", "correlation"}
 
 
-@pytest.mark.parametrize("rid", sorted(RECIPES, key=int))
+@pytest.mark.parametrize("rid", recipe_ids())
 def test_recipe_definition(rid):
     recipe = RECIPES[rid]
     assert (recipe.config is None) != (recipe.runner is None)

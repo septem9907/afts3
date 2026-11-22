@@ -60,10 +60,10 @@ def _run_convert(args: argparse.Namespace) -> int:
 
 
 def _run_chapters(args: argparse.Namespace) -> int:
-    from afts3.chapters import RECIPES
+    from afts3.chapters import RECIPES, recipe_ids
 
     print(f"{'id':>3}  {'title':<32} {'AFTS ch':>7}  original files")
-    for rid in sorted(RECIPES, key=int):
+    for rid in recipe_ids():
         r = RECIPES[rid]
         print(
             f"{rid:>3}  {r.title:<32} {r.afts_chapter!s:>7}  "
@@ -73,12 +73,12 @@ def _run_chapters(args: argparse.Namespace) -> int:
 
 
 def _run_chapter(args: argparse.Namespace) -> int:
-    from afts3.chapters import RECIPES, run_recipe
+    from afts3.chapters import RECIPES, recipe_ids, run_recipe
     from afts3.reporting.report import write_report
 
     recipe = RECIPES.get(str(args.id))
     if recipe is None:
-        ids = ", ".join(sorted(RECIPES, key=int))
+        ids = ", ".join(recipe_ids())
         print(f"error: unknown chapter {args.id!r}; valid ids: {ids}", file=sys.stderr)
         return 2
     out = args.out if args.out is not None else Path("outputs") / f"chapter-{args.id}"

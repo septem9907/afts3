@@ -21,7 +21,8 @@ def assert_matches_golden(
     """Assert a ``ChapterResult`` reproduces a golden master.
 
     Every golden output must exist in ``result.outputs`` and match on the
-    golden's index; every golden stat except ``skip_stats`` must match.
+    golden's index (string columns compare exactly, numeric ones with
+    ``rtol``/``atol``); every golden stat except ``skip_stats`` must match.
     """
     import numpy as np
     import pandas as pd
@@ -47,9 +48,19 @@ def assert_matches_golden(
         )
         actual = actual.reindex(expected.index)
         expected = expected.set_axis(actual.columns, axis=1)
+        text = [
+            c
+            for c in expected.columns
+            if not pd.api.types.is_numeric_dtype(expected[c])
+        ]
+        numeric = [c for c in expected.columns if c not in text]
+        for column in text:
+            assert actual[column].astype(object).tolist() == (
+                expected[column].astype(object).tolist()
+            ), f"{name}: column {column!r} differs"
         pd.testing.assert_frame_equal(
-            actual.astype(float),
-            expected.astype(float),
+            actual[numeric].astype(float),
+            expected[numeric].astype(float),
             check_freq=False,
             check_names=False,
             rtol=rtol,

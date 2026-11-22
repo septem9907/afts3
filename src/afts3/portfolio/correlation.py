@@ -21,7 +21,7 @@ def weekly_index(
 
     AFTS: ch25 · original: correlation_estimate.get_common_weekly_index
     """
-    weekly = pd.concat(prices, axis=1).resample("7D").last()
+    weekly = pd.concat(prices, axis=1, sort=True).resample("7D").last()
     return pd.DatetimeIndex(weekly[start:].index)
 
 

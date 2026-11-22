@@ -98,3 +98,18 @@ def test_risk_target_as_percent_rejected(tmp_path, capsys):
     )
     assert main(["backtest", str(cfg), "--out", str(tmp_path / "o")]) == 2
     assert "risk_target is a fraction" in capsys.readouterr().err
+
+
+@pytest.mark.integration
+def test_report_without_returns(tmp_path):
+    assert main(["chapter", "4-handcrafting", "--out", str(tmp_path)]) == 0
+    text = (tmp_path / "report.md").read_text()
+    assert "US10" in text and not (tmp_path / "equity.png").exists()
+    assert not (tmp_path / "returns.parquet").exists()
+
+
+@pytest.mark.integration
+def test_chapters_lists_portfolio_recipes(capsys):
+    assert main(["chapters"]) == 0
+    out = capsys.readouterr().out
+    assert all(i in out for i in ["correlation", "4-handcrafting", "4-selection"])
