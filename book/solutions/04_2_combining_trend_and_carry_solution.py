@@ -63,7 +63,9 @@ sp500 = rule_forecasts("SP500_micro")
 # %% [markdown]
 # ## Exercise 1: carry against trend
 #
-# About 0.39: related, but far less than neighbouring trend speeds (about 0.87).
+# About 0.39: related, but far less than neighbouring trend speeds (about 0.87). (The
+# averages in the notebook correlate 0.46: averaging the four carry and three trend spans
+# smooths away some of the noise that keeps two single rules apart.)
 
 # %%
 corr_carry_trend = gas["carry20"].corr(gas["ewmac32"])

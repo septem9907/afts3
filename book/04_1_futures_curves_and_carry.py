@@ -181,8 +181,9 @@ print(f"share of days with positive gas carry: {(gas_ann_carry.dropna() > 0).mea
 # %% [markdown]
 # Gas carry is negative most of the time (contango). It is deeply negative in September
 # and October, when the strategy holds a winter contract (usually December or January)
-# and the nearer contract is cheaper. It is positive on average only in December and
-# January, when the held spring contract is cheaper than the nearer winter one. Keep this
+# and the nearer contract is cheaper. It is positive on average only from December to
+# February (strongly in December and January, about 1.0 and 0.8; barely in February, about
+# 0.1), when the held spring contract is cheaper than the nearer winter one. Keep this
 # seasonal swing in mind when we come to smoothing.
 
 # %% [markdown]
@@ -494,9 +495,10 @@ _helpers.show_stats(
 # The aggregate Sharpe ratio goes from 0.1774 with the original smoothing to 0.1671 with
 # the fix (the bug log records these numbers, and for recipe 11 of 04.2: 0.3699 to
 # 0.3707). The fix makes results neither clearly better nor worse: the Sharpe ratio is a
-# little lower, the maximum drawdown a little smaller. What it does is make the code do
-# what it says. That the *slower* original smoothing happened to give a slightly higher
-# Sharpe ratio here is a reminder that tiny differences in a backtest are mostly noise.
+# little lower, while the maximum drawdown is smaller (1.60 to 1.24, about 22% smaller).
+# What it does is make the code do what it says. That the *slower* original smoothing
+# happened to give a slightly higher Sharpe ratio here is a reminder that tiny differences
+# in a backtest are mostly noise.
 
 # %% [markdown]
 # ## Experiment

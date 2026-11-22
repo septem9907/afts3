@@ -13,7 +13,15 @@ uv run pytest --nbmake book book/solutions  # execute the book notebooks and sol
 uv run ruff check src tests tools
 uv run black --check src tests tools
 uv run isort --check-only src tests tools
+uv run pytest -m regression -q       # golden-master regression only (recipes 1-11)
+uv run afts3 chapters                # list recipes; `afts3 chapter <id>` runs one
+uv run afts3 backtest <config.yaml>  # run a strategy config, e.g. examples/configs/*.yaml
+uv run python tools/make_golden.py <ids...>  # regenerate golden masters from `main`
 ```
+
+Golden masters live in `tests/fixtures/golden/<id>/`; a variant id such as `10@BUG-004` is the
+original with only that bug fixed (harnesses in `tools/golden/harnesses.py`). Never edit
+fixtures by hand.
 
 Python >=3.12, pandas >=3.1. Black, isort and ruff all use 88 columns. `legacy/` and `book/`
 are excluded from linting. The original `chapterN.py` scripts live in
@@ -37,4 +45,11 @@ are excluded from linting. The original `chapterN.py` scripts live in
   `Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.`
 - FX and other sparse series are aligned to a price index with
   `afts3.timeseries.align_to_index`, never an exact `reindex(...).ffill()`.
+- Forecast rules: a function `rule(inputs: RuleInputs, **params) -> pd.Series` (capped
+  forecast) in `src/afts3/forecasts/rules/`, decorated with
+  `@register("name", needs_carry=..., choices={"param": allowed_values})`, type-hinted
+  parameters and an `AFTS:` docstring line; import it in `forecasts/rules/__init__.py`.
+  `RuleSpec` validates config parameters against the signature, hints and choices.
+- Configs: change a `StrategyConfig` with `config.with_updates(...)` (deep merge plus
+  re-validation), never `model_copy(update=...)`, which skips validation.
 - Work on `develop`; never commit to `main`.
