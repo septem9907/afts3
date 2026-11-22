@@ -15,6 +15,7 @@ def assert_matches_golden(
     result,
     golden: GoldenFixture,
     skip_stats: set[str] = frozenset(),
+    unpriced_rows_ok: set[str] = frozenset(),
     rtol: float = 1e-9,
     atol: float = 1e-12,
 ) -> None:
@@ -23,6 +24,12 @@ def assert_matches_golden(
     Every golden output must exist in ``result.outputs`` and match on the
     golden's index (string columns compare exactly, numeric ones with
     ``rtol``/``atol``); every golden stat except ``skip_stats`` must match.
+    For outputs named in ``unpriced_rows_ok`` (buffered positions), rows where the
+    result is NaN are not compared: the original buffers over the union of the
+    forecast's and the average position's dates, so it holds a position on dates
+    without a price (and 0 before the first price) where the port, which buffers over
+    the instrument's own dates, has NaN (chapters 18 and 19). Rows with a value are
+    compared, and the P&L outputs pin the holdings.
     """
     import numpy as np
     import pandas as pd
@@ -47,7 +54,8 @@ def assert_matches_golden(
             f"e.g. {spurious.head(5).to_dict()}"
         )
         actual = actual.reindex(expected.index)
-        expected = expected.set_axis(actual.columns, axis=1)
+        if name in unpriced_rows_ok:
+            actual = actual.where(actual.notna(), expected)
         text = [
             c
             for c in expected.columns

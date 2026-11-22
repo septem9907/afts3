@@ -1,0 +1,125 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from afts3.backtest.engine import run_backtest
+from afts3.config.models import StrategyConfig
+from afts3.forecasts.registry import RuleInputs, Universe, get_rule
+from afts3.forecasts.rules.cross_sectional import cross_sectional_momentum
+from afts3.forecasts.rules.prices import (
+    asset_class_price,
+    asset_class_trend,
+    normalised_price,
+    normalised_trend,
+    relative_price,
+)
+from afts3.risk.volatility import VolEstimate
+
+
+def _vol(values: pd.Series) -> VolEstimate:
+    return VolEstimate(values, values, use_perc_returns=False, annualised=False)
+
+
+def test_normalised_price_hand_values():
+    idx = pd.date_range("2021-01-04", periods=4, freq="B")
+    price = pd.Series([100.0, 102.0, 101.0, np.nan], index=idx)
+    vol = _vol(pd.Series([2.0, 2.0, 2.0, 2.0], index=idx))
+    # returns 100 * diff / 2: NaN -> 0, 100, -50, NaN -> 0; cumulated
+    expected = pd.Series([0.0, 100.0, 50.0, 50.0], index=idx)
+    pd.testing.assert_series_equal(normalised_price(price, vol), expected)
+
+
+def test_asset_class_price_two_members():
+    d = pd.date_range("2021-01-04", periods=4, freq="B")
+    a = pd.Series([0.0, 10.0, 20.0, 30.0], index=d)
+    b = pd.Series([0.0, 4.0, 12.0], index=d[[0, 1, 3]])  # missing d[2]
+    cls = asset_class_price({"A": a, "B": b})
+    # B forward-filled to [0, 4, 4, 12]: returns A [-, 10, 10, 10], B [-, 4, 0, 8],
+    # so a member missing a day contributes 0; mean [-, 7, 5, 9], cumulated
+    expected = pd.Series([np.nan, 7.0, 12.0, 21.0], index=d)
+    pd.testing.assert_series_equal(cls, expected, check_freq=False)
+
+
+def test_relative_prices_antisymmetric_for_two_members():
+    rng = np.random.default_rng(1)
+    idx = pd.bdate_range("2021-01-04", periods=50)
+    a = pd.Series(np.cumsum(rng.normal(size=50)), index=idx)
+    b = pd.Series(np.cumsum(rng.normal(size=50)), index=idx)
+    a.iloc[0] = b.iloc[0] = 0.0
+    cls = asset_class_price({"A": a, "B": b})
+    rel_a, rel_b = relative_price(a, cls), relative_price(b, cls)
+    np.testing.assert_allclose(rel_a.to_numpy(), -rel_b.to_numpy(), atol=1e-12)
+
+
+def test_relative_price_zero_is_nan_and_class_aligned_forward():
+    d = pd.date_range("2021-01-04", periods=3, freq="B")
+    own = pd.Series([0.0, 1.0, 5.0], index=d)
+    cls = pd.Series([0.0, 1.0], index=d[:2])  # no class value on the last date
+    rel = relative_price(own, cls)
+    assert np.isnan(rel.iloc[0]) and np.isnan(rel.iloc[1])  # exact zeros
+    assert rel.iloc[2] == 4.0  # class price carried forward
+
+
+def test_rules_registered_with_needs():
+    assert get_rule("normalised_trend").needs == frozenset()
+    assert get_rule("asset_class_trend").needs == frozenset({"universe"})
+    assert get_rule("cross_sectional_momentum").needs == frozenset({"universe"})
+
+
+def _inputs(code, seed, n=400):
+    rng = np.random.default_rng(seed)
+    idx = pd.bdate_range("2020-01-01", periods=n)
+    price = pd.Series(100 + np.cumsum(rng.normal(size=n)), index=idx)
+    return RuleInputs(price, price, _vol(pd.Series(1.0, index=idx)), code=code)
+
+
+def test_universe_rules_need_a_universe():
+    inputs = _inputs("A", 1)
+    for rule in (asset_class_trend, cross_sectional_momentum):
+        with pytest.raises(ValueError, match="universe"):
+            rule(inputs, fast_span=16)
+    assert len(normalised_trend(inputs, fast_span=16)) == len(inputs.adjusted_price)
+
+
+def test_asset_class_rule_includes_the_instrument_itself():
+    a, b = _inputs("A", 1), _inputs("B", 2)
+    universe = Universe({"A": a, "B": b}, {"A": "x", "B": "x"})
+    inputs = RuleInputs(
+        a.adjusted_price, a.current_price, a.vol, code="A", universe=universe
+    )
+    both = asset_class_trend(inputs, fast_span=16)
+    alone = asset_class_trend(
+        RuleInputs(
+            a.adjusted_price,
+            a.current_price,
+            a.vol,
+            code="A",
+            universe=Universe({"A": a, "B": b}, {"A": "x", "B": "y"}),
+        ),
+        fast_span=16,
+    )
+    assert not np.allclose(both.dropna(), alone.reindex(both.dropna().index))
+
+
+def _single_member_config(rule):
+    return StrategyConfig(
+        name="t",
+        capital=1e6,
+        risk_target=0.2,
+        idm=1.0,
+        forecast_mode="rules",
+        fdm=1.0,
+        asset_classes={"AAA": "x", "BBB": "y"},
+        instruments={"AAA": {"weight": 0.5}, "BBB": {"weight": 0.5}},
+        rules=[{"rule": rule, "fast_span": 16}],
+    )
+
+
+def test_cross_sectional_single_member_class(fake_repo):
+    # every class has one member: the relative price is zero (NaN), so the forecast
+    # is NaN or numerically zero, and the run completes
+    result = run_backtest(_single_member_config("cross_sectional_momentum"), fake_repo)
+    for code in ("AAA", "BBB"):
+        forecast = result.forecasts[code].dropna()
+        assert (forecast.abs() < 1e-6).all()
+        assert np.isfinite(result.instrument_returns[code].dropna()).all()

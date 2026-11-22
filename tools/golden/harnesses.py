@@ -27,6 +27,13 @@ SCIPY_DISTANCE = (
     "`sch.distance = scipy.spatial.distance`"
 )
 
+BUG_010_FX = (
+    "BUG-010: `eur_fx.csv` dates normalised to midnight (last row per day) before "
+    "the original aligns them (the original cannot parse the 23:00 rows under "
+    "pandas 2); `chapter4.get_fx_prices` is patched, the original's alignment in "
+    "`create_fx_series_given_adjusted_prices` is unchanged"
+)
+
 WORKAROUNDS: dict[str, list[str]] = {
     "3": [
         "chapter3 __main__ references undefined `instrument_risk_ann_perc[-1]` "
@@ -51,6 +58,9 @@ WORKAROUNDS: dict[str, list[str]] = {
         "chapter13 namespace)",
         "BUG-016 fix applied (`get_attenuation(stdev_ann_perc)`)",
     ],
+    "17": [],
+    "18": [BUG_010_FX],
+    "19": [BUG_010_FX],
     "15": [],
     "15@BUG-004": [
         "BUG-004 fix applied (the inline `ewm(span)` of chapter15 `__main__` becomes "
@@ -235,6 +245,13 @@ CARRY = dict(
     weights=dict(sp500=0.5, gas=0.5),
     costs=dict(sp500=0.875, gas=15.3),
 )
+FOUR_CODE = dict(
+    multipliers=dict(sp500=5, eurostx=10, us10=1000, us2=2000),
+    capital=2000000,
+    weights=dict(sp500=0.25, eurostx=0.25, us10=0.25, us2=0.25),
+    costs=dict(sp500=0.875, eurostx=6.8, us10=9.5, us2=5.5),
+)
+ASSET_CLASS_GROUPINGS = dict(bonds=["us2", "us10"], stocks=["sp500", "eurostx"])
 RISK_TARGET_TAU = 0.2
 IDM = 1.5
 
@@ -242,14 +259,16 @@ IDM = 1.5
 class _Setup:
     """Common set-up shared by the original `__main__` blocks of chapters 4-11."""
 
-    def __init__(self, cfg: dict, with_carry: bool = False):
+    def __init__(
+        self, cfg: dict, with_carry: bool = False, idm: float = IDM, codes=None
+    ):
         import chapter4
 
         self.cfg = cfg
         if with_carry:
             import chapter10
 
-            adj, cur, self.carry = chapter10.get_data_dict_with_carry()
+            adj, cur, self.carry = chapter10.get_data_dict_with_carry(codes)
         else:
             adj, cur = chapter4.get_data_dict()
             self.carry = None
@@ -264,7 +283,7 @@ class _Setup:
             chapter4.calculate_position_series_given_variable_risk_for_dict(
                 capital=cfg["capital"],
                 risk_target_tau=RISK_TARGET_TAU,
-                idm=IDM,
+                idm=idm,
                 weights=cfg["weights"],
                 std_dev_dict=self.std_dev,
                 fx_series_dict=self.fx,
@@ -579,6 +598,108 @@ def harness_14():
         buffered=buffered,
         forecast=forecast,
     )
+
+
+def _apply_bug_010_workaround() -> None:
+    """Normalise ``eur_fx.csv`` dates to midnight (last row per day) before alignment.
+
+    BUG-010: from 2019-10-24 the EUR rows are stamped 23:00, so the original's exact
+    ``reindex(...).ffill()`` finds no FX row and ``pd_readcsv`` cannot parse them
+    under pandas >= 2. The patched ``get_fx_prices`` mirrors ``afts3.data.convert``;
+    the original's alignment in ``create_fx_series_given_adjusted_prices`` is
+    unchanged. Reusable by every recipe holding EUROSTX (18-20, 22-24).
+    """
+    import chapter4
+
+    def get_fx_prices(currency: str) -> pd.Series:
+        raw = pd.read_csv(f"{currency}_fx.csv")
+        stamps = pd.to_datetime(raw["index"], format="mixed").dt.normalize()
+        series = pd.Series(raw["price"].to_numpy(), index=pd.DatetimeIndex(stamps))
+        return series[~series.index.duplicated(keep="last")]
+
+    chapter4.get_fx_prices = get_fx_prices
+
+
+def _universe_setup() -> _Setup:
+    """The four-instrument set-up of the chapter 18-24 ``__main__`` blocks."""
+    _apply_bug_010_workaround()
+    return _Setup(
+        FOUR_CODE,
+        with_carry=True,
+        idm=2,
+        codes=["sp500", "eurostx", "us10", "us2"],
+    )
+
+
+def _forecast_recipe(s: _Setup, prices: dict):
+    """Chapter 17-19 tail: EWMAC 16/32/64 on ``prices``, buffering, costs."""
+    import chapter8
+    import chapter11
+
+    rule_spec = [dict(function="ewmac", fast_span=f) for f in (16, 32, 64)]
+    position = chapter11.calculate_position_dict_with_forecast_applied(
+        adjusted_prices_dict=prices,
+        carry_prices_dict=s.carry,
+        std_dev_dict=s.std_dev,
+        average_position_contracts_dict=s.average_position,
+        rule_spec=rule_spec,
+    )
+    forecast = {
+        code: chapter11.calculate_combined_forecast(
+            adjusted_price=prices[code],
+            stdev_ann_perc=s.std_dev[code],
+            carry_price=s.carry[code],
+            rule_spec=rule_spec,
+        )
+        for code in s.codes
+    }
+    buffered = chapter8.apply_buffering_to_position_dict(
+        position_contracts_dict=position,
+        average_position_contracts_dict=s.average_position,
+    )
+    return s.collect(
+        position=position,
+        returns=s.returns_with_costs(buffered),
+        buffered=buffered,
+        forecast=forecast,
+    )
+
+
+def harness_17():
+    import chapter17
+
+    s = _Setup(CARRY, with_carry=True)
+    prices = chapter17.calculate_normalised_price_dict(
+        adjusted_prices_dict=s.adjusted, std_dev_dict=s.std_dev
+    )
+    return _forecast_recipe(s, prices)
+
+
+def harness_18():
+    import chapter17
+    import chapter18
+
+    s = _universe_setup()
+    normalised = chapter17.calculate_normalised_price_dict(
+        adjusted_prices_dict=s.adjusted, std_dev_dict=s.std_dev
+    )
+    prices = chapter18.calculate_asset_class_price_dict(
+        normalised_price_dict=normalised,
+        asset_class_groupings=ASSET_CLASS_GROUPINGS,
+    )
+    return _forecast_recipe(s, prices)
+
+
+def harness_19():
+    import chapter19
+
+    s = _universe_setup()
+    prices = chapter19.calculate_relative_price_dict(
+        adjusted_prices_dict=s.adjusted,
+        std_dev_dict=s.std_dev,
+        asset_class_groupings=ASSET_CLASS_GROUPINGS,
+    )
+    return _forecast_recipe(s, prices)
 
 
 def harness_13():
@@ -955,6 +1076,9 @@ HARNESSES: dict[str, Callable[[], tuple[dict, dict]]] = {
 }
 HARNESSES["12"] = harness_12
 HARNESSES["13"] = harness_13
+HARNESSES["17"] = harness_17
+HARNESSES["18"] = harness_18
+HARNESSES["19"] = harness_19
 HARNESSES["14"] = harness_14
 HARNESSES["15"] = harness_15
 HARNESSES["15@BUG-004"] = lambda: harness_15(ewm_span_fixed=True)

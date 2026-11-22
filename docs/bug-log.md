@@ -50,6 +50,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-015 | chapter4_static_instrument_selection.py:21-45, 268-290, 349 | selection crashes with opaque errors when no instrument passes minimum capital or every instrument is chosen | fixed |
 | BUG-016 | chapter13.py:193 | `get_attenuation(scaled_forecast)`: the vol regime is measured on the forecast, not on volatility | fixed |
 | BUG-020 | chapter16.py:143-155 | allocation weight of day t is applied to day t's returns (same-day look-ahead) | fixed |
+| BUG-021 | chapter17.py:58-65 (-> chapter18, chapter19) | EWMAC of a normalised price (units of 100 x daily vol) divided by the instrument's price-point vol: forecast size depends on the price level | open |
 | NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate) | kept |
 | NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
 | NOTE-003 | `instrument_config.csv` | ETHANOL `SR_cost` = 14.38 is an outlier | kept |
@@ -185,7 +186,7 @@ golden-master harness uses the same workaround (recorded in `tests/fixtures/gold
 **Root cause:** Late same-day snapshot stamps in the source file (Mon-Fri only) combined with an exact-match reindex.
 **Resolution:** fixed
 **Fix location:** `afts3.data.convert` (normalises `date` stamps to midnight, keeping the last row per day), `afts3.data.schemas.validate` (rejects non-midnight `date` values), `afts3.timeseries.align_to_index` (forward-fill from the last known value). Tests: `test_fx_late_stamps_floored_to_date_keep_last`, `test_stored_eur_fx_dates_are_all_midnight`, `test_validate_rejects_non_midnight_date_column`, `test_eur_fx_aligned_to_eurostx_dates`.
-**Effect on results:** EUR-denominated results (EUROSTX; chapter 25 recipes) differ from any frozen-FX run of the original; future EUR golden masters need a harness workaround citing BUG-010.
+**Effect on results:** EUR-denominated results (EUROSTX; chapter 25 recipes) differ from any frozen-FX run of the original; future EUR golden masters need a harness workaround citing BUG-010 (first used by goldens 18 and 19: `tools/golden/harnesses.py::_apply_bug_010_workaround`, shared by every recipe holding EUROSTX).
 
 ### BUG-011 - recipe 1 return uses same-day notional as capital
 **Location:** `chapter1.py:206` (`__main__`: `capital_required = multiplier * current_price`, then
@@ -261,6 +262,31 @@ uses this capital definition.
 **Fix location:** `afts3.portfolio.allocation.allocation_weight(..., lag=1)` shifts the smoothed weight by one day; `lag=0` reproduces the original's timing. The `16@BUG-004+BUG-005+BUG-020` harness adds `.shift(1)`.
 **Test:** `test_weight_is_lagged` (`tests/unit/test_allocation.py`); recipe 16 matches the fixed golden and differs from `16` in `perc_return_allocated`.
 **Effect on results:** Fixed results differ and the apparent skill disappears. Sharpe ratio of the allocated portfolio, original (`tests/fixtures/golden/16`) vs port (`16@BUG-004+BUG-005+BUG-020`, which carries BUG-004, BUG-005 and BUG-020 together): 0.3261 vs 0.2663; annualised mean 3.73% vs 3.05%; maximum drawdown 0.337 vs 0.362. The legs themselves: trend 0.4089 (both), carry 0.1696 vs 0.1704 (BUG-004 only). BUG-020 alone, on the port with BUG-004 and BUG-005 fixed (`lag=0` vs `lag=1`): Sharpe ratio 0.2919 (`lag=0`) vs 0.2663 (`lag=1`), annualised mean 3.35% vs 3.05%, maximum drawdown 0.348 vs 0.362.
+
+### BUG-021 - EWMAC of a normalised price is divided by the price-point vol
+**Location:** `chapter17.py:58-65` (`calculate_normalised_price`), reused by `chapter18.get_normalised_price_for_asset_class` and `chapter19.relative_price_for_instrument`; the forecast comes from `chapter11.calculate_forecast_for_ewmac`, which divides by `stdev_ann_perc.daily_risk_price_terms()`.
+**Symptom:** The normalised, asset-class and relative prices are cumulated `100 x return / daily price vol`, so they are in units of 100 daily vols. The EWMAC of such a price is then divided again by the instrument's daily vol in price points, which is the right normaliser only for an EWMAC of the raw price. The forecast size therefore depends on the price level (and the price-vol ratio) of the instrument: EUROSTX is near the intended scale, while US2, US10 and GAS_US are two to three orders of magnitude too large and sit at the cap on most days.
+**Intended behaviour:** Not evidenced. The normalised price already removes volatility, so the divisor was probably meant to be dropped or replaced by a scale free of the price level; the book text was not checked.
+**Root cause:** The chapter 17 price is passed through the unchanged chapter 11 forecast function.
+**Resolution:** open
+**Fix location:** n/a. Behaviour is kept (`afts3.forecasts.rules.prices`: `normalised_trend`, `asset_class_trend`; `afts3.forecasts.rules.cross_sectional.cross_sectional_momentum`) for golden-master parity (recipes 17 to 19 match the original).
+**Scale test (M3):** mean absolute forecast before any cap over the non-NaN dates, per instrument, for EWMAC 16, 32 and 64 (chapter 7 scalars), behaviour as ported; the book's scalars target 10. For reference, the plain EWMAC of the adjusted price with the same scalars averages SP500_micro 8.52, EUROSTX 7.34, US10 9.32, US2 11.00.
+
+| recipe | instrument | 16 | 32 | 64 | average |
+|---|---|---|---|---|---|
+| 17 normalised | SP500_micro | 132.67 | 134.25 | 137.22 | 134.71 |
+| 17 normalised | GAS_US | 17373.63 | 17745.40 | 18456.48 | 17858.50 |
+| 18 asset class | SP500_micro | 131.61 | 132.98 | 135.50 | 133.36 |
+| 18 asset class | EUROSTX | 21.67 | 23.04 | 24.95 | 23.22 |
+| 18 asset class | US10 | 2208.93 | 2315.65 | 2454.62 | 2326.40 |
+| 18 asset class | US2 | 10827.26 | 11482.65 | 13071.21 | 11793.70 |
+| 19 relative | SP500_micro | 13.46 | 12.31 | 12.04 | 12.60 |
+| 19 relative | EUROSTX | 8.31 | 7.74 | 8.00 | 8.02 |
+| 19 relative | US10 | 590.95 | 659.56 | 720.69 | 657.07 |
+| 19 relative | US2 | 3382.97 | 3686.37 | 3862.87 | 3644.07 |
+
+Share of days the final combined forecast sits at +-20 (non-NaN days): recipe 17 SP500_micro 61.8%, GAS_US 72.8%; recipe 18 SP500_micro 60.0%, EUROSTX 34.6%, US10 73.8%, US2 74.1%; recipe 19 SP500_micro 10.8%, EUROSTX 4.4%, US10 74.4%, US2 75.6%. No candidate fix was evaluated (the intended normaliser is not evidenced), so the original stays.
+**Effect on results:** Recipes 17 to 19 reproduce the original. Sharpe ratio of the aggregate (golden): recipe 17 0.4382, recipe 18 0.5323, recipe 19 0.3343. Positions are close to binary (+-20) for the large-price instruments, so these results say little about normalised or relative trend as such.
 
 ### NOTE-001 - costs deflated by final volatility
 **Location:** `chapter5.py:177-178` (`final_stdev = stdev_daily_price[-1]`, `cost_deflator = stdev_daily_price / final_stdev`); AFTS chapter 5.

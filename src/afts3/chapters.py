@@ -42,7 +42,13 @@ from afts3.risk.turnover import annual_turnover
 from afts3.risk.volatility import blended_vol, fixed_vol
 
 CONFIG_DIR = Path(__file__).resolve().parents[2] / "examples" / "configs"
-ORIGINAL_CODES = {"SP500_micro": "sp500", "US10": "us10", "GAS_US": "gas"}
+ORIGINAL_CODES = {
+    "SP500_micro": "sp500",
+    "US10": "us10",
+    "GAS_US": "gas",
+    "EUROSTX": "eurostx",
+    "US2": "us2",
+}
 _CORRELATION_CODES = {
     "SP500_micro": "sp500",
     "EUROSTX": "eurostx",
@@ -351,6 +357,9 @@ _CONFIGS = [
     ("12", "Adjusted trend", "ch12_adjusted_trend"),
     ("13", "Volatility regime", "ch13_vol_regime"),
     ("14", "Spot trend", "ch14_spot_trend"),
+    ("17", "Normalised trend", "ch17_normalised_trend"),
+    ("18", "Asset class trend", "ch18_asset_class_trend"),
+    ("19", "Cross-sectional momentum", "ch19_cross_sectional_momentum"),
 ]
 
 _RUNNERS = [

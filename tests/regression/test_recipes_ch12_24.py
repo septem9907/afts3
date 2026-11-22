@@ -11,7 +11,7 @@ import pytest
 from afts3.chapters import run_recipe
 from tests.golden import assert_matches_golden, load_golden
 
-RECIPES_MATCHING_ORIGINAL = ["12", "14"]
+RECIPES_MATCHING_ORIGINAL = ["12", "14", "17", "18", "19"]
 # BUG-004 (carry span), BUG-016 (regime measured on vol, not forecast), BUG-005 and
 # BUG-020 (allocation smoothing span and same-day weight)
 RECIPES_WITH_FIX: dict[str, str] = {
@@ -28,10 +28,22 @@ FIX_OUTPUT = {
 SKIP = {"quant_ratio_lower"}  # BUG-001: the original reports the upper ratio
 
 
+# Buffered positions: the original holds a position on dates without a price (and 0
+# before the first price) because it buffers over the union of the class price's dates;
+# the port buffers over each instrument's own dates (see tests/golden.py).
+UNION_BUFFERING = {"18", "19"}
+BUFFERED = {f"buffered_position__{c}" for c in ("sp500", "eurostx", "us10", "us2")}
+
+
 @pytest.mark.regression
 @pytest.mark.parametrize("rid", RECIPES_MATCHING_ORIGINAL)
 def test_recipe_matches_original(rid):
-    assert_matches_golden(run_recipe(rid), load_golden(rid), skip_stats=SKIP)
+    assert_matches_golden(
+        run_recipe(rid),
+        load_golden(rid),
+        skip_stats=SKIP,
+        unpriced_rows_ok=BUFFERED if rid in UNION_BUFFERING else set(),
+    )
 
 
 @pytest.mark.regression

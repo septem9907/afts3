@@ -463,6 +463,35 @@ Recipe `16` (a runner: two backtests, one per leg, then the allocation). The scr
 | original | new | change | notes |
 |---|---|---|---|
 
+## chapter17.py
+
+Recipe `17`. BUG-021 open: the EWMAC of the normalised price is divided by the price-point vol, as in the original.
+
+| original | new | change | notes |
+|---|---|---|---|
+| `calculate_normalised_price_dict` | `afts3.backtest.engine.run_backtest` | merged | Dict loops live in the engine; the rule `normalised_trend` builds the normalised price per instrument. |
+| `calculate_normalised_price` | `afts3.forecasts.rules.prices.normalised_price` | renamed | BUG-021. |
+
+## chapter18.py
+
+Recipe `18` (BUG-010 FX workaround in the golden harness). The asset class of each instrument comes from the catalogue (or the config's `asset_classes`), equal to the original's hard-coded groupings.
+
+| original | new | change | notes |
+|---|---|---|---|
+| `calculate_asset_class_price_dict` | `afts3.backtest.engine.run_backtest` | merged | The rule `asset_class_trend` builds the class price per instrument from the universe. |
+| `calculate_asset_prices_for_instrument` | `afts3.forecasts.rules.prices.asset_class_trend` | merged |  |
+| `get_asset_class_for_instrument` | `afts3.forecasts.registry.Universe.peers` | replaced | Asset classes come from the catalogue instead of a hard-coded dict. |
+| `get_normalised_price_for_asset_class` | `afts3.forecasts.rules.prices.asset_class_price` | renamed | The class includes the instrument itself. |
+
+## chapter19.py
+
+Recipe `19` (BUG-010 FX workaround in the golden harness). A one-member asset class has a relative price of zero, hence NaN.
+
+| original | new | change | notes |
+|---|---|---|---|
+| `calculate_relative_price_dict` | `afts3.forecasts.rules.cross_sectional.cross_sectional_momentum` | merged | The rule builds the relative price per instrument from the universe; the engine holds the dict loop. |
+| `relative_price_for_instrument` | `afts3.forecasts.rules.prices.relative_price` | renamed | Class price aligned with `align_to_index` instead of `reindex(...).ffill()`. |
+
 ## Reverse index (new module to chapters)
 
 Which original files each new module serves, for going from the new code back to the book. Not a per-file section; `tests/traceability/test_chapter_map.py` checks it against the per-file sections.
@@ -471,15 +500,16 @@ Which original files each new module serves, for going from the new code back to
 |---|---|
 | `afts3.analytics.returns` | chapter1, chapter4 |
 | `afts3.analytics.stats` | chapter1 |
-| `afts3.backtest.engine` | chapter4, chapter5, chapter6, chapter7, chapter8, chapter9, chapter10, chapter11, chapter12, chapter13, chapter14 |
+| `afts3.backtest.engine` | chapter4, chapter5, chapter6, chapter7, chapter8, chapter9, chapter10, chapter11, chapter12, chapter13, chapter14, chapter17, chapter18 |
 | `afts3.backtest.pnl` | chapter5 |
 | `afts3.config.models` | chapter4, chapter10, chapter13 |
 | `afts3.constants` | chapter1 |
 | `afts3.data.parquet` | chapter1, chapter4, chapter10 |
 | `afts3.forecasts.combine` | chapter9, chapter10, chapter11, chapter12, chapter13 |
-| `afts3.forecasts.registry` | chapter11 |
+| `afts3.forecasts.registry` | chapter11, chapter18 |
 | `afts3.forecasts.rules.carry` | chapter10, chapter15 |
-| `afts3.forecasts.rules.prices` | chapter14 |
+| `afts3.forecasts.rules.cross_sectional` | chapter19 |
+| `afts3.forecasts.rules.prices` | chapter14, chapter17, chapter18, chapter19 |
 | `afts3.forecasts.rules.regime` | chapter13 |
 | `afts3.forecasts.rules.trend` | chapter5, chapter6, chapter7, chapter12 |
 | `afts3.forecasts.scaling` | chapter11 |
@@ -496,9 +526,6 @@ Which original files each new module serves, for going from the new code back to
 
 ## Not yet ported
 
-- chapter17.py
-- chapter18.py
-- chapter19.py
 - chapter20.py
 - chapter21.py
 - chapter22.py
