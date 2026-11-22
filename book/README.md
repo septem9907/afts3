@@ -81,5 +81,7 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | 04.3 | [Dynamically allocating between strategies](04_3_dynamically_allocating_between_strategies.ipynb) | 16 | `chapter16.py` |
 | **Part V** | **Improving forecasts** | | |
 | 05.1 | [Adjusted trend](05_1_adjusted_trend.ipynb) | 12 | `chapter12.py` |
+| 05.2 | [Volatility regimes](05_2_volatility_regimes.ipynb) | 13 | `chapter13.py` |
+| 05.3 | [Spot trend](05_3_spot_trend.ipynb) | 14 | `chapter14.py` (with `chapter11.py`'s EWMAC) |
 
 _Rows are added here as notebooks are written._
