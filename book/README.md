@@ -85,5 +85,7 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | 05.3 | [Spot trend](05_3_spot_trend.ipynb) | 14 | `chapter14.py` (with `chapter11.py`'s EWMAC) |
 | 05.4 | [Seasonal carry, and look-ahead bias](05_4_seasonal_carry.ipynb) | 15 | `chapter15.py` |
 | 05.5 | [Normalised and asset-class trend](05_5_normalised_and_asset_class_trend.ipynb) | 17–18 | `chapter17.py`, `chapter18.py` (with `chapter11.py`'s EWMAC) |
+| 05.6 | [Cross-sectional momentum](05_6_cross_sectional_momentum.ipynb) | 19 | `chapter19.py` (with `chapter11.py`'s EWMAC, `chapter17.py`, `chapter18.py`) |
+| 05.7 | [Cross-sectional carry](05_7_cross_sectional_carry.ipynb) | 20 | `chapter20.py` (with `chapter10.py`'s carry forecast) |
 
 _Rows are added here as notebooks are written._

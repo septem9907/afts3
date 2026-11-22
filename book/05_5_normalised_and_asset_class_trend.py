@@ -552,7 +552,7 @@ eurostx
 # - Compute the scale table for a single speed (16 only, then 64 only). Does the multiple
 #   change much between speeds?
 # - Write `my_relative = norm[code] - class_prices[code]` for US10 and plot it: this is
-#   the relative price of chapter 19 (a later notebook).
+#   the relative price of chapter 19 (notebook 05.6).
 # - In your own copy of `uncapped`, try to compute the forecast without the final division by
 #   the daily price vol, and look at the mean absolute value for each instrument. Do the
 #   instruments now look alike? (That is a diagnostic, not a claim about what the author
