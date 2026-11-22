@@ -1,7 +1,7 @@
 """Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.
 
-Recipes: each original chapter script (chapters 1 to 15) as a runnable recipe.
-Chapters 1 to 3 and 15 are small Python runners replicating the ``__main__`` blocks of
+Recipes: each original chapter script (chapters 1 to 16) as a runnable recipe.
+Chapters 1 to 3, 15 and 16 are small Python runners replicating the ``__main__`` blocks of
 the originals; chapters 4 to 14 are YAML strategy configurations run through the
 backtest engine. Outputs carry the names of the golden masters under
 ``tests/fixtures/golden``.
@@ -26,6 +26,7 @@ from afts3.forecasts.rules.carry import (
     vol_adjusted_carry,
 )
 from afts3.forecasts.scaling import CARRY_SCALAR, cap
+from afts3.portfolio.allocation import allocate_between_strategies, allocation_weight
 from afts3.portfolio.correlation import (
     covariance_matrices,
     weekly_percentage_returns,
@@ -218,6 +219,38 @@ def _run_chapter15(repo: MarketDataRepository) -> ChapterResult:
     )
 
 
+def _run_chapter16(repo: MarketDataRepository) -> ChapterResult:
+    """Trend and carry legs allocated by their relative performance.
+
+    Each leg is a buffered, cost-charged backtest of both instruments; the
+    allocation weight is smoothed with ``span=30`` (BUG-005 fixed) and lagged one
+    day (BUG-020 fixed); the carry smoothing uses ``span=`` (BUG-004 fixed).
+
+    AFTS: ch16 · original: chapter16 (``__main__``)
+    """
+    trend = run_backtest(load_config(CONFIG_DIR / "ch16_trend_leg.yaml"), repo)
+    carry = run_backtest(load_config(CONFIG_DIR / "ch16_carry_leg.yaml"), repo)
+    weight = allocation_weight(
+        trend.portfolio_returns, carry.portfolio_returns, trend.config.risk_target
+    )
+    allocated = allocate_between_strategies(
+        trend.portfolio_returns, carry.portfolio_returns, weight
+    )
+    return ChapterResult(
+        outputs={
+            "perc_return_agg_trend": trend.portfolio_returns,
+            "perc_return_agg_carry": carry.portfolio_returns,
+            "allocation_weight": weight,
+            "perc_return_allocated": allocated,
+        },
+        stats={
+            "trend": trend.stats["aggregate"],
+            "carry": carry.stats["aggregate"],
+            "allocated": calculate_stats(allocated),
+        },
+    )
+
+
 def _code(short: str) -> str:
     return next(c for c, s in _CORRELATION_CODES.items() if s == short)
 
@@ -365,6 +398,14 @@ RECIPES["15"] = Recipe(
     ("chapter15.py",),
     None,
     _run_chapter15,
+)
+RECIPES["16"] = Recipe(
+    "16",
+    "Dynamic strategy allocation",
+    16,
+    ("chapter16.py",),
+    None,
+    _run_chapter16,
 )
 RECIPES.update(
     {

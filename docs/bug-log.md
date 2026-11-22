@@ -36,8 +36,8 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-001 | chapter1.py:88 | `quant_ratio_lower` computed with the upper-ratio function | fixed |
 | BUG-002 | chapter1.py:190 | `demeaned_remove_zeros` mutates its input | fixed |
 | BUG-003 | chapter12.py:182, 195, 212 | `current_prices=` / `current_prices_dict=` passed to functions that have no such parameter | fixed |
-| BUG-004 | chapter10.py:166 (used by chapter13.py:33 import, :147 call), chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10, ch13, ch15) |
-| BUG-005 | chapter16.py:150 | `ewm(30)` passes 30 as `com`, not span | candidate |
+| BUG-004 | chapter10.py:166 (used by chapter13.py:33 import, :147 call; chapter16 through chapter11), chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10, ch13, ch15, ch16) |
+| BUG-005 | chapter16.py:150 | `ewm(30)` passes 30 as `com`, not span | fixed |
 | BUG-006 | chapter15.py:62, chapter26.py:471 | `ewm(5)` passes 5 as `com`, not span | open (ch15: `com=5` kept) |
 | BUG-007 | chapter15.py:53-64, 99-112 | seasonal adjustment uses full-sample (forward-looking) average | kept (causal option `lookahead=False`) |
 | BUG-008 | chapter30.py:48 | multipliers dict has key `edollar3` but instruments are `vix1/2/3` | candidate |
@@ -49,6 +49,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-014 | chapter4_handcrafting.py:76-94 | `sch.distance.pdist` fails on modern scipy, bare `except` returns equal weights | fixed |
 | BUG-015 | chapter4_static_instrument_selection.py:21-45, 268-290, 349 | selection crashes with opaque errors when no instrument passes minimum capital or every instrument is chosen | fixed |
 | BUG-016 | chapter13.py:193 | `get_attenuation(scaled_forecast)`: the vol regime is measured on the forecast, not on volatility | fixed |
+| BUG-020 | chapter16.py:143-155 | allocation weight of day t is applied to day t's returns (same-day look-ahead) | fixed |
 | NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate) | kept |
 | NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
 | NOTE-003 | `instrument_config.csv` | ETHANOL `SR_cost` = 14.38 is an outlier | kept |
@@ -57,6 +58,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | NOTE-006 | `example_instrument_returns`, ETHANOL column | 507 of 4620 non-NaN days have a return beyond 50 in percent units | kept |
 | NOTE-007 | correlation_estimate.py (weekly grid) | weekly covariance grid outruns the SP500_micro and US10 prices | kept |
 | NOTE-008 | chapter12.py:126-146 | `double_v` leaves a forecast of exactly +20 at 20 (and maps -20 to 0) | kept |
+| NOTE-009 | chapter16.py:152-155 | leg weights 0.6·w and 0.4·(1−w) do not sum to 1 | kept |
 | NOTE-010 | chapter12.py:97 | chapter 12's local FDM table equals the book's trend table (6 rules give 1.26, not the combined 1.27) | kept |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
@@ -114,23 +116,24 @@ reference.
 **Intended behaviour:** Smooth carry with the span given (the variable is named `span`).
 **Root cause:** Missing `span=` keyword.
 **Resolution:** fixed (chapter10.py:166, chapter13 through the same function, and chapter15.py:221)
-**Fix location:** `afts3.forecasts.rules.carry.smoothed_carry` (chapter 10); chapter 13's `carry` rule uses it unchanged. The `13@BUG-004+BUG-016` harness patches `calculate_smoothed_carry` in every module namespace that imported it (chapter13 does `from chapter10 import calculate_smoothed_carry`). Chapter 15's smoothing is inline in its `__main__` (`seasonally_adj_carry.ewm(span)`, span = 20), so there is no function to patch: the `15@BUG-004` harness reproduces `__main__` with `ewm(span=span)`; the port's `seasonal_carry` rule uses `span=`.
+**Fix location:** `afts3.forecasts.rules.carry.smoothed_carry` (chapter 10); chapter 13's `carry` rule uses it unchanged. The `13@BUG-004+BUG-016` harness patches `calculate_smoothed_carry` in every module namespace that imported it (chapter13 does `from chapter10 import calculate_smoothed_carry`). Chapter 16's two legs call the same function through chapter11's `calculate_forecast`, so the `16@BUG-004+BUG-005+BUG-020` harness applies the same patch (`_with_bug_004_fix`); the port's `carry` rule is used unchanged by the carry leg. Chapter 15's smoothing is inline in its `__main__` (`seasonally_adj_carry.ewm(span)`, span = 20), so there is no function to patch: the `15@BUG-004` harness reproduces `__main__` with `ewm(span=span)`; the port's `seasonal_carry` rule uses `span=`.
 **Test:** `test_smoothed_carry_uses_span`, `test_seasonal_carry_uses_span`
 **Effect on results:** The original's positional `ewm(span)` is `com=span`, an effective span of
 `2*span + 1`, so its carry smoothing is about twice as slow as intended; fixed results differ. Aggregate Sharpe ratio, original (`tests/fixtures/golden/10`) vs fixed
 (`10@BUG-004`): recipe 10 (carry) 0.1774 vs 0.1671; recipe 11 (trend and carry) 0.3699 vs 0.3707.
 Annualised mean 4.05% vs 3.82% (recipe 10) and 8.06% vs 8.08% (recipe 11). Aggregate maximum
 drawdown for recipe 10: 1.595 vs 1.241. The port matches the `@BUG-004` fixtures. Recipe 13 inherits the same effect inside
-its carry rule; its combined effect with BUG-016 is given under BUG-016. Recipe 15 has no backtest, so no Sharpe ratio: the effect is on the forecast. EUROSTX `capped_carry`, original (`tests/fixtures/golden/15`) vs fixed (`15@BUG-004`): mean absolute forecast 6.464 vs 6.521, correlation of the two series 0.9636.
+its carry rule; its combined effect with BUG-016 is given under BUG-016. Recipe 16's carry leg (SP500 and GAS, rules carry 5/20/60/120, aggregate) with the fix, original (`tests/fixtures/golden/16`) vs fixed (`16@BUG-004+BUG-005+BUG-020`): Sharpe ratio 0.1696 vs 0.1704, maximum drawdown 1.776 vs 1.299; the trend leg is unaffected. Recipe 15 has no backtest, so no Sharpe ratio: the effect is on the forecast. EUROSTX `capped_carry`, original (`tests/fixtures/golden/15`) vs fixed (`15@BUG-004`): mean absolute forecast 6.464 vs 6.521, correlation of the two series 0.9636.
 
 ### BUG-005 - ewm(30) in weighting smoothing
 **Location:** `chapter16.py:150` (`clipped_weighting.ewm(30).mean()`); AFTS chapter 16.
 **Symptom:** 30 is passed as `com`, i.e. span 61.
-**Intended behaviour:** Probably a 30-period span; the book text must be checked before deciding.
+**Intended behaviour:** A 30-period span: the comment above it (`chapter16.py:147`) reads `# W t = EWMA span=30 (min(1, max(0, 0.5 + RP t ÷ 2)))`.
 **Root cause:** Missing `span=` keyword.
-**Resolution:** candidate
-**Fix location:** to be set when ported.
-**Effect on results:** Smoother weights than intended if a span of 30 was meant.
+**Resolution:** fixed
+**Fix location:** `afts3.portfolio.allocation.allocation_weight` (`smooth_span=30`, `ewm(span=smooth_span)`). The `16@BUG-004+BUG-005+BUG-020` harness reproduces `__main__` with `ewm(span=30)`.
+**Test:** `test_weight_smoothing_uses_span` (`tests/unit/test_allocation.py`); recipe 16 matches the fixed golden.
+**Effect on results:** Weights react about twice as fast as the original's. The effect is bundled with BUG-004 and BUG-020 in the recipe-16 numbers given under BUG-020.
 
 ### BUG-006 - ewm(5) in seasonal and equilibrium calculations
 **Location:** `chapter15.py:62` (`...ewm(5).mean().iloc[-1]`), `chapter26.py:471`
@@ -249,6 +252,16 @@ uses this capital definition.
 **Fix location:** `afts3.forecasts.rules.regime.vol_attenuation(vol)` takes only the vol series (`inputs.vol.values`, the annualised percentage vol); `ewmac_vol_regime` and `carry_vol_regime` use it. Test: `test_attenuation_uses_vol` (`tests/unit/test_regime.py`); recipe 13 matches the `13@BUG-004+BUG-016` golden and differs from `13` in `forecast__gas`.
 **Effect on results:** Fixed results differ. Aggregate Sharpe ratio, original (`tests/fixtures/golden/13`) vs port (`13@BUG-004+BUG-016`, which also carries the BUG-004 fix for the carry rule): 0.4333 vs 0.4770 (SP500 0.1638 vs 0.2433, GAS 0.4729 vs 0.4679).
 
+### BUG-020 - allocation weight uses the same day's returns
+**Location:** `chapter16.py:143-155`; AFTS chapter 16.
+**Symptom:** The weight of day t is built from rolling relative performance that includes day t's returns (the trailing window ends on day t, and the EWMA includes day t), and is then multiplied by day t's returns: a same-day look-ahead that favours whichever leg did well that day.
+**Intended behaviour:** A weight known at the close of day t-1 is applied to day t's returns.
+**Root cause:** The smoothed weighting is not lagged before it multiplies the returns.
+**Resolution:** fixed
+**Fix location:** `afts3.portfolio.allocation.allocation_weight(..., lag=1)` shifts the smoothed weight by one day; `lag=0` reproduces the original's timing. The `16@BUG-004+BUG-005+BUG-020` harness adds `.shift(1)`.
+**Test:** `test_weight_is_lagged` (`tests/unit/test_allocation.py`); recipe 16 matches the fixed golden and differs from `16` in `perc_return_allocated`.
+**Effect on results:** Fixed results differ and the apparent skill disappears. Sharpe ratio of the allocated portfolio, original (`tests/fixtures/golden/16`) vs port (`16@BUG-004+BUG-005+BUG-020`, which carries BUG-004, BUG-005 and BUG-020 together): 0.3261 vs 0.2663; annualised mean 3.73% vs 3.05%; maximum drawdown 0.337 vs 0.362. The legs themselves: trend 0.4089 (both), carry 0.1696 vs 0.1704 (BUG-004 only). BUG-020 alone, on the port with BUG-004 and BUG-005 fixed (`lag=0` vs `lag=1`): Sharpe ratio 0.2919 (`lag=0`) vs 0.2663 (`lag=1`), annualised mean 3.35% vs 3.05%, maximum drawdown 0.348 vs 0.362.
+
 ### NOTE-001 - costs deflated by final volatility
 **Location:** `chapter5.py:177-178` (`final_stdev = stdev_daily_price[-1]`, `cost_deflator = stdev_daily_price / final_stdev`); AFTS chapter 5.
 **Symptom:** Historical costs are scaled by `vol_t / vol_last`, using the final value (future information).
@@ -344,6 +357,15 @@ A forecast of exactly +20 matches no mask and stays 20 (a V-shape would give 0),
 **Resolution:** kept
 **Fix location:** `afts3.forecasts.rules.trend.double_v` reproduces it; test `test_double_v_hand_values`.
 **Effect on results:** Negligible: a continuous forecast is exactly +20 with probability ~0.
+
+### NOTE-009 - allocation leg weights do not sum to one
+**Location:** `chapter16.py:152-155` (`ewmac * 0.6 * w + carry * 0.4 * (1 - w)`); AFTS chapter 16.
+**Symptom:** The two leg weights are 0.6·w and 0.4·(1−w), which sum to 1 only when w = 0.6 (at w = 0.5 they sum to 0.5; at w = 1 to 0.6 and at w = 0 to 0.4), so the portfolio's risk varies with the weight.
+**Intended behaviour:** Starting weights of 0.6 and 0.4, tilted by the performance signal.
+**Root cause:** Not a defect in the arithmetic: the starting weights are multiplied by w and 1−w rather than renormalised.
+**Resolution:** kept
+**Fix location:** `afts3.portfolio.allocation.allocate_between_strategies` reproduces it; test `test_allocation_hand_values`.
+**Effect on results:** None (the port uses the same formula).
 
 ### NOTE-010 - chapter 12 FDM table is the trend table
 **Location:** `chapter12.py:97` (`FDM_DICT = {1: 1.0, 2: 1.03, 3: 1.08, 4: 1.13, 5: 1.19, 6: 1.26}`); AFTS chapter 12.

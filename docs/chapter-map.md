@@ -456,6 +456,13 @@ Recipe `4-selection`.
 | `choose_next_instrument` | `afts3.portfolio.selection.choose_next_instrument` | same | BUG-013: ties go to the first candidate. |
 | `get_remaining_instruments` | `afts3.portfolio.selection.choose_next_instrument` | merged | BUG-013: deterministic order instead of `list(set(...))`. |
 
+## chapter16.py
+
+Recipe `16` (a runner: two backtests, one per leg, then the allocation). The script has no top-level function, class or constant: its `__main__` is the recipe runner `afts3.chapters._run_chapter16`, with the legs configured in `examples/configs/ch16_trend_leg.yaml` and `ch16_carry_leg.yaml` and the allocation in `afts3.portfolio.allocation` (`allocation_weight`, `allocate_between_strategies`; BUG-004, BUG-005, BUG-020 fixed, NOTE-009 kept), hence the empty table.
+
+| original | new | change | notes |
+|---|---|---|---|
+
 ## Reverse index (new module to chapters)
 
 Which original files each new module serves, for going from the new code back to the book. Not a per-file section; `tests/traceability/test_chapter_map.py` checks it against the per-file sections.
@@ -489,7 +496,6 @@ Which original files each new module serves, for going from the new code back to
 
 ## Not yet ported
 
-- chapter16.py
 - chapter17.py
 - chapter18.py
 - chapter19.py

@@ -12,13 +12,19 @@ from afts3.chapters import run_recipe
 from tests.golden import assert_matches_golden, load_golden
 
 RECIPES_MATCHING_ORIGINAL = ["12", "14"]
-# BUG-004 (carry span) and BUG-016 (regime measured on vol, not forecast)
+# BUG-004 (carry span), BUG-016 (regime measured on vol, not forecast), BUG-005 and
+# BUG-020 (allocation smoothing span and same-day weight)
 RECIPES_WITH_FIX: dict[str, str] = {
     "13": "13@BUG-004+BUG-016",
     "15": "15@BUG-004",
+    "16": "16@BUG-004+BUG-005+BUG-020",
 }
 # the output whose difference from the unfixed original proves the fix matters
-FIX_OUTPUT = {"13": "forecast__gas", "15": "capped_carry"}
+FIX_OUTPUT = {
+    "13": "forecast__gas",
+    "15": "capped_carry",
+    "16": "perc_return_allocated",
+}
 SKIP = {"quant_ratio_lower"}  # BUG-001: the original reports the upper ratio
 
 
@@ -33,8 +39,8 @@ def test_recipe_matches_original(rid):
 def test_recipe_matches_fixed_original(rid, fixed):
     result = run_recipe(rid)
     assert_matches_golden(result, load_golden(fixed), skip_stats=SKIP)
-    # the fixes change results: the unfixed original forecast differs
-    assert not np.allclose(
-        result.outputs[FIX_OUTPUT[rid]].dropna(),
-        load_golden(rid).series(FIX_OUTPUT[rid]).dropna(),
-    )
+    # the fixes change results: the unfixed original output differs (aligned on
+    # its dates, since a lagged output has one more leading NaN)
+    original = load_golden(rid).series(FIX_OUTPUT[rid])
+    ported = result.outputs[FIX_OUTPUT[rid]].reindex(original.index)
+    assert not np.allclose(ported, original, equal_nan=True)

@@ -1,0 +1,16 @@
+name: ch16_carry_leg
+afts_chapter: 16
+original: chapter16.py
+capital: 2_000_000
+risk_target: 0.20
+idm: 1.5
+instruments:
+  SP500_micro: {weight: 0.5}
+  GAS_US: {weight: 0.5}
+rules:
+  - {rule: carry, span: 5}
+  - {rule: carry, span: 20}
+  - {rule: carry, span: 60}
+  - {rule: carry, span: 120}
+fdm: auto
+position_management: {method: buffering, buffer_fraction: 0.1}

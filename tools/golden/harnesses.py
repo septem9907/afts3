@@ -56,6 +56,19 @@ WORKAROUNDS: dict[str, list[str]] = {
         "BUG-004 fix applied (the inline `ewm(span)` of chapter15 `__main__` becomes "
         "`ewm(span=span)`; the harness reproduces `__main__`)"
     ],
+    "16": [
+        "chapter16 has no functions: the harness reproduces its `__main__` (trend "
+        "leg, carry leg, allocation); the dead `rolling(...).mean()` line, which the "
+        "original overwrites, is omitted"
+    ],
+    "16@BUG-004+BUG-005+BUG-020": [
+        "chapter16 has no functions: the harness reproduces its `__main__` (the dead "
+        "`rolling(...).mean()` line, which the original overwrites, is omitted)",
+        "BUG-004 fix applied (chapter10.calculate_smoothed_carry, also in the "
+        "chapter11 and chapter16 namespaces)",
+        "BUG-005 fix applied (`ewm(span=30)`)",
+        "BUG-020 fix applied (smoothed weighting lagged one day with `.shift(1)`)",
+    ],
     "10@BUG-004": ["BUG-004 fix applied"],
     "11@BUG-004": ["BUG-004 fix applied"],
     "correlation": [
@@ -666,6 +679,64 @@ def harness_15(ewm_span_fixed: bool = False):
     return outputs, stats
 
 
+def harness_16(fixed: bool = False):
+    """Chapter 16 `__main__`: trend and carry legs, then dynamic allocation.
+
+    ``fixed`` applies BUG-005 (``ewm(span=30)``) and BUG-020 (weight lagged one
+    day); the BUG-004 fix is patched in by ``_with_bug_004_fix``.
+    """
+    import chapter4
+    import chapter8
+    import chapter11
+    from chapter1 import BUSINESS_DAYS_IN_YEAR
+
+    s = _Setup(CARRY, with_carry=True)
+
+    def leg(rule_spec: list) -> pd.Series:
+        position = chapter11.calculate_position_dict_with_forecast_applied(
+            adjusted_prices_dict=s.adjusted,
+            carry_prices_dict=s.carry,
+            std_dev_dict=s.std_dev,
+            average_position_contracts_dict=s.average_position,
+            rule_spec=rule_spec,
+        )
+        buffered = chapter8.apply_buffering_to_position_dict(
+            position_contracts_dict=position,
+            average_position_contracts_dict=s.average_position,
+        )
+        return chapter4.aggregate_returns(s.returns_with_costs(buffered))
+
+    ewmac = leg([dict(function="ewmac", fast_span=f) for f in (16, 32, 64)])
+    carry = leg([dict(function="carry", span=n) for n in (5, 20, 60, 120)])
+
+    relative_performance = ewmac - carry
+    rolling_12_month = (
+        relative_performance.rolling(BUSINESS_DAYS_IN_YEAR).sum() / RISK_TARGET_TAU
+    )
+    raw_weighting = 0.5 + rolling_12_month / 2
+    clipped_weighting = raw_weighting.clip(lower=0, upper=1)
+    if fixed:
+        smoothed_weighting = clipped_weighting.ewm(span=30).mean().shift(1)
+    else:
+        smoothed_weighting = clipped_weighting.ewm(30).mean()  # BUG-005, BUG-020
+    weighted_portfolio = ewmac * 0.6 * smoothed_weighting + carry * 0.4 * (
+        1 - smoothed_weighting
+    )
+
+    outputs = {
+        "perc_return_agg_trend": ewmac.copy(),
+        "perc_return_agg_carry": carry.copy(),
+        "allocation_weight": smoothed_weighting.copy(),
+        "perc_return_allocated": weighted_portfolio.copy(),
+    }
+    stats = {
+        "trend": _stats(ewmac),
+        "carry": _stats(carry),
+        "allocated": _stats(weighted_portfolio),
+    }
+    return outputs, stats
+
+
 def _apply_bug_004_fix() -> None:
     """Monkeypatch chapter10.calculate_smoothed_carry to use ``ewm(span=span)``.
 
@@ -887,6 +958,10 @@ HARNESSES["13"] = harness_13
 HARNESSES["14"] = harness_14
 HARNESSES["15"] = harness_15
 HARNESSES["15@BUG-004"] = lambda: harness_15(ewm_span_fixed=True)
+HARNESSES["16"] = harness_16
+HARNESSES["16@BUG-004+BUG-005+BUG-020"] = _with_bug_004_fix(
+    lambda: harness_16(fixed=True)
+)
 HARNESSES["10@BUG-004"] = _with_bug_004_fix(harness_10)
 HARNESSES["11@BUG-004"] = _with_bug_004_fix(harness_11)
 HARNESSES["13@BUG-004+BUG-016"] = _with_bug_004_fix(_with_bug_016_fix(harness_13))
