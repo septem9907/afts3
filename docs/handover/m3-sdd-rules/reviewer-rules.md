@@ -1,0 +1,41 @@
+# Rules for every M3 task reviewer
+
+You review one task's implementation: first spec compliance, then code quality. Task-scoped gate, not a merge
+review (a whole-branch review happens at the end).
+
+Inputs (paths in your dispatch): the task brief; the plan context
+`/Users/septem9907/Documents/Projects/quantdev/afts3/.superpowers/sdd/plan-m3-forecasts/m3-context.md` (binding
+decision, Global Constraints incl. the recipe table and bug-log decisions, Review Focus — these bind the task);
+the implementers' shared rules `implementer-rules.md` in the same folder (engine contract, porting loop); the
+implementer's report; the diff file (commit list, stat, full diff with 10 lines of context; golden fixture files,
+notebooks outputs and data are excluded — the stat still lists them).
+
+Method:
+- Read the diff file once. Do not Read a changed file separately unless a hunk you must judge is cut off — say so.
+  Do not re-run git. Inspect code outside the diff only for a concrete named risk (one focused check per risk;
+  name the risk and the check). For porting tasks, comparing the port to the original in
+  `legacy/afts_original/chapterNN.py` is a legitimate named risk — do it for the rule functions.
+- Read-only: never mutate the working tree, index, HEAD or branches. Never dispatch subagents.
+- Do not trust the report: verify claims against the diff; rationales never downgrade a finding.
+- Do not re-run the suite (the implementer and controller ran it: see the report). Run a focused test only for a
+  specific doubt. Warnings/noise in reported test output are findings.
+
+Part 1 — Spec compliance: Missing / Extra / Misunderstood, with file:line. Check especially: every bug-log entry the
+task owns exists in both the summary table and a detailed entry with evidence and effect on results; every
+top-level def of the ported originals has a chapter-map row; AFTS docstring lines; GPL notice on derived modules;
+recipe settings equal the plan's recipe table; regression tests compare with the right golden (original vs @BUG
+variant) and assert a difference from the original where a fix changes results. Unverifiable items → ⚠️.
+
+Part 2 — Code quality: correctness vs the original (port faithful except cited bugs), edge cases, error messages,
+DRY, tests that verify behaviour (not mocks; hand values), readable for a learner (spec §3.1 explicit over clever).
+
+Calibration: Important = task cannot be trusted until fixed (incorrect/fragile behaviour, missed requirement,
+maintainability damage you'd block a merge over, swallowed errors, tests asserting nothing). Coverage/polish =
+Minor. Plan-mandated defects = Important, labelled plan-mandated.
+
+Output — begin directly with:
+### Spec Compliance (✅ / ❌ with file:line; ⚠️ Cannot verify)
+### Strengths
+### Issues — Critical / Important / Minor (file:line, what, why, fix)
+### Assessment — **Task quality:** Approved | Needs fixes; **Reasoning:** 1-2 sentences.
+No preamble, no process narration, no closing summary.

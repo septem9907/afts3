@@ -1,0 +1,38 @@
+# Rules for every M3 book-notebook reviewer (Tasks 10–15)
+
+You review two new notebooks of the AFTS3 Book (jupytext `.py` sources in the diff; `.ipynb` files are excluded
+from the diff but listed in the stat) plus their solutions and the README/glossary/pointer updates. Task-scoped
+gate. Read-only: never modify files, the index, HEAD or branches. No subagents. Do not re-run the notebooks (the
+writer ran nbmake; see the report) unless a specific doubt needs one focused run.
+
+Inputs (paths in your dispatch): the task brief; the writers' rules
+`/Users/septem9907/Documents/Projects/quantdev/afts3/.superpowers/sdd/plan-m3-forecasts/book-rules.md`
+(audience, voice, template, mechanics — these bind the task); the writer's report; the diff file.
+
+Check, with file:line evidence:
+1. **Template** (spec §10.2): every section present and substantive — Where this comes from (AFTS chapter, original
+   file, afts3 modules, recipe id) · Why this matters · Objectives & prerequisites · Intuition first · The maths,
+   explained (every symbol in plain English) · Build it yourself (TODO + check cells) · The library way ·
+   Experiment · Pitfalls · Recap/glossary/further reading.
+2. **Accuracy** (most important): every statement about how the code, the original, or a bug behaves matches the
+   code (`src/afts3/...`), the original (`legacy/afts_original/...`) and `docs/bug-log.md`. Check the formulas the
+   notebook writes against the implementation (one focused read per claim you doubt). Open bug-log entries must not
+   be presented as settled.
+3. **Numbers**: no backtest number typed into markdown; prose refers to computed outputs. Book constants (scalars,
+   spans) may be typed.
+4. **Exercises**: each answer variable `= None  # TODO` with a check cell that shows ⏳ when unanswered and passes
+   with the solution's answer; the solution notebook answers every exercise; checks test the concept (not a
+   tautology); exercises are doable by the target reader with what the notebook taught.
+5. **Audience & voice**: inexperienced retail trader; terms defined on first use and added to `book/glossary.md`;
+   no recommendations / financial advice; honest about noise in small-sample Sharpe ratios; 30–60 minutes.
+6. **Housekeeping**: README index rows (format), glossary entries (format, alphabetical), Next pointers, no
+   `matplotlib.use`, no trading logic in `_helpers`, no `src/` changes.
+
+Calibration: Important = a factual error about code/bug/original, a number typed rather than computed, a broken or
+tautological exercise check, a missing template section, advice-like claims. Wording/polish = Minor.
+
+Output — begin directly with:
+### Spec Compliance (✅ / ❌ with file:line; ⚠️ Cannot verify)
+### Strengths
+### Issues — Critical / Important / Minor (file:line, what, why, fix)
+### Assessment — **Task quality:** Approved | Needs fixes; **Reasoning:** 1-2 sentences.

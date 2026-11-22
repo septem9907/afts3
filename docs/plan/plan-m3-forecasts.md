@@ -10,7 +10,7 @@
 
 **Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md) (FR-06, FR-07, FR-12, §3.2 rule modules and `portfolio/allocation.py`, §3.4, §5 status note, §6, §8, §9, §10.3 Parts IV–V); intent [`docs/intent/intent-afts3.md`](../intent/intent-afts3.md) (§5 constraint 7, §8); roadmap [`plan-afts3.md`](plan-afts3.md); conventions from [`plan-m1-core.md`](plan-m1-core.md) and [`plan-m2-portfolio.md`](plan-m2-portfolio.md).
 
-Date: 2026-11-22. Status: **draft — awaiting owner review.**
+Date: 2026-11-22. Status: **approved by the owner (2026-11-22) and executed — M3 complete (2026-11-23)**; see the git log `9877d13..` and `docs/handover/HANDOVER.md`. Final review added a `scalar` parameter to the five EWMAC-family rules whose interfaces below omit it (spec §5 decision 2).
 
 ## Decision: rule-registry contract and staged engine (spec §5 status note)
 
