@@ -63,6 +63,9 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | 01.3 | [Risk targeting with a fixed volatility](01_3_fixed_risk_targeting.ipynb) | 2 | `chapter2.py` |
 | 01.4 | [Estimating volatility that changes](01_4_variable_volatility.ipynb) | 3 | `chapter3.py` |
 | 01.5 | [Position sizing, minimum capital and turnover](01_5_position_sizing_and_minimum_capital.ipynb) | 2–3 | `chapter2.py`, `chapter3.py`, `chapter4.py` (`minimum_capital_for_sub_strategy`) |
+| **Part II** | **Building a portfolio** | | |
+| 02.1 | [Multiple instruments, FX and the IDM](02_1_multiple_instruments_fx_idm.ipynb) | 4 | `chapter4.py`, `chapter4_static_instrument_selection.py` (`calculate_idm`) |
+| 02.2 | [Correlations and covariance estimation](02_2_correlation_and_covariance.ipynb) | 25 (estimation only) | `correlation_estimate.py` |
 | **Part III** | **Trend following** | | |
 | 03.1 | [Trend filter: long only](03_1_trend_filter_long_only.ipynb) | 5 | `chapter5.py` |
 | 03.2 | [Trading costs and why they matter](03_2_trading_costs.ipynb) | 5 | `chapter5.py` |

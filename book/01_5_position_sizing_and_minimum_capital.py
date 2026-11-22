@@ -164,7 +164,7 @@ print(f"ideal position on {sp.index[-1].date()}: {sp_position.iloc[-1]:.2f} cont
 # - **A lower risk target needs *more* capital**, not less: $\tau$ is in the denominator.
 #   Halving $\tau$ to 10% doubles the minimum capital, because each contract is now a
 #   bigger share of the risk you allow.
-# - **In a portfolio** (Part II) an instrument gets only a share of the capital, its
+# - **In a portfolio** (notebook 02.1) an instrument gets only a share of the capital, its
 #   **weight** $w$, boosted by a diversification multiplier, the **IDM**. The formula
 #   becomes $C_{\min} = 4 M p x \sigma / (\tau \times \text{IDM} \times w)$; `afts3`'s
 #   `minimum_capital` has `idm` and `weight` arguments that default to 1.
@@ -276,7 +276,7 @@ _checks.check_close(
 # contracts=4)` and `annual_turnover(position, average_position)` do the two calculations;
 # recipes 2 and 3 report them under `stats["extra"]`. (`average_position` in
 # `afts3.risk.sizing` computes the average position of an instrument inside a portfolio,
-# used from Part II on.)
+# used from notebook 02.1 on.)
 
 # %%
 _helpers.show_stats(
@@ -317,7 +317,8 @@ _helpers.show_stats(rows).sort_values("min capital (USD)")
 # ### What this means for a small account
 #
 # Even the smallest figure in that table is around \$73,000, and these are for **one**
-# instrument; a diversified portfolio (Part II) needs more. Some honest observations:
+# instrument; a diversified portfolio (Part II, notebooks 02.1 and 02.4) needs more. Some
+# honest observations:
 #
 # - **Micro contracts help a lot.** `SP500_micro` has a multiplier of 5. The E-mini S&P
 #   500 future has a multiplier of 50, so its minimum capital is ten times larger, around
@@ -388,10 +389,11 @@ _helpers.show_stats(rows).sort_values("min capital (USD)")
 # - **Micro contract**: a smaller version of a futures contract (e.g. multiplier 5 instead
 #   of 50).
 # - **Instrument weight** and **IDM** (instrument diversification multiplier): portfolio
-#   ideas met properly in Part II.
+#   ideas met properly in notebook 02.1.
 #
 # ## Further reading
 #
 # - Robert Carver, *Advanced Futures Trading Strategies*, Chapters 2 and 3.
 # - `docs/bug-log.md`, entry BUG-009.
-# - Next: Part II, *Building a portfolio*.
+# - Next: Part II, *Building a portfolio*, starting with notebook 02.1, *Multiple
+#   instruments, FX and the IDM*.

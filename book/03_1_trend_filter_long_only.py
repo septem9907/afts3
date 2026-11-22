@@ -55,7 +55,7 @@ _helpers.setup_plotting()
 # - Notebook 00.1 (the EWMA and its span) and 01.4 (EWMA weights).
 # - Notebook 01.5 (the **average position**: the risk-targeted position you would hold on
 #   average). Recipe 4 holds two instruments at once; portfolios are covered properly in
-#   Part II (coming in a later milestone). Here you only need to know that recipe 4 holds
+#   Part II (notebook 02.1). Here you only need to know that recipe 4 holds
 #   the average position of `SP500_micro` and `US10` all the time.
 
 # %% [markdown]

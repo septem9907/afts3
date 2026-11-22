@@ -112,7 +112,7 @@ catalogue.to_frame()[columns]
 # %% [markdown]
 # It lists 21 instruments. Only nine price series (seven instruments, counting the three
 # VIX series as one) are stored in `data/prices/`; the other instruments come from a configuration table Carver used to illustrate choosing
-# instruments (Part II). Use `get` to look up one instrument; it returns an `Instrument`
+# instruments (notebook 02.4). Use `get` to look up one instrument; it returns an `Instrument`
 # record whose fields you read with a dot:
 
 # %%
