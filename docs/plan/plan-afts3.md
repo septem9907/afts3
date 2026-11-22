@@ -10,7 +10,7 @@ chapter, golden-master regression tests, bug log, chapter map and the AFTS3 Book
 **Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md) (accepted 2026-11-22), from
 [`docs/intent/intent-afts3.md`](../intent/intent-afts3.md) rev 2.
 
-Date: 2026-11-22. Status: **draft — awaiting owner review**.
+Date: 2026-11-22. Status: **accepted; M0 and M1 complete (2026-11-23)**.
 
 ## Why several plans
 
@@ -29,7 +29,7 @@ tasks for M2–M7 now would freeze decisions before M0–M1 have tested them, so
 | M0 | `plan-m0-foundation.md` | Scaffold, tooling, `AGENTS.md`; legacy copy; golden-master tooling + fixtures for recipes 1–11; CSV → Parquet + catalogue; repository; bug-log/chapter-map skeletons and traceability tests; book infrastructure; notebooks 00.1–00.4 (§3.2, §4, §8, §9, §10.1, §11.2, §12) | `uv sync && uv run pytest` green; no CSV in `develop` outside `tests/fixtures/csv/`; `uv run pytest --nbmake book book/solutions` runs Part 0 |
 | M1 | `plan-m1-core.md` | analytics, risk, sizing, costs, P&L, buffering, EWMAC/trend filter/carry, scaling & combination, config, engine, chapter runners, CLI, reporting; recipes 1–11; notebooks Parts I, III, IV (04.1–04.2) (FR-01…FR-09, FR-16, FR-17) | regression tests for recipes 1–11 pass; `afts3 chapter 11` writes a report; bug log + chapter map complete for chapter1–11 originals |
 | M2 | `plan-m2-portfolio.md` | correlation, handcrafting, static selection; recipes `4-handcrafting`, `4-selection`; Part II (FR-10) | as M1 for these originals |
-| M3 | `plan-m3-forecasts.md` | rules ch12–24, strategy allocation ch16; recipes 12–24; Part V and 04.3 (FR-06, FR-12) | as M1 |
+| M3 | `plan-m3-forecasts.md` | **first task: decide the rule-registry contract (raw forecasts + `needs`, universe inputs) and stage the engine (spec §5 status note)**; rules ch12–24, strategy allocation ch16; recipes 12–24; Part V and 04.3 (FR-06, FR-12) | as M1 |
 | M4 | `plan-m4-optimisation.md` | dynamic optimisation (ch25 + costs/buffering variant), tactic4; Part VI (FR-11, FR-15) | as M1 |
 | M5 | `plan-m5-fast.md` | event simulator, mean reversion ch26–27; Part VII (FR-13) | as M1 |
 | M6 | `plan-m6-relative-value.md` | synthetic instruments ch28–30; Part VIII (FR-14) | as M1 |

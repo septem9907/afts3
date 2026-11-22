@@ -160,7 +160,8 @@ afts3/
 
 ```
 constants ← instruments ← data
-analytics, risk ← forecasts ← portfolio, trading ← backtest ← config/chapters ← cli
+analytics, risk ← forecasts ← portfolio, trading ← config ← backtest ← chapters ← cli
+(amended after the M1 review: `config` sits below `backtest` — the engine takes a `StrategyConfig`)
 reporting depends on analytics only; nothing in the core imports reporting, cli or data.parquet.
 timeseries (alignment helpers) depends only on pandas and may be imported by every layer.
 ```
@@ -271,6 +272,11 @@ will run against both.
 - `ForecastRule` (registry entry): `name`, `func(inputs: RuleInputs, **params) -> pd.Series` (raw,
   unscaled), `default_scalar` (or per-parameter scalars, e.g. EWMAC table), `needs` (adjusted, carry,
   hourly, catalogue, cross-sectional universe).
+  *Status after M1:* the implemented `RuleEntry` (`afts3.forecasts.registry`) returns scaled and capped
+  forecasts and knows only `needs_carry`, `params`, `required`, `defaults`, `choices`, `annotations`; the
+  engine runs one instrument at a time. The contract above (raw forecasts, `needs`, universe inputs) and a
+  staged engine (inputs → forecasts with a universe → positions → whole-portfolio position management →
+  P&L) are decided in the first task of the M3 plan, before cross-sectional rules and dynamic optimisation.
 - `RuleInputs`: per-instrument bundle (prices, carry, vol, instrument, plus universe-level data for
   cross-sectional rules).
 - `StrategyConfig` (§6), `BacktestResult` (dataclass): `positions`, `forecasts`, `instrument_returns`,
@@ -291,7 +297,7 @@ risk_target: 0.20
 idm: 1.5
 instruments:
   SP500_micro: {weight: 0.5}
-  GAS_US:      {weight: 0.5}
+  GAS_US:      {weight: 0.5}  # costs/multipliers from the catalogue; override per instrument
 rules:                       # equal forecast weights when `weight` omitted
   - {rule: carry, span: 5}
   - {rule: carry, span: 20}
@@ -302,12 +308,14 @@ rules:                       # equal forecast weights when `weight` omitted
   - {rule: ewmac, fast_span: 64}
 fdm: auto                    # interpolated from table by rule count, or a number
 position_management: {method: buffering, buffer_fraction: 0.1}
-costs: {use_catalogue: true} # or per-instrument overrides
 vol: {use_perc_returns: true, span: 32, long_run_weight: 0.3}
 ```
 
-Defaults equal the book's values; overrides make experiments in notebooks one-liners
-(`cfg.model_copy(update=...)`). Costs, multipliers and instrument metadata come from the catalogue
+Defaults equal the book's values; overrides make experiments in notebooks one-liners with
+`cfg.with_updates(...)` (deep-merge then full re-validation; `model_copy(update=...)` skips validation and
+must not be used). Values are validated: e.g. `risk_target` is a fraction in (0, 1], rule parameters are
+type-checked and checked against allowed values (EWMAC spans with a published scalar), and `fdm: auto`
+must be covered by the chosen `fdm_table`. Costs, multipliers and instrument metadata come from the catalogue
 unless overridden.
 
 ## 7. pandas 3 migration rules
