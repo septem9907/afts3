@@ -318,6 +318,84 @@ Recipe 2's `monthly` stats are computed at monthly frequency on purpose: the ori
 | `get_fdm` | `afts3.forecasts.scaling.get_fdm` | generalised | Takes a table name (trend, carry, combined). |
 | `calculate_forecast` | `afts3.forecasts.registry.get_rule` | replaced | Rule dict dispatch replaced by a registry; rules are `rule_spec` entries (`afts3.config.models.RuleSpec`). |
 
+## correlation_estimate.py
+
+First used by chapter 25 (recipe `correlation`).
+
+| original | new | change | notes |
+|---|---|---|---|
+| `DATA_START` | `afts3.portfolio.correlation.DATA_START` | same | `2000-01-01` as a `pd.Timestamp`. |
+| `stdevEstimate` | `afts3.portfolio.correlation.covariance_from_correlation` | replaced | The dict subclass becomes a `pd.Series` of volatilities indexed by asset name. |
+| `genericMatrixEstimate` | `afts3.portfolio.correlation.covariance_from_correlation` | replaced | Labelled `pd.DataFrame` replaces the numpy-plus-column-list wrapper (`subset`, `as_df`, NaN padding via `.loc`/`reindex`). BUG-013 (`add_assets_with_nan_values` used `list(set(...))`). |
+| `covarianceEstimate` | `afts3.portfolio.correlation.covariance_from_correlation` | replaced | Labelled `pd.DataFrame`. |
+| `correlationEstimate` | `afts3.portfolio.correlation.correlation_at_date` | replaced | Labelled `pd.DataFrame`; assets without data are NaN rows and columns. `shrink_to_offdiag` is `shrink_correlation`. |
+| `create_boring_corr_matrix` | `afts3.portfolio.correlation.shrink_correlation` | replaced | Constant off-diagonal target built inside `shrink_correlation`. |
+| `boring_corr_matrix_values` | `afts3.portfolio.correlation.shrink_correlation` | replaced | See `create_boring_corr_matrix`. |
+| `covarianceList` | `afts3.portfolio.correlation.CovarianceList` | renamed | Frozen-style dataclass of `matrices` and `fit_dates`; `most_recent_before` falls back to the first matrix. |
+| `calculate_covariance_matrices` | `afts3.portfolio.correlation.covariance_matrices` | renamed | Used first by chapter 25 (recipe `correlation`). |
+| `get_weekly_df_of_percentage_returns` | `afts3.portfolio.correlation.weekly_percentage_returns` | renamed | Weekly grid `resample("7D").last()` from `DATA_START`. |
+| `calculate_weekly_percentage_returns` | `afts3.portfolio.correlation.weekly_percentage_returns` | merged | Per-instrument return folded into the frame builder. |
+| `calculate_exponential_correlations` | `afts3.portfolio.correlation.exponential_correlations` | renamed | MIG-001: `ignore_na=True` passed to `.ewm(...)` only (pandas rejects it on `.corr`). |
+| `calculate_covariance_matrix_at_date` | `afts3.portfolio.correlation.covariance_matrices` | merged | Per-date loop body. |
+| `get_correlation_estimate_at_date` | `afts3.portfolio.correlation.correlation_at_date` | renamed | Uses rows strictly before the date. |
+| `get_values_for_date_as_dict` | `afts3.portfolio.correlation.covariance_matrices` | merged | Volatility row before the date is read with `_value_before`. |
+| `get_row_of_series_before_date` | `afts3.portfolio.correlation._value_before` | replaced | Private helper; NaN when nothing precedes the date. |
+| `get_max_index_before_datetime` | `afts3.portfolio.correlation._value_before` | replaced | Index count before the date (`index < date`) instead of a hand-written max search. |
+| `get_common_index` | `afts3.portfolio.correlation.weekly_index` | merged | Common index logic lives in `weekly_index`. |
+| `get_common_weekly_index` | `afts3.portfolio.correlation.weekly_index` | renamed |  |
+| `calculate_covariance_given_correlation_and_stdev` | `afts3.portfolio.correlation.covariance_from_correlation` | renamed | BUG-013: no `list(set(...))`; matrix order follows the correlation columns. |
+| `sigma_from_corr_and_std` | `afts3.portfolio.correlation.covariance_from_correlation` | merged | `diag(sigma) * corr * diag(sigma)`. |
+
+## chapter4_handcrafting.py
+
+Recipe `4-handcrafting`.
+
+| original | new | change | notes |
+|---|---|---|---|
+| `PRINT_TRACE` | `afts3.portfolio.handcrafting.handcraft_weights` | replaced | Module flag replaced by the `trace` argument (a list that collects each split). |
+| `correlationEstimate` | `afts3.portfolio.handcrafting.cluster_in_two` | replaced | Labelled `pd.DataFrame` correlation matrix; the class's clustering call is `cluster_in_two`. |
+| `cluster_correlation_matrix` | `afts3.portfolio.handcrafting.cluster_in_two` | renamed | BUG-014. |
+| `get_list_of_clusters_for_correlation_matrix` | `afts3.portfolio.handcrafting.cluster_in_two` | merged | BUG-014: `scipy.spatial.distance.pdist`, narrowed `except`. |
+| `get_list_of_clusters_for_correlation_matrix_as_np` | `afts3.portfolio.handcrafting._cluster_ids` | renamed | Linkage `complete`, cutoff `L[N-2][2] - 1e-6`, `fcluster` by distance. |
+| `cutoff_distance_to_guarantee_N_clusters` | `afts3.portfolio.handcrafting._cluster_ids` | merged | Inlined with `_CUTOFF_EPSILON`. |
+| `arbitrary_split_of_correlation_matrix` | `afts3.portfolio.handcrafting.arbitrary_split` | merged | Alternating split of the column names. |
+| `arbitrary_split_for_asset_length` | `afts3.portfolio.handcrafting.arbitrary_split` | renamed | Returns the two name lists directly. |
+| `from_cluster_index_to_asset_names` | `afts3.portfolio.handcrafting.cluster_in_two` | merged | Names grouped by cluster id inside `cluster_in_two`. |
+| `get_asset_names_for_cluster_index` | `afts3.portfolio.handcrafting.cluster_in_two` | merged |  |
+| `portfolioWeights` | `afts3.portfolio.handcrafting.handcraft_weights` | replaced | `pd.Series` indexed by asset name. BUG-013 (`from_list_of_subportfolios` used `list(set(...))`). |
+| `flatten_list` | — | dropped | Not needed: weights are concatenated as Series, so no name lists are flattened. |
+| `one_over_n_weights_given_asset_names` | `afts3.portfolio.handcrafting.handcraft_weights` | merged | One or two assets get equal weights. |
+| `handcraftPortfolio` | `afts3.portfolio.handcrafting.handcraft_weights` | replaced | Recursive function on a correlation `DataFrame` replaces the portfolio object. |
+| `create_sub_portfolios_from_portfolio` | `afts3.portfolio.handcrafting.handcraft_weights` | merged | Recursion over the two clusters. |
+| `create_sub_portfolios_given_clusters` | `afts3.portfolio.handcrafting.handcraft_weights` | merged | `corr.loc[group, group]` is the sub-portfolio. |
+| `aggregate_risk_weights_over_sub_portfolios` | `afts3.portfolio.handcrafting.handcraft_weights` | merged | Each cluster gets half the risk; sub-weights are divided by the number of clusters and concatenated. |
+
+## chapter4_static_instrument_selection.py
+
+Recipe `4-selection`.
+
+| original | new | change | notes |
+|---|---|---|---|
+| `select_first_static_instrument` | `afts3.portfolio.selection.select_first_instrument` | renamed | Ties go to the first instrument in catalogue order (BUG-013). |
+| `minimum_capital_okay_for_instrument` | `afts3.portfolio.selection.minimum_capital_ok` | renamed |  |
+| `lowest_risk_adjusted_cost_given_instrument_list` | `afts3.portfolio.selection.select_first_instrument` | merged | Lowest cost with first-index tie rule. |
+| `get_min_index` | `afts3.portfolio.selection.select_first_instrument` | replaced | First-index-wins tie rule inside the selection functions. |
+| `get_max_index` | `afts3.portfolio.selection.choose_next_instrument` | replaced | First-index-wins tie rule (BUG-013). |
+| `get_func_index` | `afts3.portfolio.selection.choose_next_instrument` | replaced | See `get_max_index`. |
+| `risk_adjusted_cost_for_instrument` | `afts3.portfolio.selection.risk_adjusted_cost` | renamed |  |
+| `calculate_SR_for_selected_instruments` | `afts3.portfolio.selection.portfolio_sharpe` | renamed | BUG-012. |
+| `calculate_portfolio_weights` | `afts3.portfolio.selection.portfolio_weights` | renamed | Equal weights over the selected instruments, as a `pd.Series`. |
+| `check_minimum_capital_ok` | `afts3.portfolio.selection.minimum_capital_ok` | merged | Failure gives the sentinel SR `-999999999999.0`. |
+| `calculate_idm` | `afts3.portfolio.correlation.diversification_multiplier` | renamed | Shared with `afts3.portfolio.selection`. |
+| `div_multiplier_from_np` | `afts3.portfolio.correlation.diversification_multiplier` | merged |  |
+| `calculate_SR_of_portfolio` | `afts3.portfolio.selection.portfolio_sharpe` | merged | BUG-012. |
+| `calculate_expected_mean_for_portfolio` | `afts3.portfolio.selection.portfolio_sharpe` | merged |  |
+| `calculate_expected_mean_for_instrument_in_portfolio` | `afts3.portfolio.selection.portfolio_sharpe` | merged |  |
+| `calculate_expected_std_for_portfolio` | `afts3.portfolio.selection.portfolio_sharpe` | replaced | BUG-012: original returned the variance; now `sqrt(w' corr w)`. |
+| `variance_for_numpy` | `afts3.portfolio.selection.portfolio_sharpe` | replaced | BUG-012: its comment admits it returns variance, not standard deviation. |
+| `choose_next_instrument` | `afts3.portfolio.selection.choose_next_instrument` | same | BUG-013: ties go to the first candidate. |
+| `get_remaining_instruments` | `afts3.portfolio.selection.choose_next_instrument` | merged | BUG-013: deterministic order instead of `list(set(...))`. |
+
 ## Reverse index (new module to chapters)
 
 Which original files each new module serves, for going from the new code back to the book. Not a per-file section; `tests/traceability/test_chapter_map.py` checks it against the per-file sections.
@@ -337,6 +415,9 @@ Which original files each new module serves, for going from the new code back to
 | `afts3.forecasts.rules.trend` | chapter5, chapter6, chapter7 |
 | `afts3.forecasts.scaling` | chapter11 |
 | `afts3.instruments` | chapter4 |
+| `afts3.portfolio.correlation` | chapter4_static_instrument_selection, correlation_estimate |
+| `afts3.portfolio.handcrafting` | chapter4_handcrafting |
+| `afts3.portfolio.selection` | chapter4_static_instrument_selection |
 | `afts3.risk.sizing` | chapter2, chapter3, chapter4, chapter7, chapter9, chapter10, chapter11 |
 | `afts3.risk.turnover` | chapter3 |
 | `afts3.risk.volatility` | chapter2, chapter3 |
@@ -367,7 +448,4 @@ Which original files each new module serves, for going from the new code back to
 - chapter28.py
 - chapter29.py
 - chapter30.py
-- chapter4_handcrafting.py
-- chapter4_static_instrument_selection.py
-- correlation_estimate.py
 - tactic4.py

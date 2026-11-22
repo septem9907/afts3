@@ -44,6 +44,9 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-009 | chapter3.py:222 | `instrument_risk_ann_perc` is never defined (`NameError`) | fixed |
 | BUG-010 | eur_fx.csv, chapter4.py:87, chapter1.py `pd_readcsv` | EUR FX stamped 23:00 from 2019-10-24 freezes EURUSD under exact reindex | fixed |
 | BUG-011 | chapter1.py:206 | recipe 1 divides day-t P&L by day-t notional instead of day t-1 | open |
+| BUG-012 | chapter4_static_instrument_selection.py:255 | portfolio SR divides by variance, not standard deviation | fixed |
+| BUG-013 | chapter4_static_instrument_selection.py:294, chapter4_handcrafting.py, correlation_estimate.py | `list(set(...))` ordering depends on the string hash seed | fixed |
+| BUG-014 | chapter4_handcrafting.py:76 | `sch.distance.pdist` fails on modern scipy, bare `except` returns equal weights | fixed |
 | NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate) | kept |
 | NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
 | NOTE-003 | `instrument_config.csv` | ETHANOL `SR_cost` = 14.38 is an outlier | kept |
@@ -186,6 +189,33 @@ Exercise 4 measure the difference).
 **Effect on results:** Recipe 1 understates the buy-and-hold return (see above); no other recipe
 uses this capital definition.
 
+### BUG-012 - portfolio Sharpe ratio divides by variance
+**Location:** `chapter4_static_instrument_selection.py:255` (`calculate_expected_std_for_portfolio`, `variance_for_numpy` at line 263); AFTS chapter 4.
+**Symptom:** `calculate_expected_std_for_portfolio` returns `variance_for_numpy(...)`, which is `w' corr w`, so the portfolio SR is mean / variance rather than mean / standard deviation. The SR is inflated whenever the variance is below 1 (diversified portfolios) and the selection stops later and picks different instruments.
+**Intended behaviour:** The function name says standard deviation, and the helper is commented "returns the variance (NOT standard deviation)", i.e. the caller was meant to take the square root.
+**Root cause:** Missing `sqrt` on the variance.
+**Resolution:** fixed
+**Fix location:** `afts3.portfolio.selection.portfolio_sharpe` divides by `sqrt(w' corr w)`. Tests: `test_portfolio_sharpe_uses_standard_deviation` (`tests/unit/test_selection.py`) and the regression `test_selection_matches_fixed_original` (`tests/regression/test_recipes_portfolio.py`, fixture `4-selection@BUG-012`).
+**Effect on results:** Large. Original (`4-selection`): 13 steps, final selection NASDAQ, BUND, SOYBEAN, SILVER, CAC, COPPER, GOLD, EDOLLAR, BTP, NOK, VIX, CORN, DAX; SR rises to a peak of 2.375 at 11 instruments. Fixed (`4-selection@BUG-012`): 14 steps, final selection NASDAQ, BUND, SOYBEAN, SILVER, COPPER, BTP, CORN, GOLD, DAX, VIX, NOK, CAC, US10, EDOLLAR; SR peaks at 0.953 at 9 instruments. Each list includes the last candidate appended by the stopping rule. The fix also changes the choice order from step 4 (CAC chosen fifth in the original, COPPER in the fixed run).
+
+### BUG-013 - set ordering makes selection and matrices hash-seed dependent
+**Location:** `chapter4_static_instrument_selection.py:294` (`get_remaining_instruments`), `chapter4_handcrafting.py` (`portfolioWeights.from_list_of_subportfolios`), `correlation_estimate.py` (`calculate_covariance_given_correlation_and_stdev`, `genericMatrixEstimate.add_assets_with_nan_values`); AFTS chapters 4 and 25.
+**Symptom:** Candidate and column order come from `list(set(...))` of strings, which varies with the string hash seed (`PYTHONHASHSEED`). Ties between instruments (equal SR) then resolve to a different instrument from run to run.
+**Intended behaviour:** Reproducible results; ties resolved by a stable rule.
+**Root cause:** Iterating a `set` of strings.
+**Resolution:** fixed
+**Fix location:** Input (catalogue / column) order is kept and ties go to the first position: `afts3.portfolio.selection` (`choose_next_instrument`, `select_first_instrument`), `afts3.portfolio.correlation.covariance_from_correlation`, `afts3.portfolio.handcrafting.handcraft_weights`. The golden masters were generated with `PYTHONHASHSEED=0`. Covered by the golden-master regression tests in `tests/regression/test_recipes_portfolio.py`.
+**Effect on results:** None on the real data (no SR ties observed; weights and covariances are compared by label, so column order does not matter).
+
+### BUG-014 - handcrafting clustering silently falls back to equal weights
+**Location:** `chapter4_handcrafting.py:76` (`get_list_of_clusters_for_correlation_matrix`); AFTS chapter 4.
+**Symptom:** The function calls `sch.distance.pdist` (`scipy.cluster.hierarchy.distance`), which modern scipy no longer exposes. The call sits inside a bare `except:` that falls back to the arbitrary split, so on current scipy the original never clusters and returns equal weights (0.0625 for each of 16 instruments).
+**Intended behaviour:** Cluster by correlation distance as in the book; the fallback is only for failures to produce two clusters. Fixed weights match the original docstring (e.g. US10 0.125, CAC 0.015625).
+**Root cause:** Removed scipy attribute hidden by a bare `except:`.
+**Resolution:** fixed
+**Fix location:** `afts3.portfolio.handcrafting.cluster_in_two` uses `scipy.spatial.distance.pdist` and catches only `(ValueError, _TooManyClustersError)`. The golden harness restores `sch.distance = scipy.spatial.distance` to run the original (recorded in the fixture `meta.workarounds`). Covered by the `4-handcrafting` golden master.
+**Effect on results:** With the bug the weights are uniform; the fixed weights are the documented handcrafted ones.
+
 ### NOTE-001 - costs deflated by final volatility
 **Location:** `chapter5.py:177-178` (`final_stdev = stdev_daily_price[-1]`, `cost_deflator = stdev_daily_price / final_stdev`); AFTS chapter 5.
 **Symptom:** Historical costs are scaled by `vol_t / vol_last`, using the final value (future information).
@@ -260,7 +290,7 @@ master is affected.
 **Intended behaviour:** Same numerical results as the original.
 **Root cause:** pandas API changes (positional `[]` fallback removed, offset aliases renamed,
 copy-on-write).
-**Resolution:** candidate (MIG); migrations made so far (chapters 1 to 11, M1), the rest to be applied
+**Resolution:** candidate (MIG); migrations made so far (chapters 1 to 11, M1; portfolio files, M2), the rest to be applied
 while porting each file:
 - done: positional `series[-1]` / `series[0]` becomes `.iloc[-1]` / `.iloc[0]` (`afts3.analytics.stats.years_in_data`, `afts3.trading.buffering.buffer_position`, recipe runners);
 - done: resample aliases `"Y"` / `"1M"` become `"YE"` / `"ME"` (`afts3.analytics.stats`, test `test_monthly_stats_annualisation`);
@@ -269,6 +299,7 @@ while porting each file:
 - done: exact `reindex(...).ffill()` and `reindex(method="ffill")` of FX and cost series replaced by `afts3.timeseries.align_to_index` (see BUG-010);
 - done: frames of per-instrument series built with `pd.concat(..., sort=True)` (`afts3.backtest.engine`) so column and index order is deterministic;
 - done: no chained assignment (copies are made explicitly, e.g. `trend_filter_position`, `_demeaned_remove_zeros`);
+- done: `ExponentialMovingWindow.corr(..., ignore_na=True)` is rejected by pandas (`ignore_na` belongs to `.ewm(...)`); the golden harness drops it from `.corr`, the port passes it to `.ewm` only (`afts3.portfolio.correlation.exponential_correlations`);
 - open: the same review for chapters 12 to 30 and the remaining scripts.
 **Fix location:** per ported module, covered by its golden-master test.
 **Effect on results:** None intended.
