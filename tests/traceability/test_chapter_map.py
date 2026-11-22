@@ -1,7 +1,13 @@
 import pytest
 
 from tests.conftest import REPO_ROOT
-from tests.traceability.chapter_map import parse, resolve_dotted, top_level_symbols
+from tests.traceability.chapter_map import (
+    module_of,
+    parse,
+    resolve_dotted,
+    reverse_index,
+    top_level_symbols,
+)
 
 CHAPTER_MAP = REPO_ROOT / "docs" / "chapter-map.md"
 BUG_LOG = REPO_ROOT / "docs" / "bug-log.md"
@@ -115,3 +121,48 @@ def test_parser_ignores_tables_outside_ported_sections(tmp_path):
     p = tmp_path / "m.md"
     p.write_text(md)
     assert list(parse(p).sections) == ["chapter1.py"]
+
+
+def test_reverse_index_matches_sections():
+    expected: dict[str, set[str]] = {}
+    for fname, rows in parse(CHAPTER_MAP).sections.items():
+        for r in rows:
+            if r.change != "dropped":
+                module = module_of(r.new)
+                expected.setdefault(module, set()).add(fname.removesuffix(".py"))
+    assert reverse_index(CHAPTER_MAP) == expected
+
+
+def _bug_log_ids(text):
+    import re
+
+    summary = text[text.index("## Summary") : text.index("## Entries")]
+    table = re.findall(r"^\| ((?:BUG|NOTE|MIG)-\d{3}) \|", summary, re.M)
+    entries = re.findall(r"^### ((?:BUG|NOTE|MIG)-\d{3}) - ", text, re.M)
+    return table, entries
+
+
+def _summary_matches_entries(text):
+    table, entries = _bug_log_ids(text)
+    return (
+        bool(table)
+        and len(table) == len(set(table))
+        and len(entries) == len(set(entries))
+        and sorted(table) == sorted(entries)
+    )
+
+
+def test_bug_log_summary_and_entries_match():
+    assert _summary_matches_entries(BUG_LOG.read_text())
+
+
+def test_bug_log_id_check_detects_mismatch():
+    ok = (
+        "## Summary\n\n| ID | x |\n|---|---|\n| BUG-001 | a |\n\n"
+        "## Entries\n\n### BUG-001 - a\n"
+    )
+    assert _summary_matches_entries(ok)
+    assert not _summary_matches_entries(ok + "### NOTE-009 - orphan\n")
+    assert not _summary_matches_entries(ok + "### BUG-001 - duplicate\n")
+    missing = ok.replace("| BUG-001 | a |\n", "| BUG-001 | a |\n| BUG-002 | b |\n")
+    assert not _summary_matches_entries(missing)

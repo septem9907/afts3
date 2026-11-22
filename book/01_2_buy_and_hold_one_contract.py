@@ -169,8 +169,9 @@ _helpers.show_stats(
 # yearly return is lowered by roughly the yearly variance, $\sigma^2 \approx 0.19^2 \approx
 # 0.036$: **about 3.6 percentage points a year**. Losses are also exaggerated: on Black
 # Monday, $-0.286$ becomes $-0.286/0.714 \approx -0.40$. You will measure the difference in
-# Exercise 4. This quirk has been reported for review; for now, remember that recipe 1
-# understates the buy-and-hold return.
+# Exercise 4. This quirk is logged as BUG-011 in `docs/bug-log.md` (status `open`: the
+# behaviour is kept to match the original); for now, remember that recipe 1 understates
+# the buy-and-hold return.
 
 # %% [markdown]
 # ## Build it yourself

@@ -12,8 +12,8 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
   against book text or logic), `fixed` (fixed in `afts3`, with a test), `kept` (original behaviour
   retained on purpose), `open` (needs a decision). Pandas-3 items are additionally tagged `MIG`.
 - A fix is only claimed with a regression test named under "Fix location". Where a fix changes
-  results, the golden-master fixture is regenerated and flagged `fixed=<ID>`, and the "Effect on
-  results" field says by how much.
+  results, a variant golden-master fixture `<recipe>@<ID>` (e.g. `10@BUG-004`) is generated with
+  only that fix applied to the original, and the "Effect on results" field says by how much.
 - Do not add findings without evidence (book text, code comment or clear logic).
 
 ### Entry template
@@ -43,9 +43,11 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-008 | chapter30.py:48 | multipliers dict has key `edollar3` but instruments are `vix1/2/3` | candidate |
 | BUG-009 | chapter3.py:222 | `instrument_risk_ann_perc` is never defined (`NameError`) | fixed |
 | BUG-010 | eur_fx.csv, chapter4.py:87, chapter1.py `pd_readcsv` | EUR FX stamped 23:00 from 2019-10-24 freezes EURUSD under exact reindex | fixed |
+| BUG-011 | chapter1.py:206 | recipe 1 divides day-t P&L by day-t notional instead of day t-1 | open |
 | NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate) | kept |
 | NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
 | NOTE-003 | `instrument_config.csv` | ETHANOL `SR_cost` = 14.38 is an outlier | kept |
+| NOTE-004 | chapter1.py:51, chapter5.py (costs) | P&L uses unrounded positions, costs use rounded trades | kept |
 | NOTE-005 | `afts3.backtest.engine` (no original) | unbuffered carry dropped the P&L of the price day after each carry-only date | fixed |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
@@ -60,8 +62,10 @@ function is defined and the result key is named `quant_ratio_lower`.
 **Root cause:** Copy/paste: line 88 calls `calculate_quant_ratio_upper`.
 **Resolution:** fixed
 **Fix location:** `afts3.analytics.stats.calculate_stats` (calls `quant_ratio_lower`). Test: `test_quant_ratio_lower_uses_lower_tail`.
-**Effect on results:** Reported `quant_ratio_lower` changes. NB: the golden fixtures capture the
-buggy `quant_ratio_lower` (equal to the upper ratio); the regenerated fixture will be flagged `fixed=BUG-001`.
+**Effect on results:** Reported `quant_ratio_lower` changes. The golden fixtures capture the
+original's buggy `quant_ratio_lower` (equal to the upper ratio), so the golden-master regression
+tests skip that one statistic (`skip_stats={"quant_ratio_lower"}` in
+`tests/regression/test_recipes_ch01_11.py`); every other statistic must match.
 
 ### BUG-002 - demeaned_remove_zeros mutates its input
 **Location:** `chapter1.py:190-192`; AFTS chapter 1.
@@ -96,11 +100,11 @@ is defined in `chapter4.py:122-130` and has no `current_prices` parameter; AFTS 
 **Resolution:** fixed (chapter10.py:166); chapter15.py:221 pending M3
 **Fix location:** `afts3.forecasts.rules.carry.smoothed_carry` (chapter 10); chapter 15 part to be set in M3.
 **Test:** `test_smoothed_carry_uses_span`
-**Effect on results:** Carry smoothing is roughly half as long as intended in the original; fixed
-results differ. Aggregate Sharpe ratio, original (`tests/fixtures/golden/10`) vs fixed
+**Effect on results:** The original's positional `ewm(span)` is `com=span`, an effective span of
+`2*span + 1`, so its carry smoothing is about twice as slow as intended; fixed results differ. Aggregate Sharpe ratio, original (`tests/fixtures/golden/10`) vs fixed
 (`10@BUG-004`): recipe 10 (carry) 0.1774 vs 0.1671; recipe 11 (trend and carry) 0.3699 vs 0.3707.
-Annualised mean 4.05% vs 3.82% (recipe 10) and 8.06% vs 8.08% (recipe 11). The port matches the
-`@BUG-004` fixtures.
+Annualised mean 4.05% vs 3.82% (recipe 10) and 8.06% vs 8.08% (recipe 11). Aggregate maximum
+drawdown for recipe 10: 1.595 vs 1.241. The port matches the `@BUG-004` fixtures.
 
 ### BUG-005 - ewm(30) in weighting smoothing
 **Location:** `chapter16.py:150` (`clipped_weighting.ewm(30).mean()`); AFTS chapter 16.
@@ -162,6 +166,26 @@ golden-master harness uses the same workaround (recorded in `tests/fixtures/gold
 **Fix location:** `afts3.data.convert` (normalises `date` stamps to midnight, keeping the last row per day), `afts3.data.schemas.validate` (rejects non-midnight `date` values), `afts3.timeseries.align_to_index` (forward-fill from the last known value). Tests: `test_fx_late_stamps_floored_to_date_keep_last`, `test_stored_eur_fx_dates_are_all_midnight`, `test_validate_rejects_non_midnight_date_column`, `test_eur_fx_aligned_to_eurostx_dates`.
 **Effect on results:** EUR-denominated results (EUROSTX; chapter 25 recipes) differ from any frozen-FX run of the original; future EUR golden masters need a harness workaround citing BUG-010.
 
+### BUG-011 - recipe 1 return uses same-day notional as capital
+**Location:** `chapter1.py:206` (`__main__`: `capital_required = multiplier * current_price`, then
+passed to `calculate_perc_returns`, which divides at line 57); AFTS chapter 1.
+**Symptom:** The day-t P&L (earned on the position held from day t-1) is divided by the day-t
+notional value of the contract instead of the day t-1 notional, i.e. by the capital at the *end* of
+the day rather than the capital at risk. Returns are understated, and losses exaggerated (on Black
+Monday -28.6% becomes about -40%).
+**Intended behaviour:** Unclear without the book text: a percentage return is normally P&L over the
+previous day's capital (`capital_required.shift(1)`), but the script may be deliberately simple.
+With t-1 notional, recipe 1's monthly Sharpe ratio is 0.58 instead of 0.31 and the annualised mean
+8.66% instead of 4.98%.
+**Root cause:** Capital series not lagged.
+**Resolution:** open
+**Fix location:** n/a. Behaviour is kept (recipe 1 runner and `afts3.analytics.returns.perc_returns`
+with `capital=multiplier * current_price`) for golden-master parity until the book text is checked.
+**Evidence:** notebook `book/01_2_buy_and_hold_one_contract.py` (the volatility-drag derivation and
+Exercise 4 measure the difference).
+**Effect on results:** Recipe 1 understates the buy-and-hold return (see above); no other recipe
+uses this capital definition.
+
 ### NOTE-001 - costs deflated by final volatility
 **Location:** `chapter5.py:177-178` (`final_stdev = stdev_daily_price[-1]`, `cost_deflator = stdev_daily_price / final_stdev`); AFTS chapter 5.
 **Symptom:** Historical costs are scaled by `vol_t / vol_last`, using the final value (future information).
@@ -188,6 +212,24 @@ golden-master harness uses the same workaround (recorded in `tests/fixtures/gold
 **Resolution:** kept
 **Fix location:** none; passed through unchanged. Flag for Part II instrument selection.
 **Effect on results:** None yet; any cost-based instrument selection would treat ETHANOL as extremely expensive.
+
+### NOTE-004 - P&L on unrounded positions, costs on rounded trades
+**Location:** `chapter1.py:51` (`calculate_perc_returns`, P&L of `position_contracts_held`) and
+`chapter5.py` (`calculate_costs_deflated_for_vol` rounds the position before differencing); AFTS
+chapters 1 and 5.
+**Symptom:** P&L is computed on fractional (unrounded) positions, while trading costs are charged on
+trades of the rounded position. A real account can only hold whole contracts.
+**Intended behaviour:** Deliberate simplification in the original: fractional positions give a
+smoother P&L that is closer to what a large account would earn. See spec section 13, C3.
+**Root cause:** Method choice.
+**Resolution:** kept
+**Fix location:** behaviour kept in `afts3.backtest.pnl.perc_returns_with_costs` and
+`afts3.analytics.returns.perc_returns` (unrounded P&L) and `afts3.trading.costs.historic_costs`
+(rounded trades); covered by the golden-master regression tests and
+`tests/unit/test_costs.py::test_historic_costs_use_rounded_trades`. A `round_positions` option is
+planned.
+**Effect on results:** None (faithful to the original). Small accounts holding a few contracts
+would see different P&L if positions were rounded.
 
 ### NOTE-005 - unbuffered carry positions on carry-only dates
 **Location:** `afts3.backtest.engine.run_backtest` (no original counterpart); AFTS chapters 10 and 11.

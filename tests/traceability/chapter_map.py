@@ -63,6 +63,36 @@ def parse(path: Path) -> ChapterMap:
     return cmap
 
 
+def reverse_index(path: Path) -> dict[str, set[str]]:
+    """Parse the ``## Reverse index`` table: new module -> original file stems."""
+    index: dict[str, set[str]] = {}
+    inside = False
+    for line in path.read_text().splitlines():
+        if line.startswith("## "):
+            inside = line.startswith("## Reverse index")
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if not inside or not line.startswith("|") or len(cells) != 2:
+            continue
+        if cells[0] == "new module" or set(cells[0]) <= set("-: "):
+            continue
+        index[_cell(cells[0])] = {f.strip() for f in cells[1].split(",")}
+    return index
+
+
+def module_of(dotted: str) -> str:
+    """Longest importable module prefix of a dotted path."""
+    parts = dotted.split(".")
+    for i in range(len(parts), 0, -1):
+        name = ".".join(parts[:i])
+        try:
+            importlib.import_module(name)
+        except ModuleNotFoundError:
+            continue
+        return name
+    raise ImportError(f"cannot resolve {dotted}")
+
+
 def top_level_symbols(path: Path) -> set[str]:
     """Names of top-level functions, classes and assigned constants in a script."""
     names: set[str] = set()
