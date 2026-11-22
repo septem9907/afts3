@@ -21,7 +21,7 @@ def ewmac(
     return fast - slow
 
 
-@register("ewmac")
+@register("ewmac", choices={"fast_span": EWMAC_SCALARS.keys()})
 def ewmac_forecast(inputs: RuleInputs, fast_span: int = 64) -> pd.Series:
     """Scaled and capped EWMAC forecast with slow span 4x the fast span.
 

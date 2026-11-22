@@ -96,10 +96,8 @@ _checks.check_close(my_buffered, buffer_position(optimal, average, 0.1), "my_buf
 
 # %%
 config8 = load_config(CONFIG_DIR / "ch08_fast_trend_buffering.yaml")
-no_buffer = config8.position_management.model_copy(update={"method": "none"})
-unbuffered8 = run_backtest(
-    config8.model_copy(update={"position_management": no_buffer}), repo
-)
+no_buffer = {"method": "none"}
+unbuffered8 = run_backtest(config8.with_updates(position_management=no_buffer), repo)
 unbuffered_position = unbuffered8.traded_positions["SP500_micro"].reindex(index)
 
 # %%

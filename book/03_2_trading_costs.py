@@ -262,7 +262,7 @@ _checks.check_close(my_costs, historic_costs(position, vol, 0.875), "my_costs")
 
 # %%
 config5 = load_config(CONFIG_DIR / "ch05_trend_filter_long_only.yaml")
-gross5 = run_backtest(config5.model_copy(update={"costs_enabled": False}), repo)
+gross5 = run_backtest(config5.with_updates(costs_enabled=False), repo)
 print("gross ann_mean:", gross5.stats["aggregate"]["ann_mean"])
 print("net ann_mean:  ", result5.stats["aggregate"]["ann_mean"])
 

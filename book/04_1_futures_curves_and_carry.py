@@ -481,8 +481,8 @@ if "carry_original" not in rule_names():
 
 
 config10 = load_config(CONFIG_DIR / "ch10_carry.yaml")
-original_rules = [r.model_copy(update={"rule": "carry_original"}) for r in config10.rules]
-original10 = run_backtest(config10.model_copy(update={"rules": original_rules}), repo)
+original_rules = [{**r.model_dump(), "rule": "carry_original"} for r in config10.rules]
+original10 = run_backtest(config10.with_updates(rules=original_rules), repo)
 _helpers.show_stats(
     {
         "original smoothing (com)": original10.stats["aggregate"],

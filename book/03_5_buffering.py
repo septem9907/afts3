@@ -216,10 +216,8 @@ _checks.check_close(my_buffered, buffer_position(optimal, average, 0.1), "my_buf
 
 # %%
 config8 = load_config(CONFIG_DIR / "ch08_fast_trend_buffering.yaml")
-no_buffer = config8.position_management.model_copy(update={"method": "none"})
-unbuffered8 = run_backtest(
-    config8.model_copy(update={"position_management": no_buffer}), repo
-)
+no_buffer = {"method": "none"}
+unbuffered8 = run_backtest(config8.with_updates(position_management=no_buffer), repo)
 unbuffered_position = unbuffered8.traded_positions["SP500_micro"].reindex(index)
 
 # %%
@@ -274,10 +272,9 @@ _checks.check_close(turnover_cut, 1 - _tb / _tu, "turnover_cut")
 # for the two-instrument portfolio:
 
 # %%
-gross8 = run_backtest(config8.model_copy(update={"costs_enabled": False}), repo)
+gross8 = run_backtest(config8.with_updates(costs_enabled=False), repo)
 gross_unbuffered8 = run_backtest(
-    config8.model_copy(update={"costs_enabled": False, "position_management": no_buffer}),
-    repo,
+    config8.with_updates(costs_enabled=False, position_management=no_buffer), repo
 )
 comparison = {
     "buffered (recipe 8)": {
@@ -316,9 +313,9 @@ table.round(5)
 # %% [markdown]
 # ## Experiment
 #
-# - Try `buffer_fraction` of 0.05, 0.2 and 0.5 (`no_buffer`-style copies with
-#   `{"method": "buffering", "buffer_fraction": ...}`). Plot turnover and net Sharpe ratio
-#   against the fraction.
+# - Try `buffer_fraction` of 0.05, 0.2 and 0.5
+#   (`config8.with_updates(position_management={"buffer_fraction": 0.05})`). Plot turnover
+#   and net Sharpe ratio against the fraction.
 # - Apply buffering to the slow recipe 7 (EWMAC 64/256). Does it cut turnover by as much?
 # - Plot `optimal - buffered` (the tracking error) over the whole history. How large is it
 #   typically, in contracts and as a fraction of the average position?
@@ -330,10 +327,11 @@ table.round(5)
 #
 # - **Trading to the optimal position instead of the edge** throws away most of the
 #   benefit: you would trade a big chunk every time you leave the zone.
-# - **Updating config sections with plain dicts.** `config.model_copy(update=...)` does
-#   not re-validate, so `update={"position_management": {"method": "none"}}` leaves a dict
-#   where the engine expects a `PositionManagement` object and fails. Copy the section
-#   itself, as above, or build a new config with `StrategyConfig.model_validate`.
+# - **Changing a config without re-validating it.** pydantic's
+#   `config.model_copy(update=...)` skips validation (a typo or a dict where a section is
+#   expected slips through and fails later, deep inside the engine). Use
+#   `config.with_updates(...)`, as above: it merges nested sections such as
+#   `position_management={"method": "none"}` and validates the result.
 # - **Crediting luck to the buffer.** Compare gross returns too, not just net.
 # - **A band that is too wide** lets the position drift far from the strategy's intent
 #   (tracking error); too narrow and it does nothing.

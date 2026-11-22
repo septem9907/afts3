@@ -73,3 +73,28 @@ def test_unknown_instrument_code(tmp_path, capsys):
     )
     assert main(["backtest", str(cfg), "--out", str(tmp_path / "o")]) == 2
     assert "error" in capsys.readouterr().err
+
+
+@pytest.mark.integration
+def test_bad_fast_span_names_allowed_spans(tmp_path, capsys):
+    cfg = _write(
+        tmp_path,
+        _BASE
+        + "instruments:\n  US10: {weight: 1.0}\n"
+        + "rules:\n  - {rule: ewmac, fast_span: 12}\n",
+    )
+    assert main(["backtest", str(cfg), "--out", str(tmp_path / "o")]) == 2
+    err = capsys.readouterr().err
+    assert "fast_span" in err and "[2, 4, 8, 16, 32, 64]" in err
+
+
+@pytest.mark.integration
+def test_risk_target_as_percent_rejected(tmp_path, capsys):
+    cfg = _write(
+        tmp_path,
+        "name: t\ncapital: 1000000\nrisk_target: 20\n"
+        + "instruments:\n  US10: {weight: 1.0}\n"
+        + "rules:\n  - {rule: ewmac, fast_span: 16}\n",
+    )
+    assert main(["backtest", str(cfg), "--out", str(tmp_path / "o")]) == 2
+    assert "risk_target is a fraction" in capsys.readouterr().err

@@ -68,3 +68,98 @@ def test_load_config_invalid_yaml_is_value_error(tmp_path):
     p.write_text("name: [unclosed\n")
     with pytest.raises(ValueError, match="invalid YAML"):
         load_config(p)
+
+
+RULES_CFG = dict(BASE, rules=[{"rule": "ewmac", "fast_span": 16}])
+
+
+@pytest.mark.parametrize(
+    "changes, match",
+    [
+        ({"capital": 0}, "capital"),
+        ({"idm": 0}, "idm"),
+        ({"fdm": 0}, "fdm"),
+        ({"vol": {"span": 0}}, "span"),
+        ({"vol": {"long_run_years": 0}}, "long_run_years"),
+        ({"vol": {"long_run_weight": 1.5}}, "long_run_weight"),
+        ({"vol": {"long_run_weight": -0.1}}, "long_run_weight"),
+        ({"position_management": {"buffer_fraction": -0.1}}, "buffer_fraction"),
+        ({"instruments": {"US10": {"weight": 1, "multiplier": 0}}}, "multiplier"),
+        (
+            {"instruments": {"US10": {"weight": 1, "cost_per_contract": -1}}},
+            "cost_per_contract",
+        ),
+        ({"rules": [{"rule": "ewmac", "fast_span": 16, "weight": -1}]}, "weight"),
+    ],
+)
+def test_numeric_fields_constrained(changes, match):
+    with pytest.raises(ValidationError, match=match):
+        StrategyConfig(**{**RULES_CFG, **changes})
+
+
+def test_zero_costs_and_buffer_allowed():
+    cfg = StrategyConfig(
+        **{
+            **RULES_CFG,
+            "instruments": {"US10": {"weight": 1, "cost_per_contract": 0}},
+            "position_management": {"buffer_fraction": 0},
+        }
+    )
+    assert cfg.instruments["US10"].cost_per_contract == 0
+
+
+@pytest.mark.parametrize("risk_target", [20, 0, -0.1])
+def test_risk_target_is_a_fraction(risk_target):
+    with pytest.raises(ValidationError, match="risk_target is a fraction"):
+        StrategyConfig(**{**RULES_CFG, "risk_target": risk_target})
+    assert StrategyConfig(**{**RULES_CFG, "risk_target": 1}).risk_target == 1
+
+
+def test_rule_param_choices_checked():
+    with pytest.raises(ValidationError, match=r"fast_span.*\[2, 4, 8, 16, 32, 64\]"):
+        RuleSpec(rule="ewmac", fast_span=12)
+
+
+@pytest.mark.parametrize("value", ["16", 16.5, True])
+def test_rule_param_types_checked(value):
+    with pytest.raises(ValidationError, match=r"ewmac.*fast_span.*int"):
+        RuleSpec(rule="ewmac", fast_span=value)
+    with pytest.raises(ValidationError, match=r"carry.*span.*int"):
+        RuleSpec(rule="carry", span=value)
+
+
+def test_fdm_table_must_cover_rule_count():
+    rules = [{"rule": "ewmac", "fast_span": s} for s in (2, 4, 8, 16, 32, 64, 64)]
+    with pytest.raises(ValidationError, match=r"fdm_table 'trend'.*1, 2, 3, 4, 5, 6"):
+        StrategyConfig(**{**BASE, "rules": rules, "fdm_table": "trend"})
+    with pytest.raises(ValidationError, match="combined"):
+        StrategyConfig(**{**BASE, "rules": rules, "fdm_table": "trend"})
+    StrategyConfig(**{**BASE, "rules": rules, "fdm_table": "combined"})
+    StrategyConfig(**{**BASE, "rules": rules, "fdm_table": "trend", "fdm": 1.2})
+    carry = [{"rule": "carry", "span": s} for s in (5, 20, 60, 120, 240)]
+    with pytest.raises(ValidationError, match=r"fdm_table 'carry'.*1, 2, 3, 4"):
+        StrategyConfig(**{**BASE, "rules": carry, "fdm_table": "carry"})
+
+
+def test_with_updates_merges_nested_sections():
+    cfg = StrategyConfig(
+        **RULES_CFG, position_management={"method": "buffering", "buffer_fraction": 0.2}
+    )
+    out = cfg.with_updates(position_management={"method": "none"}, costs_enabled=False)
+    assert out.position_management.method == "none"
+    assert out.position_management.buffer_fraction == 0.2
+    assert not out.costs_enabled and cfg.costs_enabled
+    assert out.rules == cfg.rules and out.instruments == cfg.instruments
+
+
+def test_with_updates_replaces_lists_and_validates():
+    cfg = StrategyConfig(**RULES_CFG)
+    out = cfg.with_updates(rules=[{"rule": "carry", "span": 20}])
+    assert [r.rule for r in out.rules] == ["carry"]
+    assert out.rules[0].params == {"span": 20}
+    with pytest.raises(ValidationError, match="risk_target"):
+        cfg.with_updates(risk_target=20)
+    with pytest.raises(ValidationError, match="fast_span"):
+        cfg.with_updates(rules=[RuleSpec.model_construct(rule="ewmac", fast_span=12)])
+    with pytest.raises(ValidationError):
+        cfg.with_updates(position_management={"method": "sometimes"})

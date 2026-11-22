@@ -4,13 +4,25 @@ Strategy configuration: the settings the original chapter scripts hard-code in
 their ``__main__`` blocks, as validated pydantic models.
 """  # noqa: E501
 
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
-from afts3.forecasts.registry import get_rule, rule_names
+from afts3.forecasts.registry import RuleEntry, get_rule, rule_names
+from afts3.forecasts.scaling import FDM_TABLES
+
+PositiveFloat = Annotated[float, Field(gt=0)]
 
 
 class RuleSpec(BaseModel):
@@ -22,7 +34,7 @@ class RuleSpec(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     rule: str
-    weight: float | None = None
+    weight: float | None = Field(default=None, ge=0)
 
     @property
     def params(self) -> dict[str, object]:
@@ -44,7 +56,29 @@ class RuleSpec(BaseModel):
         missing = [p for p in entry.required if p not in given]
         if missing:
             raise ValueError(f"Rule {self.rule!r} needs parameter(s) {missing}")
+        for param, value in self.params.items():
+            _check_param_value(self.rule, entry, param, value)
         return self
+
+
+def _check_param_value(rule: str, entry: RuleEntry, param: str, value: object) -> None:
+    """Check a rule parameter against its type hint (strictly) and its choices."""
+    annotation = entry.annotations.get(param)
+    if annotation is not None:
+        try:
+            TypeAdapter(annotation).validate_python(value, strict=True)
+        except ValidationError:
+            name = getattr(annotation, "__name__", str(annotation))
+            raise ValueError(
+                f"Rule {rule!r} parameter {param!r} must be of type {name}, "
+                f"got {value!r} ({type(value).__name__})"
+            ) from None
+    allowed = entry.choices.get(param)
+    if allowed is not None and value not in allowed:
+        raise ValueError(
+            f"Rule {rule!r} parameter {param!r} must be one of "
+            f"{sorted(allowed)}, got {value!r}"
+        )
 
 
 class InstrumentSpec(BaseModel):
@@ -53,8 +87,8 @@ class InstrumentSpec(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     weight: float = Field(gt=0)
-    cost_per_contract: float | None = None
-    multiplier: float | None = None
+    cost_per_contract: Annotated[float, Field(ge=0)] | None = None
+    multiplier: PositiveFloat | None = None
 
 
 class VolSpec(BaseModel):
@@ -64,9 +98,9 @@ class VolSpec(BaseModel):
 
     use_perc_returns: bool = True
     annualise: bool = True
-    span: int = 32
-    long_run_years: int = 10
-    long_run_weight: float = 0.3
+    span: int = Field(default=32, gt=0)
+    long_run_years: int = Field(default=10, gt=0)
+    long_run_weight: float = Field(default=0.3, ge=0, le=1)
 
 
 class PositionManagement(BaseModel):
@@ -75,7 +109,7 @@ class PositionManagement(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     method: Literal["none", "buffering"] = "none"
-    buffer_fraction: float = 0.10
+    buffer_fraction: float = Field(default=0.10, ge=0)
 
 
 class StrategyConfig(BaseModel):
@@ -86,19 +120,28 @@ class StrategyConfig(BaseModel):
     name: str
     afts_chapter: int | None = None
     original: str | None = None
-    capital: float
+    capital: PositiveFloat
     risk_target: float
-    idm: float = 1.0
+    idm: PositiveFloat = 1.0
     instruments: dict[str, InstrumentSpec]
     forecast_mode: Literal[
         "none", "trend_filter_long_only", "trend_filter_long_short", "rules"
     ] = "rules"
     rules: list[RuleSpec] = Field(default_factory=list)
-    fdm: float | Literal["auto"] = "auto"
+    fdm: PositiveFloat | Literal["auto"] = "auto"
     fdm_table: Literal["trend", "carry", "combined"] = "combined"
     position_management: PositionManagement = Field(default_factory=PositionManagement)
     costs_enabled: bool = True
     vol: VolSpec = Field(default_factory=VolSpec)
+
+    @field_validator("risk_target")
+    @classmethod
+    def _check_risk_target(cls, value: float) -> float:
+        if not 0 < value <= 1:
+            raise ValueError(
+                f"risk_target is a fraction, e.g. 0.2 for 20%; got {value}"
+            )
+        return value
 
     @model_validator(mode="after")
     def _check_rules(self) -> "StrategyConfig":
@@ -112,7 +155,57 @@ class StrategyConfig(BaseModel):
         weighted = [r.weight is not None for r in self.rules]
         if any(weighted) and not all(weighted):
             raise ValueError("give a weight to every rule or to none of them")
+        if self.rules and self.fdm == "auto" and self.fdm_table != "combined":
+            counts = sorted(FDM_TABLES[self.fdm_table])
+            if len(self.rules) not in counts:
+                raise ValueError(
+                    f"fdm_table {self.fdm_table!r} has no entry for "
+                    f"{len(self.rules)} rules (supported counts: "
+                    f"{', '.join(map(str, counts))}); use fdm_table: combined "
+                    f"or set an explicit fdm"
+                )
         return self
+
+    def with_updates(self, **changes: Any) -> "StrategyConfig":
+        """Return a validated copy of this config with ``changes`` applied.
+
+        Nested sections are merged key by key, lists (such as ``rules``) are
+        replaced, and the result is validated again, so a bad value raises
+        ``ValidationError``. Unlike ``model_copy(update=...)``, which skips
+        validation and replaces whole sections, this is safe for experiments::
+
+            gross = config.with_updates(costs_enabled=False)
+            unbuffered = config.with_updates(position_management={"method": "none"})
+
+        Merging cannot remove a key (e.g. an instrument); for that, edit
+        ``config.model_dump()`` and pass it to ``StrategyConfig.model_validate``.
+
+        AFTS: new
+        """
+        merged = _deep_merge(self.model_dump(), _plain(changes))
+        return StrategyConfig.model_validate(merged)
+
+
+def _plain(value: Any) -> Any:
+    """Turn models (also inside dicts and lists) into plain data for validation."""
+    if isinstance(value, BaseModel):
+        return value.model_dump()
+    if isinstance(value, Mapping):
+        return {k: _plain(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [_plain(v) for v in value]
+    return value
+
+
+def _deep_merge(base: dict[str, Any], changes: Mapping[str, Any]) -> dict[str, Any]:
+    """Merge ``changes`` into ``base``: dicts recursively, everything else replaced."""
+    merged = dict(base)
+    for key, value in changes.items():
+        if isinstance(value, Mapping) and isinstance(merged.get(key), dict):
+            merged[key] = _deep_merge(merged[key], value)
+        else:
+            merged[key] = value
+    return merged
 
 
 def load_config(path: Path) -> StrategyConfig:

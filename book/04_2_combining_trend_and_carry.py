@@ -288,16 +288,14 @@ result9, result10 = run_recipe("9"), run_recipe("10")
 config11 = load_config(CONFIG_DIR / "ch11_trend_and_carry.yaml")
 trend_rules = [r for r in config11.rules if r.rule == "ewmac"]
 trend_only = run_backtest(
-    config11.model_copy(
-        update={"name": "trend_sp500_gas", "rules": trend_rules, "fdm_table": "trend"}
-    ),
+    config11.with_updates(name="trend_sp500_gas", rules=trend_rules, fdm_table="trend"),
     repo,
 )
 weighted_rules = [
-    r.model_copy(update={"weight": w})
+    {**r.model_dump(), "weight": w}
     for r, w in zip(config11.rules, [1 / 8] * 4 + [1 / 6] * 3)
 ]
-style11 = run_backtest(config11.model_copy(update={"rules": weighted_rules}), repo)
+style11 = run_backtest(config11.with_updates(rules=weighted_rules), repo)
 
 returns = pd.DataFrame(
     {

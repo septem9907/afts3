@@ -188,7 +188,7 @@ _checks.check_close(
 def gross_returns(config_name: str) -> pd.Series:
     """Gross daily SP500_micro returns of a recipe config."""
     config = load_config(CONFIG_DIR / config_name)
-    result = run_backtest(config.model_copy(update={"costs_enabled": False}), repo)
+    result = run_backtest(config.with_updates(costs_enabled=False), repo)
     return result.instrument_returns["SP500_micro"].reindex(adjusted.index)
 
 
@@ -217,7 +217,7 @@ _checks.check_true(
 
 # %%
 config4 = load_config(CONFIG_DIR / "ch04_portfolio_buy_and_hold.yaml")
-bh_portfolio = run_backtest(config4.model_copy(update={"costs_enabled": True}), repo)
+bh_portfolio = run_backtest(config4.with_updates(costs_enabled=True), repo)
 both = pd.concat(
     {"ls": result6.outputs["perc_return_agg"], "bh": bh_portfolio.portfolio_returns},
     axis=1,

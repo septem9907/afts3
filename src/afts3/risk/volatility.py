@@ -10,7 +10,7 @@ import pandas as pd
 from afts3.constants import BUSINESS_DAYS_IN_YEAR, ROOT_BDAYS_INYEAR
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
 class VolEstimate:
     """A volatility series with the metadata needed to convert its units."""
 

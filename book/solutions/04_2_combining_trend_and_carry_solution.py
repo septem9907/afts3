@@ -130,9 +130,7 @@ result10 = run_recipe("10")
 config11 = load_config(CONFIG_DIR / "ch11_trend_and_carry.yaml")
 trend_rules = [r for r in config11.rules if r.rule == "ewmac"]
 trend_only = run_backtest(
-    config11.model_copy(
-        update={"name": "trend_sp500_gas", "rules": trend_rules, "fdm_table": "trend"}
-    ),
+    config11.with_updates(name="trend_sp500_gas", rules=trend_rules, fdm_table="trend"),
     repo,
 )
 
