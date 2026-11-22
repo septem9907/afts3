@@ -377,7 +377,9 @@ pd.DataFrame(rows).T.round(2)
 #
 # Now the backtests (costs included) of the original, our rebuilt version, and the original
 # script's own saved output (the golden master `tests/fixtures/golden/24/stats.json`, the
-# output of the original script saved by this project):
+# output of the original script saved by this project). The file is found from where
+# `afts3` is installed, so the next cell needs the repository checkout (an editable install),
+# not a copy of the package from an index:
 
 # %%
 import json
@@ -438,61 +440,72 @@ _checks.check_close(
 # ### Exercise 2: after a big fall, after a big rise
 #
 # Using `quiet` from the toy window above, set `raw_after_fall` and `raw_after_rise` to the
-# rule's raw (unsmoothed, unscaled) value *minus the skew* of the window with one −8% day
-# (`after_fall`) and the window with one +8% day (`after_rise`). Before running: which one is
-# positive, and are the two numbers equal in size?
+# rule's raw (unsmoothed, unscaled) value, *minus the skew*, of the window with one −8% day
+# (`after_fall`) and of the window with one +8% day (`after_rise`). Before running: which one is
+# positive, and are the two equal in size? A fact to use in the check: with $n$ returns the
+# adjusted skew can never exceed $\sqrt{n}$ in size, and one extreme day among otherwise quiet
+# ones gets close to that limit. Here $n = 60$.
 
 # %%
 raw_after_fall = None  # TODO: minus the skew of after_fall
 raw_after_rise = None  # TODO: minus the skew of after_rise
 
 # %%
-_checks.check_close(
-    None if raw_after_fall is None or raw_after_rise is None else [raw_after_fall, raw_after_rise],
-    [-float(sps.skew(after_fall.to_numpy(), bias=False)), -float(sps.skew(after_rise.to_numpy(), bias=False))],
+_n_obs = len(after_fall)
+_ok = (
+    None
+    if raw_after_fall is None or raw_after_rise is None
+    else bool(
+        0.9 * np.sqrt(_n_obs) < raw_after_fall < np.sqrt(_n_obs)
+        and 0.9 * np.sqrt(_n_obs) < -raw_after_rise < np.sqrt(_n_obs)
+    )
+)
+_checks.check_true(
+    _ok,
     "raw_after_fall, raw_after_rise",
+    "check the sign of each, and that one extreme day among 60 pushes the skew near its limit",
 )
 
 # %% [markdown]
 # ### Exercise 3: noise and horizon
 #
 # For the S&P 500, count the sign changes of the smoothed raw forecast `skew_raw(...)` at
-# horizon 60 and at horizon 240, as in the table above (rows where the sign differs from the
-# previous row's, among the rows with a forecast). Set `change_ratio` to the count at 60
-# divided by the count at 240.
+# horizon 60 (`flips_60`) and at horizon 240 (`flips_240`): the number of rows whose sign is
+# different from the previous row's, among the rows with a forecast. Before running: which
+# horizon flips more, and roughly by what factor?
 
 # %%
-change_ratio = None  # TODO: (sign changes at horizon 60) / (sign changes at horizon 240)
+flips_60 = None  # TODO: sign changes of skew_raw at horizon 60
+flips_240 = None  # TODO: sign changes of skew_raw at horizon 240
 
 # %%
-_n = {
-    h: int(
-        (
-            np.sign(skew_raw(inputs["SP500_micro"].adjusted, inputs["SP500_micro"].current, h).dropna()).diff()
-            != 0
-        ).iloc[1:].sum()
-    )
-    for h in (60, 240)
-}
-_checks.check_close(change_ratio, _n[60] / _n[240], "change_ratio")
+def _flips(h: int) -> int:
+    f = skew_raw(inputs["SP500_micro"].adjusted, inputs["SP500_micro"].current, h).dropna()
+    s = np.signbit(f.to_numpy())
+    return int((s[1:] != s[:-1]).sum())
+
+
+_checks.check_close(flips_60, _flips(60), "flips_60")
+_checks.check_close(flips_240, _flips(240), "flips_240")
 
 # %% [markdown]
 # ### Exercise 4: the saturated original
 #
-# For the S&P 500 at horizon 60, the original's capped rule output is `skew(..., 60, 33.3)`.
-# Set `saturated_share` to the share of its days with a value on which that output sits at
-# ±20 (use `>= 20 - 1e-9`).
+# For the S&P 500 at horizon 240, the original's rule caps `skew_raw` times the default scalar
+# 33.3 at ±20 (then multiplies by the list's scalar), while the port multiplies by the table's
+# scalar for the horizon (`SKEW_SCALARS[240]`). Set `share_default` to the share of rows (with
+# a forecast) on which the scaled forecast `33.3 * skew_raw` is at or beyond ±20, and
+# `share_table` to the same share for `SKEW_SCALARS[240] * skew_raw` (use `>= 20 - 1e-9` on
+# the absolute value). Which is larger, and why?
 
 # %%
-saturated_share = None  # TODO: share of days where |skew(rule_inputs["SP500_micro"], 60, 33.3)| >= 20 - 1e-9
+share_default = None  # TODO: share of rows with |33.3 * skew_raw(.., 240)| >= 20 - 1e-9
+share_table = None  # TODO: the same with SKEW_SCALARS[240]
 
 # %%
-_o = skew(rule_inputs["SP500_micro"], 60, 33.3) * SKEW_SCALARS[60]
-_checks.check_close(
-    saturated_share,
-    float((_o.dropna().abs() >= 20 * SKEW_SCALARS[60] - 1e-9).mean()),
-    "saturated_share",
-)
+_raw240 = skew_raw(inputs["SP500_micro"].adjusted, inputs["SP500_micro"].current, 240).dropna()
+_checks.check_close(share_default, float((33.3 * _raw240).abs().ge(20 - 1e-9).mean()), "share_default")
+_checks.check_close(share_table, float((SKEW_SCALARS[240] * _raw240).abs().ge(20 - 1e-9).mean()), "share_table")
 
 # %% [markdown]
 # ## The library way
@@ -572,8 +585,9 @@ _helpers.show_stats(
 # - **Two recipes are special.** Recipe 15 has **no portfolio**: it is a single instrument's
 #   carry forecast (05.4), so it has no Sharpe ratio. Recipe 16 is an *allocation* (04.3), so we
 #   report the Sharpe ratio of its `allocated` portfolio.
-# - **Several rules keep quirks of the original** that are in the bug log (the last column
-#   lists the entries that the log's summary table marks open or kept for each recipe).
+# - **Several recipes keep quirks of the original** that are in the bug log. The last column
+#   is a hand-typed excerpt of `docs/bug-log.md`'s summary table: the entries marked open or
+#   kept whose location names that recipe's chapter. Fixed bugs such as BUG-017 are not listed.
 #
 # We run each recipe once, time the whole thing, and for the recipes that are backtest
 # configs also run the same config with costs switched off to show what costs take
@@ -582,14 +596,23 @@ _helpers.show_stats(
 # %%
 import time
 
+# A hand-typed excerpt of the summary table in docs/bug-log.md: the open or kept entries whose
+# location names that recipe's chapter (or, for 18 and 19, the chapter-17 chain and NOTE-011).
+# Fixed bugs (BUG-017 and the others) are not listed, nor are general entries such as NOTE-001
+# (costs) and NOTE-002 (carry calendar) that touch many recipes. Typed by hand, not computed.
 OPEN_ENTRIES = {
+    "12": "NOTE-008, NOTE-010",
     "15": "BUG-006, BUG-007",
+    "16": "NOTE-009",
     "17": "BUG-021",
-    "18": "BUG-021",
-    "19": "BUG-021",
+    "18": "BUG-021, NOTE-011",
+    "19": "BUG-021, NOTE-011",
     "20": "BUG-018",
     "23": "BUG-022",
 }
+leg_instruments = list(
+    load_config(CONFIG_DIR / "ch16_trend_leg.yaml").instruments
+)  # recipe 16's legs: read from their config files
 start = time.perf_counter()
 rows = {}
 for rid in [str(i) for i in range(12, 25)]:
@@ -603,15 +626,14 @@ for rid in [str(i) for i in range(12, 25)]:
         "Sharpe net of costs": np.nan,
         "Sharpe without costs": np.nan,
         "ann_std": np.nan,
+        "share of forecast days at +-20": np.nan,
         "open or kept entries": OPEN_ENTRIES.get(rid, "-"),
     }
     if rid == "15":
         row["instruments"] = "EUROSTX (carry forecast only; no portfolio)"
     elif rid == "16":
         allocated = res.outputs["perc_return_allocated"].dropna()
-        row["instruments"] = "trend + carry legs of " + ", ".join(
-            res.backtest.config.instruments if res.backtest else ["SP500_micro", "GAS_US"]
-        )
+        row["instruments"] = "trend + carry legs of " + ", ".join(leg_instruments)
         row["first date"], row["last date"] = allocated.index[0].date(), allocated.index[-1].date()
         row["Sharpe net of costs"] = res.stats["allocated"]["sharpe_ratio"]
         row["ann_std"] = res.stats["allocated"]["ann_std"]
@@ -622,6 +644,8 @@ for rid in [str(i) for i in range(12, 25)]:
         row["first date"], row["last date"] = returns.index[0].date(), returns.index[-1].date()
         row["Sharpe net of costs"] = res.stats["aggregate"]["sharpe_ratio"]
         row["ann_std"] = res.stats["aggregate"]["ann_std"]
+        final = pd.concat([bt.forecasts[c].dropna() for c in bt.forecasts.columns])
+        row["share of forecast days at +-20"] = float((final.abs() >= 20 - 1e-9).mean())
         gross = run_backtest(bt.config.with_updates(costs_enabled=False), repo)
         row["Sharpe without costs"] = gross.stats["aggregate"]["sharpe_ratio"]
     rows[rid] = row
@@ -635,14 +659,17 @@ summary
 #
 # - The `Sharpe net of costs` column is the one the engine reports (costs included, 03.2).
 #   `Sharpe without costs` is the same configuration with costs switched off, so the gap
-#   between the two columns is what trading costs took in that recipe (it is empty for
-#   recipes 15 and 16, which are not a single config backtest: 15 has no portfolio and 16
-#   combines two).
+#   between the two columns is what trading costs took in that recipe. It is empty for recipe
+#   15 (no portfolio) and for recipe 16: its gross figure would need both legs re-run with
+#   costs off and then re-allocated, which this table does not do.
 # - Recipes 12 to 14 and 17, 21 and 22 differ from each other in both the rule and the
 #   instruments, so differences between their rows mix the two effects.
-# - Recipes 17 to 20 are the ones that rely on forecasts the bug log marks as odd (BUG-018,
-#   BUG-021; see 05.5 and 05.7): those notebooks measured forecasts that spend much of their
-#   time at the cap, so these recipes are close to sign rules.
+# - The `share of forecast days at +-20` column pools the final combined forecasts of all the
+#   recipe's instruments (03.4: a forecast at the cap carries a sign but no strength). It is
+#   largest for recipes 17, 18 and 20, somewhat lower for 19, and small for the others. The bug log ties 17 to 19 to BUG-021 and 20 to BUG-018 (see 05.5 to
+#   05.7), but this column only shows *that* the cap is hit, not why. Pooling also hides
+#   differences between instruments: for recipes 17 to 19 the bug log gives the shares per
+#   instrument, which differ a lot between the equity indices and the bonds.
 # - Recipes 22 to 24 are the ones for which BUG-017 mattered (the port scales once, the
 #   original twice); their Sharpe ratios here are the ports'.
 # - A recipe that did "better" in the table has not been shown to be a better *idea*:

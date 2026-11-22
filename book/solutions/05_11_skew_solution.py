@@ -84,10 +84,19 @@ raw_after_rise = float(-after_rise.skew())
 print(raw_after_fall, raw_after_rise)
 
 # %%
-_checks.check_close(
-    None if raw_after_fall is None or raw_after_rise is None else [raw_after_fall, raw_after_rise],
-    [-float(sps.skew(after_fall.to_numpy(), bias=False)), -float(sps.skew(after_rise.to_numpy(), bias=False))],
+_n_obs = len(after_fall)
+_ok = (
+    None
+    if raw_after_fall is None or raw_after_rise is None
+    else bool(
+        0.9 * np.sqrt(_n_obs) < raw_after_fall < np.sqrt(_n_obs)
+        and 0.9 * np.sqrt(_n_obs) < -raw_after_rise < np.sqrt(_n_obs)
+    )
+)
+_checks.check_true(
+    _ok,
     "raw_after_fall, raw_after_rise",
+    "check the sign of each, and that one extreme day among 60 pushes the skew near its limit",
 )
 
 # %% [markdown]
@@ -99,33 +108,29 @@ def sign_changes(h: int) -> int:
     return int((np.sign(f) != np.sign(f).shift()).iloc[1:].sum())
 
 
-change_ratio = sign_changes(60) / sign_changes(240)
-print(change_ratio)
+flips_60, flips_240 = sign_changes(60), sign_changes(240)
+print(flips_60, flips_240, flips_60 / flips_240)
 
 # %%
-_n = {
-    h: int(
-        (
-            np.sign(skew_raw(inputs["SP500_micro"].adjusted, inputs["SP500_micro"].current, h).dropna()).diff()
-            != 0
-        ).iloc[1:].sum()
-    )
-    for h in (60, 240)
-}
-_checks.check_close(change_ratio, _n[60] / _n[240], "change_ratio")
+def _flips(h: int) -> int:
+    f = skew_raw(inputs["SP500_micro"].adjusted, inputs["SP500_micro"].current, h).dropna()
+    s = np.signbit(f.to_numpy())
+    return int((s[1:] != s[:-1]).sum())
+
+
+_checks.check_close(flips_60, _flips(60), "flips_60")
+_checks.check_close(flips_240, _flips(240), "flips_240")
 
 # %% [markdown]
 # ### Exercise 4: the saturated original
 
 # %%
-capped = skew(rule_inputs["SP500_micro"], 60, 33.3).dropna()
-saturated_share = float((capped.abs() >= 20 - 1e-9).mean())
-print(saturated_share)
+raw240 = skew_raw(inputs["SP500_micro"].adjusted, inputs["SP500_micro"].current, 240).dropna()
+share_default = float((33.3 * raw240).abs().ge(20 - 1e-9).mean())
+share_table = float((SKEW_SCALARS[240] * raw240).abs().ge(20 - 1e-9).mean())
+print(share_default, share_table)
 
 # %%
-_o = skew(rule_inputs["SP500_micro"], 60, 33.3) * SKEW_SCALARS[60]
-_checks.check_close(
-    saturated_share,
-    float((_o.dropna().abs() >= 20 * SKEW_SCALARS[60] - 1e-9).mean()),
-    "saturated_share",
-)
+_raw240 = skew_raw(inputs["SP500_micro"].adjusted, inputs["SP500_micro"].current, 240).dropna()
+_checks.check_close(share_default, float((33.3 * _raw240).abs().ge(20 - 1e-9).mean()), "share_default")
+_checks.check_close(share_table, float((SKEW_SCALARS[240] * _raw240).abs().ge(20 - 1e-9).mean()), "share_table")

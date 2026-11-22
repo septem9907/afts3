@@ -38,7 +38,8 @@ _helpers.setup_plotting()
 #
 # What the original does, read from the code: it computes the **scaled but uncapped** EWMAC
 # forecast of 03.4 for one fast span (the slow span is four times the fast span), subtracts
-# the same forecast from `fast_span` rows earlier, multiplies by a scalar and caps at
+# the same forecast from `fast_span` rows earlier (its own comment on the EWMAC input reads
+# "this returns a scaled forecast, but not capped", `chapter23.py` line 66), multiplies by a scalar and caps at
 # ±20. The recipe uses four rules, one per entry of a list: spans 16, 16, 32 and 64 with
 # scalars 1.87, 1.90, 1.98 and 2.05. The list has a span repeated, and we will meet that
 # (BUG-022) as an open question, not a settled one.
@@ -197,7 +198,7 @@ for span, scalar in RULES:
         diff = e - e.shift(span)
         row[f"{code}: |diff|"] = diff.abs().mean()
         row[f"{code}: |s x diff|"] = (scalar * diff).abs().mean()
-    rows[f"span {span}, scalar {scalar}"] = row
+    rows[f"span {span}, scalar {scalar:.2f}"] = row
 size_table = pd.DataFrame(rows).T
 size_table.round(2)
 
@@ -246,7 +247,7 @@ for span, scalar in RULES:
     for code in CODES:
         fixed = accel(rule_inputs[code], span, scalar)
         original = accel(rule_inputs[code], span, 7.27) * scalar
-        rows[(f"span {span}, scalar {scalar}", code)] = {
+        rows[(f"span {span}, scalar {scalar:.2f}", code)] = {
             "fixed: mean |F|": fixed.abs().mean(),
             "original: mean |F|": original.abs().mean(),
             "ratio": original.abs().mean() / fixed.abs().mean(),
@@ -270,7 +271,9 @@ bug17_table.round(2)
 # Now the effect on a backtest. We run the original (our registered rule), the port (recipe
 # 23), and compare the original with the original script's own saved output, the golden
 # master `tests/fixtures/golden/23/stats.json` (the original script's output, saved by this
-# project; the file is found from where `afts3` is installed):
+# project). The file is found from where `afts3` is installed, so this cell needs the
+# repository checkout (an editable install, as set up in the README), not a copy of the
+# package from an index:
 
 # %%
 import json
@@ -322,7 +325,7 @@ print("rebuilt original matches the saved output:",
 
 # %%
 rule_forecasts = {
-    f"span {s}, scalar {k}": accel(rule_inputs["SP500_micro"], s, k) for s, k in RULES
+    f"span {s}, scalar {k:.2f}": accel(rule_inputs["SP500_micro"], s, k) for s, k in RULES
 }
 corr = pd.DataFrame(rule_forecasts).corr()
 corr.round(3)
@@ -363,57 +366,62 @@ _checks.check_close(
 #
 # The trend forecast for span 32 is `trend32` below (the library's `ewmac_forecast`).
 # Set `disagree_share` to the share of days, among the days on which both forecasts have a
-# value, that the **sign** of the span-32 acceleration forecast `rule32` is *different* from
-# the sign of `trend32`. Before computing it: would you expect it to be near 0, near 0.5 or
+# value, on which one of `rule32` (the span-32 acceleration) and `trend32` is strictly
+# positive and the other strictly negative. A day on which either is exactly zero counts as
+# *not* disagreeing. Before computing it: would you expect it to be near 0, near 0.5 or
 # near 1?
 
 # %%
 trend32 = ewmac_forecast(rule_inputs["SP500_micro"], 32)
-disagree_share = None  # TODO: share of days where sign(rule32) != sign(trend32), over days with both values
+disagree_share = None  # TODO: share of days where one forecast is strictly positive and the other strictly negative
 
 # %%
 _both = pd.concat([rule32, trend32], axis=1, keys=["a", "t"]).dropna()
-_checks.check_close(
-    disagree_share,
-    float((_both["a"] * _both["t"] < 0).mean()),
-    "disagree_share",
-)
+_table = pd.crosstab(np.sign(_both["a"]), np.sign(_both["t"]))
+_opposite = sum(int(_table.loc[i, j]) for i, j in [(1, -1), (-1, 1)] if i in _table.index and j in _table.columns)
+_checks.check_close(disagree_share, _opposite / len(_both), "disagree_share")
 
 # %% [markdown]
 # ### Exercise 3: the saturated original
 #
-# For the S&P 500, span 32: the original's rule output (the library's `accel` with the scalar
-# 7.27, then times 1.98) sits at its extreme on some days. Set `saturated_share` to the
-# share of its days with a value on which the capped forecast from `accel(..., 7.27)` is at
-# ±20 (use `>= 20 - 1e-9`). Compare your answer with the table above.
+# For the S&P 500, span 32: the original's rule first caps `accel(..., 7.27)` at ±20 and then
+# multiplies by 1.98; the port uses `accel(..., 1.98)` directly. Set `saturated_share` to the
+# share of days (with a value) on which the capped output of `accel(..., 7.27)` sits at ±20,
+# and `fixed_share` to the same share for `accel(..., 1.98)` (use `>= 20 - 1e-9`). Before
+# computing: which is larger, and why? Compare with the table above.
 
 # %%
 saturated_share = None  # TODO: share of days where |accel(rule_inputs["SP500_micro"], 32, 7.27)| >= 20 - 1e-9
+fixed_share = None  # TODO: the same share for accel(rule_inputs["SP500_micro"], 32, 1.98)
 
 # %%
-_orig = accel(rule_inputs["SP500_micro"], 32, 7.27) * 1.98
-_checks.check_close(
-    saturated_share,
-    float((_orig.dropna().abs() >= 20 * 1.98 - 1e-9).mean()),
-    "saturated_share",
-)
+_d = (scaled32 - scaled32.shift(32)).dropna()
+_checks.check_close(saturated_share, float((7.27 * _d).abs().ge(20 - 1e-9).mean()), "saturated_share")
+_checks.check_close(fixed_share, float((1.98 * _d).abs().ge(20 - 1e-9).mean()), "fixed_share")
 
 # %% [markdown]
 # ### Exercise 4: how much does the duplicate add?
 #
-# Using the S&P 500 rule outputs in `rule_forecasts` and their correlations, set `corr_gap` to
-# the correlation between the two span-16 rules (scalars 1.87 and 1.90) **minus** the
-# correlation between the span-16, scalar-1.90 rule and the span-64 rule. Read it as: how much
-# more alike are the duplicates than rules of two different speeds?
+# Using the S&P 500 rule outputs in `rule_forecasts`, set `corr_duplicate` to the correlation
+# between the two span-16 rules (scalars 1.87 and 1.90) and `corr_far` to the correlation
+# between the span-16, scalar-1.90 rule and the span-64, scalar-2.05 rule. Read the two together:
+# how much more alike are the duplicates than rules of two different speeds?
 
 # %%
-corr_gap = None  # TODO: corr(span 16 scalar 1.87, span 16 scalar 1.90) - corr(span 16 scalar 1.90, span 64 scalar 2.05)
+corr_duplicate = None  # TODO: corr(span 16 scalar 1.87, span 16 scalar 1.90)
+corr_far = None  # TODO: corr(span 16 scalar 1.90, span 64 scalar 2.05)
 
 # %%
+def _pair_corr(x, y):
+    joint = pd.concat([x, y], axis=1).dropna().to_numpy()
+    return float(np.corrcoef(joint[:, 0], joint[:, 1])[0, 1])
+
+
 _a = accel(rule_inputs["SP500_micro"], 16, 1.87)
 _b = accel(rule_inputs["SP500_micro"], 16, 1.90)
 _c = accel(rule_inputs["SP500_micro"], 64, 2.05)
-_checks.check_close(corr_gap, float(np.corrcoef(_a.dropna().align(_b.dropna(), join="inner")[0], _a.dropna().align(_b.dropna(), join="inner")[1])[0, 1] - _b.corr(_c)), "corr_gap")
+_checks.check_close(corr_duplicate, _pair_corr(_a, _b), "corr_duplicate")
+_checks.check_close(corr_far, _pair_corr(_b, _c), "corr_far")
 
 # %% [markdown]
 # ## The library way
