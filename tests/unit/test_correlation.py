@@ -3,14 +3,18 @@ import pandas as pd
 import pytest
 
 from afts3.portfolio.correlation import (
+    DATA_START,
     CovarianceList,
     correlation_at_date,
     covariance_from_correlation,
+    covariance_matrices,
     diversification_multiplier,
     exponential_correlations,
     shrink_correlation,
+    weekly_index,
     weekly_percentage_returns,
 )
+from afts3.risk.volatility import VolEstimate
 
 
 def _walks(keys=("A", "B"), seed=5, n=300):
@@ -88,3 +92,67 @@ def test_weekly_returns_columns_in_input_order():
     prices = _walks(keys=("Z", "A"))
     rets = weekly_percentage_returns(prices, prices)
     assert list(rets.columns) == ["Z", "A"]
+
+
+def test_weekly_index_starts_on_or_after_data_start():
+    idx = pd.bdate_range("1999-06-01", periods=600)
+    s = pd.Series(np.arange(600.0), index=idx)
+    grid = weekly_index({"A": s})
+    assert grid[0] >= DATA_START
+    assert (grid[1:] - grid[:-1] == pd.Timedelta(days=7)).all()
+    assert grid[0] - DATA_START < pd.Timedelta(days=7)
+
+
+def test_weekly_returns_match_reindex_ffill_for_nan_free_inputs():
+    idx = pd.bdate_range("1999-06-01", periods=600)
+    rng = np.random.default_rng(3)
+    adj = {"A": pd.Series(100 + rng.normal(size=600).cumsum(), index=idx)}
+    cur = {"A": pd.Series(100 + rng.normal(size=600).cumsum(), index=idx)}
+    grid = weekly_index(adj)
+    ref = adj["A"].reindex(grid, method="ffill").diff() / cur["A"].reindex(
+        grid, method="ffill"
+    ).shift(1)
+    got = weekly_percentage_returns(adj, cur)["A"]
+    pd.testing.assert_series_equal(got, ref, check_names=False)
+
+
+def _cov_inputs():
+    idx = pd.bdate_range("1999-06-01", periods=600)
+    rng = np.random.default_rng(7)
+    adj = {
+        k: pd.Series(100 + rng.normal(size=600).cumsum(), index=idx)
+        for k in ["Z", "A", "M"]
+    }
+    cur = {k: v + 50 for k, v in adj.items()}
+    vols = {
+        k: VolEstimate(
+            pd.Series(rng.uniform(5, 20, size=600), index=idx), cur[k], True, True
+        )
+        for k in adj
+    }
+    return adj, cur, vols
+
+
+def test_covariance_matrices_dates_labels_and_no_leak():
+    adj, cur, vols = _cov_inputs()
+    cl = covariance_matrices(adj, cur, vols)
+    grid = weekly_index(adj)
+    assert cl.fit_dates.equals(grid) and len(cl.matrices) == len(grid)
+    for m in cl.matrices:
+        assert list(m.columns) == ["Z", "A", "M"] and list(m.index) == ["Z", "A", "M"]
+    k = 60
+    d = grid[k]
+    bumped = dict(vols)
+    v = vols["Z"].values.copy()  # noqa: PD011
+    v[v.index >= d] = v[v.index >= d] * 10
+    bumped["Z"] = VolEstimate(v, cur["Z"], True, True)
+    cl2 = covariance_matrices(adj, cur, bumped)
+    pd.testing.assert_frame_equal(cl.matrices[k], cl2.matrices[k])
+    assert not cl.matrices[k + 1].equals(cl2.matrices[k + 1])
+
+
+def test_covariance_matrices_rejects_mismatched_keys():
+    adj, cur, vols = _cov_inputs()
+    vols.pop("M")
+    with pytest.raises(ValueError):
+        covariance_matrices(adj, cur, vols)

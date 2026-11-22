@@ -33,8 +33,9 @@ def weekly_percentage_returns(
     """Weekly percentage returns per instrument, columns in input order.
 
     Prices are aligned to the weekly grid with ``align_to_index``; unlike the
-    original's ``reindex(..., method="ffill")`` this also fills interior NaNs,
-    which is harmless for this universe.
+    original's ``reindex(..., method="ffill")`` this also fills interior NaNs
+    (BUG-010 / spec section 7 rule 3: the project-wide alignment rule);
+    results are identical for NaN-free inputs and harmless for this universe.
 
     AFTS: ch25 · original: correlation_estimate.get_weekly_df_of_percentage_returns
     """
@@ -154,9 +155,11 @@ def covariance_matrices(
 
     AFTS: ch25 · original: correlation_estimate.calculate_covariance_matrices
     """
+    if set(vols) != set(adjusted) or set(current) != set(adjusted):
+        raise ValueError("adjusted, current and vols must have the same keys")
     weekly = weekly_percentage_returns(adjusted, current)
     exp_corr = exponential_correlations(weekly)
-    columns = list(vols.keys())
+    columns = list(adjusted.keys())
     matrices = []
     for date in weekly.index:
         corr = correlation_at_date(exp_corr, date, columns)
