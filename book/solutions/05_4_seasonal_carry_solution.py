@@ -124,5 +124,5 @@ print(change_causal, change_lookahead)
 _checks.check_true(
     bool(change_causal == 0.0 and 0.01 < change_lookahead < 1.0),
     "change_causal and change_lookahead",
-    "the causal estimate for 2019 never touches 2021; the other one does",
+    "one of the two values is known from how each estimate is built; the other is a number to compute",
 )

@@ -11,7 +11,7 @@ from afts3.forecasts.rules.trend import (
     scale_and_cap,
     trend_filter_position,
 )
-from afts3.forecasts.scaling import EWMAC_SCALARS
+from afts3.forecasts.scaling import EWMAC_SCALARS, cap
 from afts3.risk.volatility import VolEstimate
 
 
@@ -50,7 +50,7 @@ def test_scale_and_cap():
 
 
 @pytest.mark.parametrize(
-    "span,transform", [(2, double_v), (4, scale_and_cap), (64, scale_and_cap)]
+    "span,transform", [(2, double_v), (4, scale_and_cap), (8, cap), (64, scale_and_cap)]
 )
 def test_adjusted_trend_dispatch_by_span(span, transform):
     idx = pd.date_range("2020", periods=500, freq="B")

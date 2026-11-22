@@ -113,7 +113,7 @@ _checks.check_true(
         and my_bond_price.index.equals(class_prices["US10"].index)
     ),
     "my_class_price",
-    "the union of dates, forward-filled, then diff, row mean, cumsum; skipping NaN in the mean",
+    "compare with the library's class price of the bonds, on the same dates",
 )
 
 # %% [markdown]

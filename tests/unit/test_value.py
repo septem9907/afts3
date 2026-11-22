@@ -87,3 +87,14 @@ def test_value_requires_universe():
     bare = RuleInputs(a.adjusted_price, a.current_price, a.vol)
     with pytest.raises(ValueError, match="universe"):
         value(bare, horizon_years=1)
+
+
+def test_value_one_member_class_is_nan():
+    """A class of one has a relative price of exactly zero, so the forecast is NaN."""
+    idx = pd.bdate_range("2015-01-05", periods=800)
+    rng = np.random.default_rng(11)
+    price = pd.Series(1000 + rng.normal(0.2, 5, len(idx)).cumsum(), idx)
+    member = RuleInputs(price, price, _vol(pd.Series(5.0, idx)), code="A")
+    universe = Universe({"A": member}, {"A": "Equity"})
+    inputs = RuleInputs(price, price, member.vol, code="A", universe=universe)
+    assert value(inputs, horizon_years=1).isna().all()

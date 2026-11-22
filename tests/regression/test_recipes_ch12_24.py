@@ -41,7 +41,7 @@ FIX_OUTPUT = {
 }
 # Recipe 24: pandas 2 (the goldens) and pandas 3 (the port) compute `rolling().skew()`
 # with different accumulation, so a handful of forecasts differ at ~1e-9 relative
-# (the port is within 1e-13 of scipy's skew). Verified on the skew window values.
+# (the port is within 5e-13 of scipy's skew). Verified on the skew window values.
 RTOL = {"24": 1e-7}
 SKIP = {"quant_ratio_lower"}  # BUG-001: the original reports the upper ratio
 
@@ -86,4 +86,6 @@ def test_recipe_matches_fixed_original(rid, fixed):
     # its dates, since a lagged output has one more leading NaN)
     original = load_golden(rid).series(FIX_OUTPUT[rid])
     ported = result.outputs[FIX_OUTPUT[rid]].reindex(original.index)
-    assert not np.allclose(ported, original, equal_nan=True)
+    # compare only where both exist, so a change of NaN pattern alone cannot pass
+    both = ported.notna() & original.notna()
+    assert not np.allclose(ported[both], original[both])

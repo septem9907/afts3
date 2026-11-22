@@ -62,10 +62,11 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | NOTE-005 | `afts3.backtest.engine` (no original) | unbuffered carry dropped the P&L of the price day after each carry-only date | fixed |
 | NOTE-006 | `example_instrument_returns`, ETHANOL column | 507 of 4620 non-NaN days have a return beyond 50 in percent units | kept |
 | NOTE-007 | correlation_estimate.py (weekly grid) | weekly covariance grid outruns the SP500_micro and US10 prices | kept |
-| NOTE-008 | chapter12.py:126-146 | `double_v` leaves a forecast of exactly +20 at 20 (and maps -20 to 0) | kept |
+| NOTE-008 | chapter12.py:130-145 | `double_v` leaves a forecast of exactly +20 at 20 (and maps -20 to 0) | kept |
 | NOTE-009 | chapter16.py:152-155 | leg weights 0.6·w and 0.4·(1−w) do not sum to 1 | kept |
 | NOTE-010 | chapter12.py:97 | chapter 12's local FDM table equals the book's trend table (6 rules give 1.26, not the combined 1.27) | kept |
 | NOTE-011 | chapter8.py:58-100 via chapter18/19 `__main__` | buffering runs over the union of the class price's and the average position's dates, holding a position (0 before the first price) where the instrument has no price | kept |
+| NOTE-012 | chapter14.py:56 (`calculate_synthetic_spot`) | elapsed time is measured between neighbouring carry rows: an interval ending on a NaN-carry row is dropped from the cumulative carry, a row absent from the carry table is spanned by the next row | kept |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
 ## Entries
@@ -160,7 +161,7 @@ whole history, so it uses future information.
 demonstrates the method rather than a tradeable backtest.
 **Root cause:** Design of the teaching example.
 **Resolution:** kept (as a teaching example, with a note in the notebook), plus a causal option
-**Fix location:** `afts3.forecasts.rules.carry.seasonally_adjusted_carry` and the `seasonal_carry` rule: the default `lookahead=True` reproduces the original (recipe 15 matches the golden); `lookahead=False` estimates the seasonal for calendar year Y only from data before 1 January of Y (NaN until the history holds a complete notional year of detrended observations, about 2 years of data: a 365-day detrend, then 365 complete days; `lookahead=True` has no such mask, as in the original).
+**Fix location:** `afts3.forecasts.rules.carry.seasonally_adjusted_carry` and the `seasonal_carry` rule: the default `lookahead=True` reproduces the original (recipe 15 matches the golden); `lookahead=False` estimates the seasonal for calendar year Y only from data before 1 January of Y (NaN until the history holds a complete notional year of detrended observations, the causal series starts at the first 1 January after a complete notional year of detrended data, i.e. after 2 to 3 years of data: a 365-day detrend, then 365 complete days; `lookahead=True` has no such mask, as in the original).
 **Test:** `test_no_lookahead_option_is_causal`
 **Effect on results:** Backtests using the default carry have look-ahead; use `lookahead=False` for anything tradeable.
 
@@ -264,7 +265,7 @@ uses this capital definition.
 **Intended behaviour:** A forecast scaled once, by the scalar the rule dict names (the dict names the scalar next to each rule's parameters, e.g. `dict(function=relative_carry, span=90, scalar=50)`).
 **Root cause:** `rule_copy.pop("scalar")` removes the key before `**rule_args` is built.
 **Resolution:** fixed: in the port each rule takes `scalar: float | None = None` and applies it once, inside the rule. Chapter 20's `cross_sectional_carry(inputs, span=90, scalar=None)` is the first (default 50; the runner's x50 is that scalar).
-**Fix location:** the rule registry and engine replace the runner (`calculate_forecast_from_function` maps to `replaced`); every rule carries the scalar as a parameter and applies it once: `afts3.forecasts.rules.accel.accel(inputs, fast_span, scalar)` (required `scalar`), `afts3.forecasts.rules.skew.skew(inputs, horizon, scalar=None)` (None takes `SKEW_SCALARS`), `afts3.forecasts.rules.breakout.breakout` (None takes `BREAKOUT_SCALARS`; unaffected); `afts3.forecasts.rules.value.value(inputs, horizon_years, smooth, scalar=None)` (None takes 7.27) for chapter 22. Tests (`tests/unit/test_breakout_accel_skew.py`): `test_scalar_applied_once`, `test_accel_scalar_applied_once`, `test_accel_requires_scalar`; recipes 23 and 24 match the `23@BUG-017` and `24@BUG-017` goldens (the original with `chapter20.calculate_forecast_from_function` patched to forward the scalar and not multiply again) and differ from `23` and `24` in `forecast__us10`. `test_cross_sectional_carry_pins_bug_018_behaviour_on_hand_values` pins the scalar override for chapter 20.
+**Fix location:** the rule registry and engine replace the runner (`calculate_forecast_from_function` maps to `replaced`); every rule carries the scalar as a parameter and applies it once: `afts3.forecasts.rules.accel.accel(inputs, fast_span, scalar)` (required `scalar`), `afts3.forecasts.rules.skew.skew(inputs, horizon, scalar=None)` (None takes `SKEW_SCALARS`), `afts3.forecasts.rules.breakout.breakout` (None takes `BREAKOUT_SCALARS`; unaffected); `afts3.forecasts.rules.value.value(inputs, horizon_years, smooth, scalar=None)` (None takes 7.27) for chapter 22. Tests (`tests/unit/test_breakout_accel_skew.py`): `test_scalar_applied_once`, `test_accel_scalar_applied_once`, `test_accel_requires_scalar`; recipes 23 and 24 match the `23@BUG-017` and `24@BUG-017` goldens (the original with `chapter20.calculate_forecast_from_function` patched to forward the scalar and not multiply again) and differ from `23` and `24` in `forecast__us10`. `test_value_scalar_applied_once` (`tests/unit/test_value.py`) pins the value rule's scalar. Chapter 20 needs no such test: `relative_carry` has no internal scalar.
 **Effect on results:** none for chapter 20 (`relative_carry` has no internal scalar) and chapter 21 (recipe 21 matches the original; aggregate Sharpe ratio 0.3552). Chapter 23 (`accel` default 7.27 inside, capped at +-20, then x1.87/1.90/1.98/2.05): aggregate Sharpe ratio, original (`tests/fixtures/golden/23`) vs port (`23@BUG-017`) 0.0794 vs 0.0722 (SP500 -0.1284 vs -0.1975, EUROSTX -0.4531 vs -0.5012, US10 0.3710 vs 0.4120, US2 0.0527 vs 0.0825). Mean absolute per-rule forecast before the combined cap, original vs fixed, SP500 / EUROSTX / US10 / US2: (16, 1.87) 31.54 vs 9.33 / 32.01 vs 10.07 / 32.25 vs 10.22 / 31.07 vs 9.21; (16, 1.90) 32.05 vs 9.44 / 32.52 vs 10.19 / 32.77 vs 10.34 / 31.57 vs 9.32; (32, 1.98) 32.72 vs 9.31 / 33.09 vs 9.93 / 33.88 vs 10.31 / 32.54 vs 9.57; (64, 2.05) 33.90 vs 9.34 / 34.11 vs 10.07 / 34.33 vs 10.18 / 33.80 vs 10.09. The original rules sit at about 3 times the book's target of 10, the fixed ones at about 10. Chapter 24 (`skew` default 33.3 inside, capped at +-20, then x33.3/37.2/39.2): aggregate Sharpe ratio, original (`tests/fixtures/golden/24`) vs port (`24@BUG-017`) 0.4022 vs 0.3087 (SP500 0.3715 vs 0.3658, EUROSTX 0.1163 vs 0.0138, US10 0.1849 vs 0.1483, US2 0.3401 vs 0.1634). Mean absolute per-rule forecast, original vs fixed, SP500 / EUROSTX / US10 / US2: horizon 60 375.87 vs 11.29 / 417.60 vs 12.54 / 331.60 vs 9.96 / 418.91 vs 12.58; horizon 120 411.61 vs 11.78 / 464.47 vs 13.02 / 332.44 vs 9.65 / 430.69 vs 12.30; horizon 240 436.16 vs 12.15 / 543.24 vs 14.65 / 312.82 vs 8.88 / 404.02 vs 11.38. The original skew rule is saturated at +-20 times its dict scalar on most days, so it is a sign signal; the fixed forecast sits at about 10. Chapter 22 (`value` default 7.27 inside, no rule-level cap, then x7.27 again, combined cap at +-20; `22` and `22@BUG-017+BUG-019`, the second also carries BUG-019): aggregate Sharpe ratio, original vs port 0.0317 vs 0.0099 (SP500 -0.1437 vs -0.1332, EUROSTX 0.2281 vs 0.2305, US10 0.0389 vs 0.0902, US2 0.0111 vs -0.0622); BUG-017 alone (the port with BUG-019 undone) gives 0.0159, so BUG-019 alone moves it by -0.0060. Mean absolute rule forecast before the combined cap, original vs fixed, SP500 / EUROSTX / US10 / US2: 86.98 vs 11.96 / 86.47 vs 11.86 / 32.81 vs 4.56 / 33.72 vs 4.67 (the original is about 7.3 times the fixed one; the equity rules sit near the book's target of 10, the bond rules a little under it).
 
 ### BUG-018 - relative carry scales a difference of capped forecasts by 50
@@ -282,7 +283,7 @@ uses this capital definition.
 | US10 | 175.08 (5087) | 10.31 (5874) |
 | US2 | 175.08 (5087) | 10.31 (5874) |
 
-(Two-member classes: the median is the mean, so the two members of a class are exact opposites.) The original is outside [5, 20] everywhere; the candidate is outside it for the two equity instruments, so it is not adopted.
+(Two-member classes: the median is the mean, so the two members of a class are exact opposites.) The bond count differs (5087 vs 5874) because on 787 days both bond carry forecasts sit at the same +-20 cap in the original, so their difference is exactly 0 and becomes NaN; the candidate's forecasts are not capped before the difference, so they differ on those days. The original is outside [5, 20] everywhere; the candidate is outside it for the two equity instruments, so it is not adopted.
 **Fix location:** none. `afts3.forecasts.rules.cross_sectional.cross_sectional_carry` keeps the original behaviour (own `carry_forecast` minus `median_class_carry`, zeros -> NaN, x50, no rule-level cap; the combined forecast is capped by the engine), with `span` forwarded to the median. Test: `test_cross_sectional_carry_pins_bug_018_behaviour_on_hand_values`. Recipe 20 matches `20@BUG-004` and differs from `20` in `forecast__us10`.
 **Effect on results:** Aggregate Sharpe ratio: original (`tests/fixtures/golden/20`) -0.2558; BUG-004 only (`20@BUG-004`, the port) -0.2277; BUG-004 and the BUG-018 candidate (`20@BUG-004+BUG-018`) -0.2516 (EUROSTX 0.1442, SP500 -0.1140, US10 -0.2000, US2 0.0617).
 
@@ -426,7 +427,7 @@ master is affected.
 **Effect on results:** Negligible: four weeks at the end of the sample.
 
 ### NOTE-008 - double_v leaves +20 at 20 and maps -20 to 0
-**Location:** `chapter12.py:126-146` (`double_v`, used for the span-2 rule); AFTS chapter 12.
+**Location:** `chapter12.py:130-145` (`double_v`, used for the span-2 rule); AFTS chapter 12.
 **Symptom:** The masks are `> 20 -> 0`, `< -20 -> 0`, `[-20, -10) -> -2f - 40`, `[-10, 10) -> 2f`, `[10, 20) -> -2f + 40`.
 A forecast of exactly +20 matches no mask and stays 20 (a V-shape would give 0), while exactly -20 maps to 0.
 **Intended behaviour:** A double-V: forecasts beyond +-20 are zeroed, so +20 would be expected to map to 0 like -20.
@@ -437,11 +438,11 @@ A forecast of exactly +20 matches no mask and stays 20 (a V-shape would give 0),
 
 ### NOTE-009 - allocation leg weights do not sum to one
 **Location:** `chapter16.py:152-155` (`ewmac * 0.6 * w + carry * 0.4 * (1 - w)`); AFTS chapter 16.
-**Symptom:** The two leg weights are 0.6·w and 0.4·(1−w), which sum to 1 only when w = 0.6 (at w = 0.5 they sum to 0.5; at w = 1 to 0.6 and at w = 0 to 0.4), so the portfolio's risk varies with the weight.
+**Symptom:** The two leg weights are 0.6·w and 0.4·(1−w), which sum to 0.6·w + 0.4·(1−w) = 0.4 + 0.2·w, so they lie in [0.4, 0.6] and never sum to 1 (at w = 0.5 they sum to 0.5; at w = 1 to 0.6 and at w = 0 to 0.4), so the portfolio's risk varies with the weight.
 **Intended behaviour:** Starting weights of 0.6 and 0.4, tilted by the performance signal.
 **Root cause:** Not a defect in the arithmetic: the starting weights are multiplied by w and 1−w rather than renormalised.
 **Resolution:** kept
-**Fix location:** `afts3.portfolio.allocation.allocate_between_strategies` reproduces it; test `test_allocation_hand_values`.
+**Fix location:** `afts3.portfolio.allocation.allocate_between_strategies` reproduces it; tests `test_allocation_hand_values` and `test_leg_weights_never_sum_to_one`.
 **Effect on results:** None (the port uses the same formula).
 
 ### NOTE-010 - chapter 12 FDM table is the trend table
@@ -462,6 +463,15 @@ on gives 1.27 for six rules.
 **Resolution:** kept (port design)
 **Fix location:** n/a. The engine works on each instrument's own price index (Review Focus: no spurious rows), so `buffered_position` is NaN on unpriced dates. The regression test skips only rows that are NaN and absent from the instrument's price index (`unpriced_rows_ok`, `tests/golden.py`).
 **Effect on results:** None on forecast, position, returns or stats (identical to the golden); only `buffered_position` differs, and only on unpriced dates.
+
+### NOTE-012 - synthetic spot drops intervals ending on NaN carry rows
+**Location:** `chapter14.calculate_synthetic_spot` (`chapter14.py:56`); AFTS chapter 14.
+**Symptom:** The elapsed time (in years) is measured between neighbouring rows of the carry table. The interval ending on a row whose carry is NaN is dropped from the cumulative carry, which permanently offsets all later synthetic spot values. A row absent from the carry table is spanned by the next row's interval, so its carry is subtracted.
+**Intended behaviour:** Not stated; the cumulative carry would be expected to cover every elapsed interval.
+**Root cause:** Side effect of differencing and cumulating over the carry table's own rows.
+**Resolution:** kept
+**Fix location:** n/a. `afts3.forecasts.rules.prices.synthetic_spot` reproduces it.
+**Effect on results:** None versus the original.
 
 ### MIG-001 - pandas-3 migrations (group)
 **Location:** throughout `legacy/afts_original/`.

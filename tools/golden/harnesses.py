@@ -59,9 +59,9 @@ WORKAROUNDS: dict[str, list[str]] = {
     ],
     "2": ["harness uses `current_price.iloc[-1]` for the original `current_price[-1]`"],
     "12": [
-        "BUG-003: chapter12 __main__ passes stale `current_prices_dict=` kwargs "
-        "(chapter12.py:182, 195, 212) that the functions no longer accept "
-        "(TypeError); harness drops them"
+        "BUG-003: chapter12 __main__ passes stale price kwargs the functions no "
+        "longer accept (TypeError): `current_prices=` at chapter12.py:182 and "
+        "`current_prices_dict=` at chapter12.py:195 and 212; harness drops them"
     ],
     "13": [
         "module globals chapter13 reads but defines only in `__main__` are set on the "
@@ -116,7 +116,7 @@ WORKAROUNDS: dict[str, list[str]] = {
         "chapter16 has no functions: the harness reproduces its `__main__` (the dead "
         "`rolling(...).mean()` line, which the original overwrites, is omitted)",
         "BUG-004 fix applied (chapter10.calculate_smoothed_carry, also in the "
-        "chapter11 and chapter16 namespaces)",
+        "chapter11 namespace; chapter16 imports nothing by name from chapter10)",
         "BUG-005 fix applied (`ewm(span=30)`)",
         "BUG-020 fix applied (smoothed weighting lagged one day with `.shift(1)`)",
     ],

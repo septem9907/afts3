@@ -1,12 +1,14 @@
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 
 from afts3.config.models import RuleSpec
 from afts3.forecasts.registry import RuleInputs
 from afts3.forecasts.rules.accel import accel
 from afts3.forecasts.rules.breakout import BREAKOUT_SCALARS, breakout, breakout_raw
 from afts3.forecasts.rules.skew import SKEW_SCALARS, skew, skew_raw
+from afts3.forecasts.rules.trend import ewmac
 from afts3.forecasts.scaling import EWMAC_SCALARS, cap
 from afts3.risk.volatility import VolEstimate
 
@@ -115,6 +117,23 @@ def test_accel_requires_scalar():
     RuleSpec(rule="accel", fast_span=16, scalar=1.87)
 
 
+def test_skew_raw_hand_value():
+    """Rolling skew of returns, bias-corrected as pandas does, negated.
+
+    Horizon 5 gives an EWM span of int(5 / 4) = 1, i.e. alpha = 1: no smoothing, so
+    the result is minus the sample skewness of each 5-return window.
+    """
+    idx = pd.bdate_range("2020-01-06", periods=10)
+    price = pd.Series([100, 101, 99, 103, 102, 108, 107, 106, 110, 109.0], idx)
+    returns = (price.diff() / price.shift(1)).to_numpy()
+    result = skew_raw(price, price, 5)
+    # the first return is NaN, so the first complete window ends at row 5
+    assert result.iloc[:5].isna().all()
+    for t in range(5, 10):
+        expected = -stats.skew(returns[t - 4 : t + 1], bias=False)
+        assert result.iloc[t] == pytest.approx(expected, rel=1e-9)
+
+
 def test_skew_sign():
     # mostly small drifts down with rare large jumps up: positive return skew
     n = 200
@@ -144,23 +163,21 @@ def test_scalar_applied_once():
         )
 
 
-def test_accel_scalar_applied_once():
-    inputs = _inputs(_rng_price(3))
-    pd.testing.assert_series_equal(
-        accel(inputs, fast_span=16, scalar=0.5),
-        cap(_unclipped(inputs, 16) * 0.5),
-    )
-
-
 def _unclipped(inputs: RuleInputs, fast_span: int) -> pd.Series:
-    from afts3.forecasts.rules.trend import ewmac
-
     scaled = (
         ewmac(inputs.adjusted_price, fast_span, 4 * fast_span)
         / inputs.vol.daily_price_terms()
         * EWMAC_SCALARS[fast_span]
     )
     return scaled - scaled.shift(fast_span)
+
+
+def test_accel_scalar_applied_once():
+    inputs = _inputs(_rng_price(3))
+    pd.testing.assert_series_equal(
+        accel(inputs, fast_span=16, scalar=0.5),
+        cap(_unclipped(inputs, 16) * 0.5),
+    )
 
 
 def test_skew_unknown_horizon_needs_scalar():

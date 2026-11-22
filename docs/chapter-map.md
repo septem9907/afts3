@@ -517,7 +517,7 @@ Recipe `21` (SP500 and US10; no EUROSTX, so no BUG-010 workaround). The runner's
 
 ## chapter22.py
 
-Recipe `22` (BUG-010 FX workaround and the `asset_class_groupings` module global in the golden harness; compared with the `22@BUG-017+BUG-019` golden). The rule builds its relative price from the universe like `cross_sectional_momentum`, reusing `normalised_price`, `asset_class_price` and `relative_price`. `scalar=None` takes 7.27 (BUG-017: applied once, inside); BUG-019 fixed (`span=smooth`). No rule-level cap, as in the original.
+Recipe `22` (BUG-010 FX workaround and the `asset_class_groupings` module global in the golden harness; compared with the `22@BUG-017+BUG-019` golden). The rule builds its relative price from the universe like `cross_sectional_momentum`, through `universe_relative_price` (shared with `cross_sectional_momentum`). `scalar=None` takes 7.27 (BUG-017: applied once, inside); BUG-019 fixed (`span=smooth`). No rule-level cap, as in the original.
 
 | original | new | change | notes |
 |---|---|---|---|
@@ -526,7 +526,7 @@ Recipe `22` (BUG-010 FX workaround and the `asset_class_groupings` module global
 
 ## chapter23.py
 
-Recipe `23` (BUG-010 FX workaround in the golden harness; compared with the `23@BUG-017` golden). `scalar` is a required rule parameter (BUG-017: applied once, inside). BUG-022 (two rules with `fast_span=16`) stays open and is kept in the config.
+Recipe `23` (BUG-010 FX workaround in the golden harness; compared with the `23@BUG-017` golden). `scalar` is a required rule parameter (BUG-017: applied once, inside). Only the 7.27 default scalar causes BUG-017: the original's `fast_span` default differs between `accel` (32) and `calculate_forecast_for_accel` (64) but plays no role. BUG-022 (two rules with `fast_span=16`) stays open and is kept in the config.
 
 | original | new | change | notes |
 |---|---|---|---|

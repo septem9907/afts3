@@ -263,7 +263,7 @@ pd.DataFrame(rows)
 # For the equity pair there are no days with both at a cap (equity carry forecasts are
 # small), so the rule's rows are the days with both forecasts. For the bonds, the rule has
 # fewer rows than there are dates with both carry forecasts, and the gap is exactly the days on
-# which both sit at the same cap (Exercise 4 asks you to count them). A relative rule built on capped forecasts loses information precisely where
+# which both sit at the same cap (Exercise 4 asks for their share). A relative rule built on capped forecasts loses information precisely where
 # carry is most extreme.
 #
 # ### The rule output is not capped, and it is big
@@ -461,8 +461,8 @@ _checks.check_close(shortcut_value, float(rule_out["SP500_micro"].loc[day]), "sh
 # as for the two bonds. Take its mean absolute value over the dates with a value (zeros become
 # `NaN`), and divide by the mean absolute value of the original rule's output for US2
 # (`rule_out["US2"]`). Set `candidate_to_original_us2` to that ratio. Before computing it, is
-# it above or below 1, and by roughly how much? The scale-test table tells you the answer's
-# size only after you have it.
+# it above or below 1, and by roughly how much? The scale-test table
+# shows the answer, so decide before you look at it.
 
 # %%
 candidate_to_original_us2 = None  # TODO: candidate mean |G| for US2 divided by the original rule's mean |G|

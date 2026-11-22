@@ -7,12 +7,7 @@ import pandas as pd
 
 from afts3.constants import BUSINESS_DAYS_IN_YEAR
 from afts3.forecasts.registry import RuleInputs, register
-from afts3.forecasts.rules.prices import (
-    _normalised_for_peers,
-    asset_class_price,
-    normalised_price,
-    relative_price,
-)
+from afts3.forecasts.rules.prices import universe_relative_price
 
 VALUE_SCALAR = 7.27
 
@@ -50,8 +45,5 @@ def value(
 
     AFTS: ch22 · original: chapter22.value
     """
-    peers = _normalised_for_peers(inputs, "value")
-    own = normalised_price(inputs.adjusted_price, inputs.vol)
-    rel = relative_price(own, asset_class_price(peers))
     scale = VALUE_SCALAR if scalar is None else scalar
-    return value_raw(rel, horizon_years, smooth) * scale
+    return value_raw(universe_relative_price(inputs), horizon_years, smooth) * scale

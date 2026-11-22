@@ -510,7 +510,7 @@ risk.round(4)
 #   30 and lagged by a day, where $RP$ is the trailing-year gap between the legs in
 #   risk-target units.
 # - The lag is not optional: using the same day's returns (BUG-020) produced a better
-#   backtest than anyone could have traded.
+#   backtest than one without look-ahead.
 # - `ewm(30)` meant `com=30`, a span of 61 days (BUG-005); the port uses `span=30`.
 # - The leg weights `0.6 w` and `0.4 (1 - w)` sum to 0.4 to 0.6, so the portfolio carries
 #   less risk than its legs (NOTE-009, kept).

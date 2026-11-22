@@ -9,13 +9,7 @@ import pandas as pd
 
 from afts3.forecasts.registry import RuleInputs, Universe, register
 from afts3.forecasts.rules.carry import carry_forecast
-from afts3.forecasts.rules.prices import (
-    _normalised_for_peers,
-    _trend_on,
-    asset_class_price,
-    normalised_price,
-    relative_price,
-)
+from afts3.forecasts.rules.prices import _trend_on, universe_relative_price
 from afts3.forecasts.scaling import EWMAC_SCALARS
 
 
@@ -33,10 +27,7 @@ def cross_sectional_momentum(inputs: RuleInputs, fast_span: int = 64) -> pd.Seri
     AFTS: ch19 · original: chapter11.calculate_forecast_for_ewmac applied to
     chapter19.relative_price_for_instrument
     """
-    peers = _normalised_for_peers(inputs, "cross_sectional_momentum")
-    own = normalised_price(inputs.adjusted_price, inputs.vol)
-    price = relative_price(own, asset_class_price(peers))
-    return _trend_on(inputs, price, fast_span)
+    return _trend_on(inputs, universe_relative_price(inputs), fast_span)
 
 
 RELATIVE_CARRY_SCALAR = 50.0

@@ -94,6 +94,20 @@ def _normalised_for_peers(inputs: RuleInputs, rule: str) -> dict[str, pd.Series]
     }
 
 
+def universe_relative_price(inputs: RuleInputs) -> pd.Series:
+    """The instrument's normalised price minus its asset class price.
+
+    The class price is built from the members' own normalised prices (each with its
+    own vol) and includes the instrument itself; exact zeros become NaN, so a
+    one-member class has an all-NaN relative price.
+
+    AFTS: ch19 · original: chapter19.relative_price_for_instrument
+    """
+    peers = _normalised_for_peers(inputs, "relative price")
+    own = normalised_price(inputs.adjusted_price, inputs.vol)
+    return relative_price(own, asset_class_price(peers))
+
+
 def _trend_on(inputs: RuleInputs, price: pd.Series, fast_span: int) -> pd.Series:
     """EWMAC of a transformed price over the instrument's own daily price vol.
 

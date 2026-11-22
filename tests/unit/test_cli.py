@@ -52,3 +52,24 @@ def test_chapters_id_column_fits_longest_id(capsys):
     col = header.index("title")
     assert all(r[col - 2 : col] == "  " and r[col] != " " for r in rows)
     assert any(r.startswith("4-handcrafting") for r in rows)
+
+
+def test_chapters_long_titles_do_not_overflow(capsys, monkeypatch):
+    import dataclasses
+
+    from afts3.chapters import RECIPES
+
+    long_title = "A recipe title that is much longer than the title column"
+    monkeypatch.setitem(
+        RECIPES, "4", dataclasses.replace(RECIPES["4"], title=long_title)
+    )
+    assert main(["chapters"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    header, rows = lines[0], lines[1:]
+    files_col = header.index("original files")
+    assert long_title not in "\n".join(lines)
+    assert any("…" in r for r in rows)
+    # every row keeps the AFTS-chapter and original-files columns aligned
+    assert all(
+        r[files_col - 2 : files_col] == "  " and r[files_col] != " " for r in rows
+    )

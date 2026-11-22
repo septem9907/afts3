@@ -58,3 +58,18 @@ def test_allocation_hand_values():
     w = pd.Series(0.5, index=index)
     out = allocate_between_strategies(a, b, w)
     assert np.allclose(out, 0.007)  # 0.6*0.5*0.01 + 0.4*0.5*0.02
+
+
+def test_leg_weights_never_sum_to_one():
+    """NOTE-009: legs 0.6 w and 0.4 (1 - w) sum to 0.4 + 0.2 w, within [0.4, 0.6]."""
+    index = _index(5)
+    ones = pd.Series(1.0, index=index)
+    zeros = pd.Series(0.0, index=index)
+    for w, leg_a, leg_b in ((0.0, 0.0, 0.4), (1.0, 0.6, 0.0)):
+        weight = pd.Series(w, index=index)
+        # unit returns on one leg at a time expose that leg's weight
+        assert np.allclose(allocate_between_strategies(ones, zeros, weight), leg_a)
+        assert np.allclose(allocate_between_strategies(zeros, ones, weight), leg_b)
+        both = allocate_between_strategies(ones, ones, weight)
+        assert np.allclose(both, 0.4 + 0.2 * w)
+        assert (both < 1).all()

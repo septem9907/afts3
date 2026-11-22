@@ -431,7 +431,7 @@ weights.round(3)
 # %% [markdown]
 # With `com=5` the weights decline slowly from the newest year to the oldest, close to a
 # plain average; with `span=5` the newest years dominate. The years in the early columns
-# are empty or partly empty (step 3; the printout below says which), and the exponentially
+# are empty or partly empty (step 3; the printout above says which), and the exponentially
 # weighted mean skips missing values, so in practice the weights of the usable years are
 # renormalised.
 #

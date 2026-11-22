@@ -83,7 +83,7 @@ _helpers.setup_plotting()
 # ### Prices in different units
 #
 # A gas future, an S&P 500 future and a bond future are quoted in very different units (the
-# last-price column of the table further down shows how different) and cannot be compared by
+# last adjusted price column of the table further down shows how different) and cannot be compared by
 # looking at their price levels. What *can* be compared
 # is "how many daily standard deviations did it move today?". Take the daily change in the
 # adjusted price, divide by the daily price volatility (in price points, 01.4), and you get
