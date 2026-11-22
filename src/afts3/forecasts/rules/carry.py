@@ -1,8 +1,9 @@
 """Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.
 
-Carry rule (chapter 10).
+Carry rule (chapter 10) and seasonally adjusted carry (chapter 15).
 """  # noqa: E501
 
+import numpy as np
 import pandas as pd
 
 from afts3.forecasts.registry import RuleInputs, register
@@ -56,3 +57,165 @@ def carry_forecast(inputs: RuleInputs, span: int) -> pd.Series:
     if inputs.carry is None:
         raise ValueError("carry rule needs carry data")
     return cap(smoothed_carry(inputs.carry, inputs.vol, span) * CARRY_SCALAR)
+
+
+# --------------------------------------------------------- seasonal adjustment (ch15)
+
+NOTIONAL_YEAR = 2001  # any non-leap year: every seasonal series lives in it
+_CALENDAR_DAYS_IN_YEAR = 365.25
+_DAYS_IN_NOTIONAL_YEAR = 365
+
+
+def _notional_dates(index: pd.DatetimeIndex, year: int) -> pd.DatetimeIndex:
+    """The month and day of each timestamp, placed in ``year``."""
+    return pd.DatetimeIndex(
+        pd.to_datetime({"year": year, "month": index.month, "day": index.day})
+    )
+
+
+def _seasonal_matrix(x: pd.Series) -> pd.DataFrame:
+    """One column per calendar year, rows the days of the notional year.
+
+    29 February is dropped (the notional year is not a leap year).
+    """
+    keep = ~((x.index.month == 2) & (x.index.day == 29))
+    x = x[keep]
+    frame = pd.DataFrame(
+        {
+            "year": x.index.year,
+            "day": _notional_dates(x.index, NOTIONAL_YEAR),
+            "value": x.to_numpy(),
+        }
+    )
+    # unique (day, year) pairs: nothing to aggregate, so not pivot_table
+    return frame.pivot(index="day", columns="year", values="value")  # noqa: PD010
+
+
+def average_seasonal(vol_adjusted_carry: pd.Series) -> pd.Series:
+    """Average seasonal component of carry, indexed by the days of 2001.
+
+    Carry is resampled to calendar days (forward-filled), detrended by its
+    365-day rolling mean, laid out with one column per year, and averaged
+    across years with an exponentially weighted mean taken at the last year.
+    BUG-006 (open): the original's ``ewm(5)`` is a centre of mass, kept as
+    ``ewm(com=5)``. BUG-007: the result uses the whole sample, so applying it
+    to the same history looks ahead.
+
+    AFTS: ch15 · original: chapter15.calculate_average_seasonal
+    """
+    calendar = vol_adjusted_carry.resample("1D").mean().ffill()
+    seasonal_component = calendar - calendar.rolling(365).mean()
+    matrix = _seasonal_matrix(seasonal_component)
+    return matrix.transpose().ewm(com=5).mean().iloc[-1]
+
+
+def shifted_average_seasonal(seasonal: pd.Series, rolls_per_year: float) -> pd.Series:
+    """Seasonal shifted forward by ``int(365.25 / rolls_per_year)`` days, wrapping.
+
+    Holding a contract that rolls quarterly, the carry measured today is the
+    carry of the next quarter's seasonal position, so the seasonal is moved
+    forward; the first days of the year take the end of the previous year.
+
+    AFTS: ch15 · original: chapter15.calculate_shifted_avg_seasonal (with
+    shift_seasonal_series)
+    """
+    shift_days = int(_CALENDAR_DAYS_IN_YEAR / rolls_per_year)
+    n = len(seasonal)
+    two_years = pd.Series(np.tile(seasonal.to_numpy(), 2))
+    shifted = two_years.shift(shift_days)
+    # the second year's values; its first days hold the first year's end (wrap)
+    second = pd.Series(shifted.iloc[n:].to_numpy(), seasonal.index)
+    first = pd.Series(shifted.iloc[:n].to_numpy(), seasonal.index)
+    return second.fillna(first)
+
+
+def seasonal_component_on_index(
+    seasonal: pd.Series, index: pd.DatetimeIndex
+) -> pd.Series:
+    """Repeat a notional-year seasonal over every year of ``index``.
+
+    Each date takes the value of the same month and day (29 February takes the
+    previous day's, by forward-fill).
+
+    AFTS: ch15 · original: chapter15.reindex_seasonal_component_to_index
+    """
+    years = sorted(set(index.year))
+    sequenced = pd.concat(
+        [seasonal.set_axis(_notional_dates(seasonal.index, year)) for year in years]
+    )
+    return sequenced.reindex(index, method="ffill")
+
+
+def seasonally_adjusted_carry(
+    vol_adjusted_carry: pd.Series, rolls_per_year: float, lookahead: bool = True
+) -> pd.Series:
+    """Carry minus its seasonal, plus the seasonal shifted to the next roll.
+
+    ``lookahead=True`` reproduces the original: one seasonal estimated on the
+    whole sample is applied to the whole history (BUG-007, kept as a teaching
+    example). ``lookahead=False`` is causal: the seasonal used in calendar year
+    Y is estimated only from data before 1 January of Y, calendar year by
+    calendar year (one estimate per year). It is NaN until that history holds a
+    complete notional year of detrended observations (all 365 days), which
+    needs a little over two years of data.
+
+    AFTS: ch15 · original: chapter15.calculate_seasonally_adjusted_carry
+    (causal variant new)
+    """
+    if lookahead:
+        return _adjust(vol_adjusted_carry, vol_adjusted_carry, rolls_per_year)
+    pieces = []
+    for year, in_year in vol_adjusted_carry.groupby(vol_adjusted_carry.index.year):
+        history = vol_adjusted_carry[
+            vol_adjusted_carry.index < pd.Timestamp(year, 1, 1)
+        ]
+        pieces.append(_adjust(in_year, history, rolls_per_year))
+    return pd.concat(pieces)
+
+
+def _adjust(target: pd.Series, history: pd.Series, rolls_per_year: float) -> pd.Series:
+    """Adjust ``target`` with the seasonal estimated from ``history``."""
+    seasonal = average_seasonal(history) if len(history) else None
+    if seasonal is None or len(seasonal) < _DAYS_IN_NOTIONAL_YEAR:
+        return pd.Series(np.nan, index=target.index)
+    if seasonal.isna().any():
+        return pd.Series(np.nan, index=target.index)
+    shifted = shifted_average_seasonal(seasonal, rolls_per_year)
+    return (
+        target
+        - seasonal_component_on_index(seasonal, target.index)
+        + seasonal_component_on_index(shifted, target.index)
+    )
+
+
+@register("seasonal_carry", needs=("carry",))
+def seasonal_carry(
+    inputs: RuleInputs,
+    span: int = 20,
+    rolls_per_year: float | None = None,
+    lookahead: bool = True,
+    scalar: float | None = None,
+) -> pd.Series:
+    """Seasonally adjusted carry, smoothed, scaled (default 30) and capped.
+
+    ``rolls_per_year`` defaults to the instrument's catalogue value and must be
+    given when that is missing. Smoothing uses ``span=`` (BUG-004 fixed);
+    ``lookahead`` is passed to :func:`seasonally_adjusted_carry`.
+
+    AFTS: ch15 · original: chapter15 (``__main__`` smoothing and scaling)
+    """
+    if inputs.carry is None:
+        raise ValueError("seasonal_carry rule needs carry data")
+    if rolls_per_year is None and inputs.instrument is not None:
+        rolls_per_year = inputs.instrument.rolls_per_year
+    if rolls_per_year is None or not rolls_per_year > 0:
+        raise ValueError(
+            "seasonal_carry rule needs the parameter rolls_per_year (> 0): the "
+            "catalogue has no value for this instrument, so set it explicitly"
+        )
+    adjusted = seasonally_adjusted_carry(
+        vol_adjusted_carry(inputs.carry, inputs.vol), rolls_per_year, lookahead
+    )
+    return cap(
+        adjusted.ewm(span=span).mean() * (CARRY_SCALAR if scalar is None else scalar)
+    )

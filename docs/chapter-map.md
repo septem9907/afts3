@@ -355,6 +355,29 @@ Recipe 2's `monthly` stats are computed at monthly frequency on purpose: the ori
 | `get_annual_intervals_from_series` | `afts3.forecasts.rules.prices.synthetic_spot` | merged |  |
 | `SECONDS_IN_YEAR` | `afts3.forecasts.rules.prices.SECONDS_IN_YEAR` | same |  |
 
+## chapter15.py
+
+Recipe `15` (a runner, no backtest). The seasonal series live in the notional year 2001 as `Timestamp`s (the original used `datetime.date`).
+
+| original | new | change | notes |
+|---|---|---|---|
+| `calculate_seasonally_adjusted_carry` | `afts3.forecasts.rules.carry.seasonally_adjusted_carry` | renamed | BUG-007 kept (default `lookahead=True`); new causal option `lookahead=False`. |
+| `calculate_average_seasonal` | `afts3.forecasts.rules.carry.average_seasonal` | renamed | BUG-006 open: `ewm(com=5)` kept. |
+| `CALENDAR_DAYS_IN_YEAR` | `afts3.forecasts.rules.carry._CALENDAR_DAYS_IN_YEAR` | renamed | Private constant. |
+| `calculate_shifted_avg_seasonal` | `afts3.forecasts.rules.carry.shifted_average_seasonal` | renamed | `shift_days = int(365.25 / rolls_per_year)`. |
+| `NOTIONAL_YEAR` | `afts3.forecasts.rules.carry.NOTIONAL_YEAR` | same | 2001, not a leap year. |
+| `NEXT_NOTIONAL_YEAR` | `afts3.forecasts.rules.carry.shifted_average_seasonal` | merged | The second notional year is a second copy of the seasonal, stacked by `numpy.tile`. |
+| `seasonal_matrix` | `afts3.forecasts.rules.carry._seasonal_matrix` | replaced | One vectorised pivot (day of the notional year by year) instead of a concat of per-year slices. |
+| `shift_seasonal_series` | `afts3.forecasts.rules.carry.shifted_average_seasonal` | merged | Two stacked years, shifted, second year filled from the first (wrap). |
+| `reindex_seasonal_component_to_index` | `afts3.forecasts.rules.carry.seasonal_component_on_index` | renamed | `Timestamp` index, forward-fill (29 February takes 28 February). |
+| `unique_years_in_index` | `afts3.forecasts.rules.carry.seasonal_component_on_index` | merged | `sorted(set(index.year))`. |
+| `produce_list_from_x_for_year` | `afts3.forecasts.rules.carry._seasonal_matrix` | merged | The per-year slice is a column of the pivot. |
+| `set_year_to_notional_year` | `afts3.forecasts.rules.carry._notional_dates` | replaced | Builds `Timestamp`s, not `datetime.date` objects (MIG-001). |
+| `change_index_day_to_notional_year` | `afts3.forecasts.rules.carry._notional_dates` | merged | Vectorised over the index. |
+| `index_matches_year` | `afts3.forecasts.rules.carry._seasonal_matrix` | merged | Dropping 29 February is a boolean mask. |
+| `_index_matches_no_leap_days` | `afts3.forecasts.rules.carry._seasonal_matrix` | merged | The year match is the pivot column; 29 February is masked out. |
+| `years_in_index` | `afts3.forecasts.rules.carry.seasonal_component_on_index` | merged | `index.year`. |
+
 ## correlation_estimate.py
 
 First used by chapter 25 (recipe `correlation`).
@@ -448,7 +471,7 @@ Which original files each new module serves, for going from the new code back to
 | `afts3.data.parquet` | chapter1, chapter4, chapter10 |
 | `afts3.forecasts.combine` | chapter9, chapter10, chapter11, chapter12, chapter13 |
 | `afts3.forecasts.registry` | chapter11 |
-| `afts3.forecasts.rules.carry` | chapter10 |
+| `afts3.forecasts.rules.carry` | chapter10, chapter15 |
 | `afts3.forecasts.rules.prices` | chapter14 |
 | `afts3.forecasts.rules.regime` | chapter13 |
 | `afts3.forecasts.rules.trend` | chapter5, chapter6, chapter7, chapter12 |
@@ -466,7 +489,6 @@ Which original files each new module serves, for going from the new code back to
 
 ## Not yet ported
 
-- chapter15.py
 - chapter16.py
 - chapter17.py
 - chapter18.py

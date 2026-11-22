@@ -51,6 +51,11 @@ WORKAROUNDS: dict[str, list[str]] = {
         "chapter13 namespace)",
         "BUG-016 fix applied (`get_attenuation(stdev_ann_perc)`)",
     ],
+    "15": [],
+    "15@BUG-004": [
+        "BUG-004 fix applied (the inline `ewm(span)` of chapter15 `__main__` becomes "
+        "`ewm(span=span)`; the harness reproduces `__main__`)"
+    ],
     "10@BUG-004": ["BUG-004 fix applied"],
     "11@BUG-004": ["BUG-004 fix applied"],
     "correlation": [
@@ -606,6 +611,61 @@ def harness_13():
     )
 
 
+def _notional_year_timestamps(series: pd.Series) -> pd.Series:
+    """Series indexed by 2001 `datetime.date` objects -> DatetimeIndex of Timestamps."""
+    out = _plain(series)
+    out.index = pd.DatetimeIndex([pd.Timestamp(d) for d in series.index])
+    return out
+
+
+def harness_15(ewm_span_fixed: bool = False):
+    import chapter10
+    import chapter15
+    from chapter4 import (
+        calculate_variable_standard_deviation_for_risk_targeting_from_dict,
+    )
+
+    adjusted_prices_dict, current_prices_dict, carry_prices_dict = (
+        chapter10.get_data_dict_with_carry(["eurostx"])
+    )
+    std_dev_dict = calculate_variable_standard_deviation_for_risk_targeting_from_dict(
+        adjusted_prices=adjusted_prices_dict, current_prices=current_prices_dict
+    )
+    stdev_ann_perc = std_dev_dict["eurostx"]
+    carry_price = carry_prices_dict["eurostx"]
+    rolls_per_year = 4
+
+    original_raw_carry = chapter10.calculate_vol_adjusted_carry(
+        stdev_ann_perc=stdev_ann_perc, carry_price=carry_price
+    )
+    seasonally_adj_carry = chapter15.calculate_seasonally_adjusted_carry(
+        original_raw_carry=original_raw_carry, rolls_per_year=rolls_per_year
+    )
+    # intermediates of the same calculation, for the golden outputs
+    average_seasonal = chapter15.calculate_average_seasonal(original_raw_carry)
+    shifted = chapter15.calculate_shifted_avg_seasonal(
+        average_seasonal=average_seasonal, rolls_per_year=rolls_per_year
+    )
+
+    span = 20  ## for example
+    if ewm_span_fixed:
+        smooth_carry = seasonally_adj_carry.ewm(span=span).mean()  # BUG-004 fixed
+    else:
+        smooth_carry = seasonally_adj_carry.ewm(span).mean()  # BUG-004: com=span
+    scaled_carry = smooth_carry * 30
+    capped_carry = scaled_carry.clip(-20, 20)
+
+    outputs = {
+        "vol_adjusted_carry": _plain(original_raw_carry),
+        "average_seasonal": _notional_year_timestamps(average_seasonal),
+        "shifted_average_seasonal": _notional_year_timestamps(shifted),
+        "seasonally_adjusted_carry": _plain(seasonally_adj_carry),
+        "capped_carry": _plain(capped_carry),
+    }
+    stats = {"extra": {"n_days": float(len(original_raw_carry))}}
+    return outputs, stats
+
+
 def _apply_bug_004_fix() -> None:
     """Monkeypatch chapter10.calculate_smoothed_carry to use ``ewm(span=span)``.
 
@@ -825,6 +885,8 @@ HARNESSES: dict[str, Callable[[], tuple[dict, dict]]] = {
 HARNESSES["12"] = harness_12
 HARNESSES["13"] = harness_13
 HARNESSES["14"] = harness_14
+HARNESSES["15"] = harness_15
+HARNESSES["15@BUG-004"] = lambda: harness_15(ewm_span_fixed=True)
 HARNESSES["10@BUG-004"] = _with_bug_004_fix(harness_10)
 HARNESSES["11@BUG-004"] = _with_bug_004_fix(harness_11)
 HARNESSES["13@BUG-004+BUG-016"] = _with_bug_004_fix(_with_bug_016_fix(harness_13))

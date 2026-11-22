@@ -21,12 +21,14 @@ ALL_RECIPES = [
     "12",
     "13",
     "14",
+    "15",
     "correlation",
     "4-handcrafting",
     "4-selection",
     "10@BUG-004",
     "11@BUG-004",
     "13@BUG-004+BUG-016",
+    "15@BUG-004",
     "4-selection@BUG-012",
 ]
 

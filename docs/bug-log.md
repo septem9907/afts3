@@ -36,10 +36,10 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-001 | chapter1.py:88 | `quant_ratio_lower` computed with the upper-ratio function | fixed |
 | BUG-002 | chapter1.py:190 | `demeaned_remove_zeros` mutates its input | fixed |
 | BUG-003 | chapter12.py:182, 195, 212 | `current_prices=` / `current_prices_dict=` passed to functions that have no such parameter | fixed |
-| BUG-004 | chapter10.py:166 (used by chapter13.py:33 import, :147 call), chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10, ch13); ch15 pending M3 |
+| BUG-004 | chapter10.py:166 (used by chapter13.py:33 import, :147 call), chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10, ch13, ch15) |
 | BUG-005 | chapter16.py:150 | `ewm(30)` passes 30 as `com`, not span | candidate |
-| BUG-006 | chapter15.py:62, chapter26.py:471 | `ewm(5)` passes 5 as `com`, not span | open |
-| BUG-007 | chapter15.py:53-64, 99-112 | seasonal adjustment uses full-sample (forward-looking) average | candidate (proposed kept) |
+| BUG-006 | chapter15.py:62, chapter26.py:471 | `ewm(5)` passes 5 as `com`, not span | open (ch15: `com=5` kept) |
+| BUG-007 | chapter15.py:53-64, 99-112 | seasonal adjustment uses full-sample (forward-looking) average | kept (causal option `lookahead=False`) |
 | BUG-008 | chapter30.py:48 | multipliers dict has key `edollar3` but instruments are `vix1/2/3` | candidate |
 | BUG-009 | chapter3.py:222 | `instrument_risk_ann_perc` is never defined (`NameError`) | fixed |
 | BUG-010 | eur_fx.csv, chapter4.py:87, chapter1.py `pd_readcsv` | EUR FX stamped 23:00 from 2019-10-24 freezes EURUSD under exact reindex | fixed |
@@ -113,15 +113,15 @@ reference.
 **Symptom:** The first positional argument of `Series.ewm` is `com`, so the effective span is `2*span + 1`.
 **Intended behaviour:** Smooth carry with the span given (the variable is named `span`).
 **Root cause:** Missing `span=` keyword.
-**Resolution:** fixed (chapter10.py:166, and chapter13 through the same function); chapter15.py:221 pending M3
-**Fix location:** `afts3.forecasts.rules.carry.smoothed_carry` (chapter 10); chapter 13's `carry` rule uses it unchanged. The `13@BUG-004+BUG-016` harness patches `calculate_smoothed_carry` in every module namespace that imported it (chapter13 does `from chapter10 import calculate_smoothed_carry`). Chapter 15 part to be set in M3.
-**Test:** `test_smoothed_carry_uses_span`
+**Resolution:** fixed (chapter10.py:166, chapter13 through the same function, and chapter15.py:221)
+**Fix location:** `afts3.forecasts.rules.carry.smoothed_carry` (chapter 10); chapter 13's `carry` rule uses it unchanged. The `13@BUG-004+BUG-016` harness patches `calculate_smoothed_carry` in every module namespace that imported it (chapter13 does `from chapter10 import calculate_smoothed_carry`). Chapter 15's smoothing is inline in its `__main__` (`seasonally_adj_carry.ewm(span)`, span = 20), so there is no function to patch: the `15@BUG-004` harness reproduces `__main__` with `ewm(span=span)`; the port's `seasonal_carry` rule uses `span=`.
+**Test:** `test_smoothed_carry_uses_span`, `test_seasonal_carry_uses_span`
 **Effect on results:** The original's positional `ewm(span)` is `com=span`, an effective span of
 `2*span + 1`, so its carry smoothing is about twice as slow as intended; fixed results differ. Aggregate Sharpe ratio, original (`tests/fixtures/golden/10`) vs fixed
 (`10@BUG-004`): recipe 10 (carry) 0.1774 vs 0.1671; recipe 11 (trend and carry) 0.3699 vs 0.3707.
 Annualised mean 4.05% vs 3.82% (recipe 10) and 8.06% vs 8.08% (recipe 11). Aggregate maximum
 drawdown for recipe 10: 1.595 vs 1.241. The port matches the `@BUG-004` fixtures. Recipe 13 inherits the same effect inside
-its carry rule; its combined effect with BUG-016 is given under BUG-016.
+its carry rule; its combined effect with BUG-016 is given under BUG-016. Recipe 15 has no backtest, so no Sharpe ratio: the effect is on the forecast. EUROSTX `capped_carry`, original (`tests/fixtures/golden/15`) vs fixed (`15@BUG-004`): mean absolute forecast 6.464 vs 6.521, correlation of the two series 0.9636.
 
 ### BUG-005 - ewm(30) in weighting smoothing
 **Location:** `chapter16.py:150` (`clipped_weighting.ewm(30).mean()`); AFTS chapter 16.
@@ -138,9 +138,9 @@ its carry rule; its combined effect with BUG-016 is given under BUG-016.
 **Symptom:** 5 is passed as `com` (span 11).
 **Intended behaviour:** Unclear; no comment or book evidence has been checked yet.
 **Root cause:** Missing `span=` keyword, or an intended `com` of 5.
-**Resolution:** open
-**Fix location:** to be set after a decision.
-**Effect on results:** Depends on the decision.
+**Resolution:** open (chapter 15: `ewm(com=5)` kept, written with the keyword so that the behaviour is explicit; chapter 26 to be decided when ported)
+**Fix location:** `afts3.forecasts.rules.carry.average_seasonal` (`ewm(com=5)`).
+**Effect on results:** None (the port keeps the original's smoothing across years: com 5 is a span of 11 years, so with the 8 or 9 years of EUROSTX data it is close to a plain, slightly recency-weighted average).
 
 ### BUG-007 - forward-looking seasonal adjustment
 **Location:** `chapter15.py:53-64` (`calculate_average_seasonal`) and `chapter15.py:99-112`
@@ -150,9 +150,10 @@ whole history, so it uses future information.
 **Intended behaviour:** An illustrative seasonal adjustment recipe for the book; the chapter
 demonstrates the method rather than a tradeable backtest.
 **Root cause:** Design of the teaching example.
-**Resolution:** candidate (proposed: `kept`, as a teaching example, with a note in the notebook)
-**Fix location:** none unless decided otherwise.
-**Effect on results:** Backtests using this carry have look-ahead.
+**Resolution:** kept (as a teaching example, with a note in the notebook), plus a causal option
+**Fix location:** `afts3.forecasts.rules.carry.seasonally_adjusted_carry` and the `seasonal_carry` rule: the default `lookahead=True` reproduces the original (recipe 15 matches the golden); `lookahead=False` estimates the seasonal for calendar year Y only from data before 1 January of Y (NaN until one full prior year exists).
+**Test:** `test_no_lookahead_option_is_causal`
+**Effect on results:** Backtests using the default carry have look-ahead; use `lookahead=False` for anything tradeable.
 
 ### BUG-008 - edollar3 key in multipliers
 **Location:** `chapter30.py:48` (`multipliers = dict(vix1=1000, vix2=1000, edollar3=1000)`); AFTS chapter 30.
@@ -370,6 +371,7 @@ while porting each file:
 - done: frames of per-instrument series built with `pd.concat(..., sort=True)` (`afts3.backtest.engine`) so column and index order is deterministic;
 - done: no chained assignment (copies are made explicitly, e.g. `trend_filter_position`, `_demeaned_remove_zeros`);
 - done: `ExponentialMovingWindow.corr(..., ignore_na=True)` is rejected by pandas (`ignore_na` belongs to `.ewm(...)`); the golden harness drops it from `.corr`, the port passes it to `.ewm` only (`afts3.portfolio.correlation.exponential_correlations`);
+- done (chapter 15): `reindex(method="ffill")` on `datetime.date` index items becomes `Timestamp`s throughout the seasonal helpers (`afts3.forecasts.rules.carry`); the legacy pandas-2 environment accepted the `datetime.date` reindex, so the golden needed no harness workaround;
 - open: the same review for chapters 12 to 30 and the remaining scripts.
 **Fix location:** per ported module, covered by its golden-master test.
 **Effect on results:** None intended.

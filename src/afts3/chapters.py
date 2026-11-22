@@ -1,7 +1,7 @@
 """Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.
 
-Recipes: each original chapter script (chapters 1 to 14) as a runnable recipe.
-Chapters 1 to 3 are small Python runners replicating the ``__main__`` blocks of
+Recipes: each original chapter script (chapters 1 to 15) as a runnable recipe.
+Chapters 1 to 3 and 15 are small Python runners replicating the ``__main__`` blocks of
 the originals; chapters 4 to 14 are YAML strategy configurations run through the
 backtest engine. Outputs carry the names of the golden masters under
 ``tests/fixtures/golden``.
@@ -19,6 +19,13 @@ from afts3.backtest.engine import BacktestResult, run_backtest
 from afts3.config.models import load_config
 from afts3.data.parquet import ParquetRepository
 from afts3.data.repository import MarketDataRepository
+from afts3.forecasts.rules.carry import (
+    average_seasonal,
+    seasonally_adjusted_carry,
+    shifted_average_seasonal,
+    vol_adjusted_carry,
+)
+from afts3.forecasts.scaling import CARRY_SCALAR, cap
 from afts3.portfolio.correlation import (
     covariance_matrices,
     weekly_percentage_returns,
@@ -181,6 +188,36 @@ def _run_correlation(repo: MarketDataRepository) -> ChapterResult:
     )
 
 
+def _run_chapter15(repo: MarketDataRepository) -> ChapterResult:
+    """Seasonally adjusted EUROSTX carry (4 rolls a year), smoothed, scaled, capped.
+
+    Look-ahead as in the original (BUG-007 kept); smoothing with ``span=``
+    (BUG-004 fixed), seasonal smoothing ``com=5`` (BUG-006 open). The
+    seasonal outputs are indexed by the days of the notional year 2001.
+
+    AFTS: ch15 · original: chapter15 (``__main__``)
+    """
+    prices = repo.daily_prices("EUROSTX")
+    vol = blended_vol(prices["adjusted"], prices["current"])
+    raw_carry = vol_adjusted_carry(repo.carry("EUROSTX"), vol)
+    rolls_per_year, span = 4, 20
+    seasonal = average_seasonal(raw_carry)
+    adjusted = seasonally_adjusted_carry(raw_carry, rolls_per_year)
+    capped = cap(adjusted.ewm(span=span).mean() * CARRY_SCALAR)
+    return ChapterResult(
+        outputs={
+            "vol_adjusted_carry": raw_carry,
+            "average_seasonal": seasonal,
+            "shifted_average_seasonal": shifted_average_seasonal(
+                seasonal, rolls_per_year
+            ),
+            "seasonally_adjusted_carry": adjusted,
+            "capped_carry": capped,
+        },
+        stats={"extra": {"n_days": float(len(raw_carry))}},
+    )
+
+
 def _code(short: str) -> str:
     return next(c for c, s in _CORRELATION_CODES.items() if s == short)
 
@@ -320,6 +357,14 @@ RECIPES.update(
             _run_selection,
         ),
     }
+)
+RECIPES["15"] = Recipe(
+    "15",
+    "Seasonally adjusted carry",
+    15,
+    ("chapter15.py",),
+    None,
+    _run_chapter15,
 )
 RECIPES.update(
     {
