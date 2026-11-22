@@ -16,7 +16,15 @@ from collections.abc import Callable
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-ALL_RECIPES = [str(i) for i in range(1, 12)]
+ALL_RECIPES = [
+    *(str(i) for i in range(1, 12)),
+    "correlation",
+    "4-handcrafting",
+    "4-selection",
+    "10@BUG-004",
+    "11@BUG-004",
+    "4-selection@BUG-012",
+]
 
 
 class GoldenError(RuntimeError):
@@ -72,7 +80,7 @@ def generate(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("recipes", nargs="*")
-    parser.add_argument("--all", action="store_true", help="recipes 1-11")
+    parser.add_argument("--all", action="store_true", help="every recipe and variant")
     parser.add_argument(
         "--out", type=Path, default=REPO_ROOT / "tests" / "fixtures" / "golden"
     )

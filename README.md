@@ -15,7 +15,8 @@ uv run afts3 --version
 ## Command line
 
 ```
-uv run afts3 chapters                     # list the chapter recipes (ids 1-11)
+uv run afts3 chapters                     # list the recipes: 1-11, correlation,
+                                          # 4-handcrafting, 4-selection
 uv run afts3 chapter 10 --out outputs/c10 # run a recipe and write report.md + charts
 uv run afts3 backtest examples/configs/ch11_trend_and_carry.yaml
 ```
@@ -38,14 +39,15 @@ unbuffered = config.with_updates(position_management={"method": "none"})
 
 ```
 uv run pytest -q                            # unit, traceability, regression, integration
-uv run pytest -m regression -q              # recipes 1-11 against the original scripts
+uv run pytest -m regression -q              # all 14 recipes and variants vs the originals
 uv run pytest --nbmake book book/solutions  # execute the book
 ```
 
 The regression tests compare each recipe with golden-master fixtures in
 `tests/fixtures/golden/<id>/`, produced by running the original scripts from branch `main`
 under pandas 2: `uv run python tools/make_golden.py 10 11` (or `--all`). A variant id such
-as `10@BUG-004` runs the original with only that bug fixed; the bug log
+as `10@BUG-004` runs the original with only that bug fixed (the M2 recipes
+`correlation`, `4-handcrafting` and `4-selection` come from `afts3.portfolio`); the bug log
 ([docs/bug-log.md](docs/bug-log.md)) records every deviation from the original.
 
 ## Adding a forecast rule

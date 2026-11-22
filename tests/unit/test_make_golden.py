@@ -39,3 +39,17 @@ def test_legacy_env_sets_hash_seed(monkeypatch, tmp_path):
     make_golden.run_in_legacy_env(tmp_path, ["4-selection"], tmp_path)
     assert seen["env"] is not None
     assert seen["env"]["PYTHONHASHSEED"] == "0"
+
+
+def test_all_recipes_cover_m2_and_variants():
+    for rid in [
+        "1",
+        "11",
+        "correlation",
+        "4-handcrafting",
+        "4-selection",
+        "10@BUG-004",
+        "11@BUG-004",
+        "4-selection@BUG-012",
+    ]:
+        assert rid in make_golden.ALL_RECIPES
