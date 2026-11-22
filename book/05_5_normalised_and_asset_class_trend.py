@@ -82,8 +82,9 @@ _helpers.setup_plotting()
 #
 # ### Prices in different units
 #
-# A gas future quoted at 3 dollars, an S&P 500 future at several thousand points and a bond
-# future near 110 cannot be compared by looking at their price levels. What *can* be compared
+# A gas future, an S&P 500 future and a bond future are quoted in very different units (the
+# last-price column of the table further down shows how different) and cannot be compared by
+# looking at their price levels. What *can* be compared
 # is "how many daily standard deviations did it move today?". Take the daily change in the
 # adjusted price, divide by the daily price volatility (in price points, 01.4), and you get
 # a unit-free move: a typical day is about 1, a big day is 3. Add those moves up through time
@@ -174,8 +175,9 @@ pd.DataFrame(
 # %% [markdown]
 # On the first rows the return is NaN (no previous price, or no volatility yet) and the
 # normalised price stays at 0; once returns exist it moves. Note that the volatility divides
-# *the same day's* change: $\sigma_t$ is the volatility estimate known at the close of day $t$,
-# whose own definition (01.4) involves the days before $t$.
+# *the same day's* change: in `blended_vol` (01.4), $\sigma_t$ comes from an exponentially
+# weighted standard deviation of returns **that includes day $t$'s own return**, so a big move
+# on day $t$ also raises the $\sigma_t$ it is divided by.
 #
 # ### The asset class price
 #
@@ -216,11 +218,12 @@ pd.DataFrame(
 #   is just A. On B's *first* row (day 3), B's change is also NaN (there is no previous B), so
 #   its jump from "nothing" to 10 is not counted.
 # - **A day with no row for B** (day 5) is forward-filled, so B's change is exactly 0 and *is
-#   counted* in the mean: the class change is pulled towards 0 by the missing day, rather than
-#   ignoring B.
+#   counted* in the mean: the class change on that day is pulled towards 0 by the missing day,
+#   rather than ignoring B. The move is delayed, not lost: on day 6 B's change is the whole
+#   two-day change (18 minus 13), so it reaches the class price one day late.
 #
 # In short: rows *before* a member exists are skipped; rows *missing in the middle* count as
-# no change. The first value of the class price is NaN (the first day has no change).
+# no change on that day, and the member's next row carries the whole change. The first value of the class price is NaN (the first day has no change).
 #
 # ### The trend forecast on these prices
 #
@@ -402,7 +405,7 @@ _checks.check_true(
         and my_bond_price.index.equals(class_prices["US10"].index)
     ),
     "my_class_price",
-    "the union of dates, forward-filled, then diff, row mean, cumsum; skipping NaN in the mean",
+    "compare with the library's class price of the bonds, on the same dates",
 )
 
 # %% [markdown]
@@ -499,8 +502,9 @@ pd.Series(share, name="share of days the combined forecast is at +-20").unstack(
 # - The aggregate standard deviation of the recipes is the realised risk of the whole
 #   strategy; the configs aim for the risk target printed above. Compare the realised
 #   `ann_std` of each recipe with that target and with the plain-EWMAC rows; and look at the
-#   drawdowns. Forecasts pinned at the cap mean positions at the maximum size, whatever the
-#   trend strength, and the risk is not what the target says it should be.
+#   drawdowns. The realised risk being above the target is consistent with forecasts pinned
+#   at the cap (positions at the maximum size whatever the trend strength), but these tables
+#   do not prove that this is the cause.
 # - The second table puts the share of days at the cap for each combined forecast next to its
 #   plain counterpart.
 # - Sharpe ratios here come from two or four instruments over one history, so differences
@@ -563,8 +567,9 @@ eurostx
 #   strength (BUG-021).
 # - **The same function does not mean the same units.** Re-using an EWMAC forecast function
 #   on a price in different units silently changes what its output means.
-# - **Missing days count as no change** in the class price when they fall in the middle of a
-#   member's history, but days before a member exists are skipped (toy example).
+# - **Missing days count as no change** on that day in the class price when they fall in the
+#   middle of a member's history (the move arrives with the member's next row), but days
+#   before a member exists are skipped (toy example).
 # - **A class includes the instrument itself**, so an instrument's class trend is partly its
 #   own trend; with two members it is half of it.
 # - **Unpriced dates (NOTE-011).** A class forecast exists on dates where an instrument has

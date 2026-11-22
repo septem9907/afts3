@@ -66,8 +66,8 @@ _helpers.setup_plotting()
 # - Explain what a **seasonal component** is and how it is estimated from several years of
 #   data (detrend, lay out by year, average).
 # - Build the steps with pandas and check them against `average_seasonal`.
-# - Explain what the **shift** does and why the library's docstring gives a plausible
-#   reason for it.
+# - Explain what the **shift** does and the reason the original's own code comment gives
+#   for it.
 # - Define **look-ahead bias**, demonstrate it with `lookahead=True` against
 #   `lookahead=False`, and test a calculation for it by editing the future.
 # - Explain BUG-006 (`ewm(com=5)`) and say why it is still open.
@@ -131,7 +131,7 @@ plt.show()
 # To estimate a seasonal pattern you average across years. If you then **subtract it from
 # those same years**, the pattern has "seen" every year it is removed from, including years
 # that lie in the future of the date being corrected. A trader on 1 March 2017 does not
-# know the March carry of 2018, 2019 and 2020, yet the original method's March-2017 value
+# know the March carry of later years, yet the original method's March-2017 value
 # contains it. That is look-ahead bias, and the next sections measure it.
 
 # %% [markdown]
@@ -178,11 +178,13 @@ plt.show()
 # $$ a_t = x_t - s_{\text{day}(t)} + s^\text{shift}_{\text{day}(t)} . $$
 #
 # In words: take the seasonal swing out of today's carry and put in the swing from $L$
-# days earlier in the notional year. The library's docstring gives one reading for the
-# shift (the contract you hold rolls every $L$ days, so the carry you measure today belongs
-# to a different point of the seasonal cycle). The original does not explain it further,
-# so treat that as a plausible reading, not as established. What the shift *does* is
-# measurable, and we measure it below.
+# days earlier in the notional year. The original's code comment in `shift_seasonal_series`
+# gives the reason: "We want to shift forward, because eg quarterly roll, holding MARCH;
+# will measure carry MARCH-JUNE from DEC to MARCH, have MARCH-JUNE carry". In other words,
+# the contract you hold is not the one whose carry you measure, so the seasonal is moved to
+# line up with the carry actually measured (the library's docstring says the same in its own
+# words). We take the comment as the author's stated intent and do not test it further here.
+# What the shift *does* is measurable, and we measure it below.
 #
 # Let us run steps 1 to 4 by hand.
 
@@ -281,8 +283,10 @@ print(on_dates.round(4).to_dict())
 # estimated **only from data before 1 January of $Y$**, a new estimate each year.
 #
 # That has a price. A seasonal needs a complete notional year of detrended data (365 days
-# after the 365-day window), so the causal series cannot start until about two years of data
-# exist. Let us see where each series starts.
+# after the 365-day window). The causal seasonal is also re-estimated only once a year, on
+# 1 January, so the first causal value comes on the first 1 January after a complete notional
+# year of detrended data exists: more than two years after the data start, and in practice up
+# to three. Let us see where each series starts (the printout gives the first dates).
 
 # %%
 with_la = seasonally_adjusted_carry(vac, 4, lookahead=True)
@@ -355,13 +359,18 @@ fit.round(3)
 #
 # - **The placebo** has no seasonality, yet the whole-sample seasonal "explains" a positive
 #   share of its variance (first column), while the causal seasonal does *not*: its share is
-#   negative, meaning the estimate from past years made the placebo worse. The difference
-#   between the two cells is overfitting, and look-ahead is what lets it hide.
+#   negative, meaning the estimate from past years made the placebo worse. The placebo has
+#   nothing to find, so the positive share in the first cell is the part of the fit that comes
+#   from the target year being inside the average (look-ahead). It is one random draw, and
+#   its size depends on how many years there are: with few years, the target year is a large
+#   part of the average (roughly its weight in step 4).
 # - **The real carry**: the whole-sample seasonal explains a larger share than the causal
 #   one. Both are well above the placebo, which says the calendar pattern in EUROSTX carry is
-#   not just an artefact; the gap between the two real-data cells is the part of the
-#   in-sample fit that is look-ahead. This is a single instrument and a handful of
-#   years, so do not read the third decimal.
+#   not just an artefact. The gap between the two real-data cells has two parts that this
+#   table cannot separate: look-ahead (the target year is in the average) and the plain fact
+#   that an estimate from more years is a better estimate. Only the placebo isolates the
+#   first part. This is a single instrument and a handful of years, so do not read the
+#   third decimal.
 #
 # ### Test 2: edit the future and see whether the past moves
 #
@@ -414,14 +423,17 @@ weights = pd.DataFrame(
     index=table.columns,
 )
 weights.index.name = "year (oldest first)"
+print("non-missing days per year column of the layout table (365 = complete):")
+print(table.notna().sum().to_dict())
 print("weights sum to:", weights.sum().round(6).to_dict())
 weights.round(3)
 
 # %% [markdown]
 # With `com=5` the weights decline slowly from the newest year to the oldest, close to a
 # plain average; with `span=5` the newest years dominate. The years in the early columns
-# are NaN (step 3), which the exponentially weighted mean skips, so in practice the weights
-# of the usable years are renormalised.
+# are empty or partly empty (step 3; the printout below says which), and the exponentially
+# weighted mean skips missing values, so in practice the weights of the usable years are
+# renormalised.
 #
 # Which one did the author intend? The bug log records it as **open**: there is no comment or
 # book text that settles it. `afts3` keeps `com=5` so that recipe 15 reproduces the original's
@@ -436,7 +448,8 @@ weights.round(3)
 # Write `my_shifted`: the shifted seasonal for `rolls_per_year = 4`, from the array
 # `seasonal.to_numpy()`, as a numpy array. You have seen what it should do: each day takes
 # the value from `int(365.25 / rolls_per_year)` days earlier, wrapping round the new year.
-# `np.roll(array, k)` moves values `k` places forward with wrap-around.
+# `np.roll(array, k)` moves values `k` places forward with wrap-around. The shift is
+# `int(365.25 / rolls_per_year)` places; check the direction on one date in the shift cell above.
 
 # %%
 my_shifted = None  # TODO: shift seasonal.to_numpy() by the number of days between rolls
@@ -449,7 +462,7 @@ _checks.check_true(
         np.allclose(np.asarray(my_shifted, dtype=float), shifted_average_seasonal(seasonal, 4))
     ),
     "my_shifted",
-    "the shift is int(365.25 / rolls_per_year) places; check the direction on one date above",
+    "compare your array with the library's shifted values, date by date",
 )
 
 # %% [markdown]
@@ -495,7 +508,7 @@ _checks.check_close(
 # `change_causal` and `change_lookahead`: the largest absolute change in the 2019 values of
 # `seasonally_adjusted_carry(..., 4, lookahead=...)` when you switch from `vac` to
 # `vac_edited`. One of them has a value you can know without running anything; think about
-# which, and why.
+# which, and why: which years of data does each estimate use for 2019?
 
 # %%
 change_causal = None  # TODO: max abs change of the 2019 values, lookahead=False
@@ -507,7 +520,7 @@ _checks.check_true(
     if change_causal is None or change_lookahead is None
     else bool(change_causal == 0.0 and 0.01 < change_lookahead < 1.0),
     "change_causal and change_lookahead",
-    "the causal estimate for 2019 never touches 2021; the other one does",
+    "one of the two values is known from how each estimate is built; the other is a number to compute",
 )
 
 # %% [markdown]
@@ -586,8 +599,8 @@ plt.show()
 #   seasonal pattern is real in this data and both estimates find it. They do not
 #   agree exactly: the differences are the part that depends on information the causal
 #   version did not have.
-# - Look at the Sharpe ratios in the stats table. The look-ahead version does **not** come
-#   out ahead of the causal one in this window. Look-ahead bias is not a guarantee of a
+# - Look at the Sharpe ratios in the stats table. The look-ahead version's Sharpe ratio is
+#   lower than the causal one's in this window, not higher. Look-ahead bias is not a guarantee of a
 #   better-looking backtest: it makes the *in-sample fit* better (test 1), and what that does
 #   to returns is noisy. One instrument and a few years of returns cannot rank the three
 #   variants. What the numbers do tell you is that nothing here is established; they are an
@@ -620,8 +633,8 @@ plt.show()
 #   to that history is not available to a trader at the time. Test any rule by editing
 #   the future (test 2), and prefer the `lookahead=False` estimate for anything you want to
 #   take seriously.
-# - **The causal version needs history.** It is NaN until about two years of data exist (the
-#   coverage table shows the first date). A recently listed instrument has none.
+# - **The causal version needs history.** It is NaN until the first 1 January after a complete
+#   notional year of detrended data exists (the coverage table shows the first date). A recently listed instrument has none.
 # - **Few years, so few samples per calendar day.** Each day of the seasonal averages one
 #   value per year. With a short history the estimate is noisy, and the placebo test shows
 #   what noise looks like when it is fitted.
@@ -645,7 +658,7 @@ plt.show()
 #   seasonal from one roll interval earlier.
 # - **Look-ahead bias** means using later data to compute an earlier value. The original's
 #   whole-sample seasonal has it (BUG-007); `lookahead=False` estimates each year's seasonal
-#   from earlier years only, at the cost of about two years of history.
+#   from earlier years only, at the cost of the first years of history (see the first causal date).
 # - A placebo with no seasonality shows how much of a fit is overfitting; editing the future
 #   and recomputing is a general test for look-ahead.
 # - `ewm(com=5)` over years is a centre-of-mass setting kept from the original; whether it was
