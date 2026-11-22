@@ -50,3 +50,29 @@ def test_string_columns_compared_exactly(tmp_path):
     near = frame.assign(x=[1.0, 2.1])
     with pytest.raises(AssertionError):
         assert_matches_golden(SimpleNamespace(outputs={"t": near}, stats={}), golden)
+
+
+def test_unpriced_rows_ok_skips_nan_on_unpriced_dates_only(tmp_path):
+    golden, series = _golden(tmp_path)  # golden holds 1, NaN, 3, 4, 5
+    priced = DAYS.delete(2)  # the instrument has no price on DAYS[2]
+    actual = series.copy()
+    actual.iloc[2] = np.nan  # the port has NaN where it has no price
+    assert_matches_golden(_result(actual), golden, unpriced_rows_ok={"x": priced})
+
+
+def test_unpriced_rows_ok_still_fails_on_nan_at_priced_date(tmp_path):
+    golden, series = _golden(tmp_path)
+    actual = series.copy()
+    actual.iloc[2] = np.nan  # DAYS[2] is priced: a real regression
+    with pytest.raises(AssertionError):
+        assert_matches_golden(_result(actual), golden, unpriced_rows_ok={"x": DAYS})
+
+
+def test_single_column_output_with_other_column_name_compares(tmp_path):
+    golden, series = _golden(tmp_path)
+    frame = series.to_frame("other")
+    result = SimpleNamespace(outputs={"x": frame}, stats={"g": {"a": 1.0}})
+    assert_matches_golden(result, golden)
+    frame.iloc[0, 0] = 99.0
+    with pytest.raises(AssertionError):
+        assert_matches_golden(result, golden)

@@ -120,6 +120,8 @@ def test_cross_sectional_single_member_class(fake_repo):
     # is NaN or numerically zero, and the run completes
     result = run_backtest(_single_member_config("cross_sectional_momentum"), fake_repo)
     for code in ("AAA", "BBB"):
-        forecast = result.forecasts[code].dropna()
-        assert (forecast.abs() < 1e-6).all()
+        forecast = result.forecasts[code]
+        assert len(forecast) > 0
+        # the zero relative price becomes NaN, so the forecast is all NaN (or 0)
+        assert (forecast.isna() | (forecast == 0)).all()
         assert np.isfinite(result.instrument_returns[code].dropna()).all()

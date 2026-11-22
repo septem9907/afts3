@@ -61,6 +61,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | NOTE-008 | chapter12.py:126-146 | `double_v` leaves a forecast of exactly +20 at 20 (and maps -20 to 0) | kept |
 | NOTE-009 | chapter16.py:152-155 | leg weights 0.6·w and 0.4·(1−w) do not sum to 1 | kept |
 | NOTE-010 | chapter12.py:97 | chapter 12's local FDM table equals the book's trend table (6 rules give 1.26, not the combined 1.27) | kept |
+| NOTE-011 | chapter8.py:58-100 via chapter18/19 `__main__` | buffering runs over the union of the class price's and the average position's dates, holding a position (0 before the first price) where the instrument has no price | kept |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
 ## Entries
@@ -402,6 +403,15 @@ on gives 1.27 for six rules.
 **Resolution:** kept
 **Fix location:** `examples/configs/ch12_adjusted_trend.yaml` sets `fdm_table: trend`.
 **Effect on results:** None (the port uses the same table).
+
+### NOTE-011 - original buffers positions on dates without a price
+**Location:** `chapter8.apply_buffering_to_positions` as used by `chapter18.py` and `chapter19.py` `__main__` (and any later universe recipe).
+**Symptom:** The forecast lives on the union of the class members' dates, so the position (forecast x average position) and its buffering run over that union: the buffered position is held on dates where the instrument has no price, and is 0 before its first price (EUROSTX before 2014, US2 before 1982-09).
+**Intended behaviour:** Not stated; a side effect of the class price's wider index.
+**Root cause:** Index mismatch between the forecast and the instrument's prices; the original multiplies and buffers on whatever index results.
+**Resolution:** kept (port design)
+**Fix location:** n/a. The engine works on each instrument's own price index (Review Focus: no spurious rows), so `buffered_position` is NaN on unpriced dates. The regression test skips only rows that are NaN and absent from the instrument's price index (`unpriced_rows_ok`, `tests/golden.py`).
+**Effect on results:** None on forecast, position, returns or stats (identical to the golden); only `buffered_position` differs, and only on unpriced dates.
 
 ### MIG-001 - pandas-3 migrations (group)
 **Location:** throughout `legacy/afts_original/`.

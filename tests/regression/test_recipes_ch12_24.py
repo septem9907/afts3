@@ -6,9 +6,13 @@ listed bug fixes applied).
 """
 
 import numpy as np
+import pandas as pd
 import pytest
 
-from afts3.chapters import run_recipe
+from afts3.backtest.engine import prepare_inputs
+from afts3.chapters import ORIGINAL_CODES, RECIPES, run_recipe
+from afts3.config.models import load_config
+from afts3.data.parquet import ParquetRepository
 from tests.golden import assert_matches_golden, load_golden
 
 RECIPES_MATCHING_ORIGINAL = ["12", "14", "17", "18", "19"]
@@ -28,11 +32,22 @@ FIX_OUTPUT = {
 SKIP = {"quant_ratio_lower"}  # BUG-001: the original reports the upper ratio
 
 
-# Buffered positions: the original holds a position on dates without a price (and 0
-# before the first price) because it buffers over the union of the class price's dates;
-# the port buffers over each instrument's own dates (see tests/golden.py).
+# NOTE-011: the original buffers over the union of the class price's and the average
+# position's dates, so it holds a buffered position on dates without a price (0 before
+# the first price); the port buffers over each instrument's own price dates (NaN).
 UNION_BUFFERING = {"18", "19"}
-BUFFERED = {f"buffered_position__{c}" for c in ("sp500", "eurostx", "us10", "us2")}
+
+
+def _unpriced_rows_ok(rid: str) -> dict[str, pd.Index]:
+    """Buffered-position output -> the instrument's price index (NOTE-011)."""
+    if rid not in UNION_BUFFERING:
+        return {}
+    config = load_config(RECIPES[rid].config)
+    inputs = prepare_inputs(config, ParquetRepository())
+    return {
+        f"buffered_position__{ORIGINAL_CODES[code]}": item.adjusted.index
+        for code, item in inputs.items()
+    }
 
 
 @pytest.mark.regression
@@ -42,7 +57,7 @@ def test_recipe_matches_original(rid):
         run_recipe(rid),
         load_golden(rid),
         skip_stats=SKIP,
-        unpriced_rows_ok=BUFFERED if rid in UNION_BUFFERING else set(),
+        unpriced_rows_ok=_unpriced_rows_ok(rid),
     )
 
 

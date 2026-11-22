@@ -1,7 +1,9 @@
 """Helper for regression tests: load a golden-master fixture by recipe number."""
 
+from collections.abc import Mapping
 from pathlib import Path
 
+import pandas as pd
 from tools.golden.fixture_io import GoldenFixture, read_fixture
 
 GOLDEN_ROOT = Path(__file__).resolve().parent / "fixtures" / "golden"
@@ -15,7 +17,7 @@ def assert_matches_golden(
     result,
     golden: GoldenFixture,
     skip_stats: set[str] = frozenset(),
-    unpriced_rows_ok: set[str] = frozenset(),
+    unpriced_rows_ok: Mapping[str, pd.Index] | None = None,
     rtol: float = 1e-9,
     atol: float = 1e-12,
 ) -> None:
@@ -24,16 +26,17 @@ def assert_matches_golden(
     Every golden output must exist in ``result.outputs`` and match on the
     golden's index (string columns compare exactly, numeric ones with
     ``rtol``/``atol``); every golden stat except ``skip_stats`` must match.
-    For outputs named in ``unpriced_rows_ok`` (buffered positions), rows where the
-    result is NaN are not compared: the original buffers over the union of the
-    forecast's and the average position's dates, so it holds a position on dates
-    without a price (and 0 before the first price) where the port, which buffers over
-    the instrument's own dates, has NaN (chapters 18 and 19). Rows with a value are
-    compared, and the P&L outputs pin the holdings.
+    ``unpriced_rows_ok`` maps an output name (a buffered position) to its instrument's
+    price index. For those outputs a row is not compared only if its date is absent
+    from the price index and the result is NaN there; a NaN on a priced date still
+    fails. NOTE-011: the original buffers over the union of the forecast's and the
+    average position's dates, so it holds a position on dates without a price (0
+    before the first price) where the port, which buffers over the instrument's own
+    dates, has NaN (chapters 18 and 19). The P&L outputs pin the holdings.
     """
     import numpy as np
-    import pandas as pd
 
+    unpriced_rows_ok = unpriced_rows_ok or {}
     for name in golden.names():
         assert name in result.outputs, f"missing output {name!r}"
         actual, expected = result.outputs[name], golden.frame(name)
@@ -54,8 +57,11 @@ def assert_matches_golden(
             f"e.g. {spurious.head(5).to_dict()}"
         )
         actual = actual.reindex(expected.index)
+        expected = expected.set_axis(actual.columns, axis=1)
         if name in unpriced_rows_ok:
-            actual = actual.where(actual.notna(), expected)
+            unpriced = ~actual.index.isin(unpriced_rows_ok[name])
+            skip = actual.isna().to_numpy() & unpriced[:, None]
+            actual = actual.where(~skip, expected)
         text = [
             c
             for c in expected.columns
