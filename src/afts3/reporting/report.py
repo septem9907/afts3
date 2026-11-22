@@ -46,7 +46,7 @@ def _output_table(value: pd.Series | pd.DataFrame) -> str | None:
             (
                 ""
                 if not isinstance(v, str) and pd.isna(v)
-                else v if isinstance(v, str) else f"{v:.4g}"
+                else v.replace("|", "\\|") if isinstance(v, str) else f"{v:.4g}"
             )
             for v in row
         ]
