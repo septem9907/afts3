@@ -35,7 +35,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 |---|---|---|---|
 | BUG-001 | chapter1.py:88 | `quant_ratio_lower` computed with the upper-ratio function | fixed |
 | BUG-002 | chapter1.py:190 | `demeaned_remove_zeros` mutates its input | fixed |
-| BUG-003 | chapter12.py:182 | `current_prices=` passed to a function that has no such parameter | candidate |
+| BUG-003 | chapter12.py:182, 195, 212 | `current_prices=` / `current_prices_dict=` passed to functions that have no such parameter | fixed |
 | BUG-004 | chapter10.py:166, chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10); ch15 pending M3 |
 | BUG-005 | chapter16.py:150 | `ewm(30)` passes 30 as `com`, not span | candidate |
 | BUG-006 | chapter15.py:62, chapter26.py:471 | `ewm(5)` passes 5 as `com`, not span | open |
@@ -55,6 +55,8 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | NOTE-005 | `afts3.backtest.engine` (no original) | unbuffered carry dropped the P&L of the price day after each carry-only date | fixed |
 | NOTE-006 | `example_instrument_returns`, ETHANOL column | 507 of 4620 non-NaN days have a return beyond 50 in percent units | kept |
 | NOTE-007 | correlation_estimate.py (weekly grid) | weekly covariance grid outruns the SP500_micro and US10 prices | kept |
+| NOTE-008 | chapter12.py:126-146 | `double_v` leaves a forecast of exactly +20 at 20 (and maps -20 to 0) | kept |
+| NOTE-010 | chapter12.py:97 | chapter 12's local FDM table equals the book's trend table (6 rules give 1.26, not the combined 1.27) | kept |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
 ## Entries
@@ -88,14 +90,21 @@ data (e.g. the original chapter7 printout): zeros in the per-instrument returns 
 `calculate_stats` no longer alters its input.
 
 ### BUG-003 - unexpected `current_prices` keyword
-**Location:** `chapter12.py:182` (`__main__`); the callee `calculate_position_series_given_variable_risk_for_dict`
-is defined in `chapter4.py:122-130` and has no `current_prices` parameter; AFTS chapter 12.
-**Symptom:** `TypeError: unexpected keyword argument 'current_prices'` when the script is run as written.
-**Intended behaviour:** Run the chapter 12 recipe; the argument is not needed by the callee.
-**Root cause:** Signature drift between chapter 4 and chapter 12.
-**Resolution:** candidate
-**Fix location:** to be set when chapter 12 is ported (backtest/chapters).
-**Effect on results:** None; the script fails before producing results.
+**Location:** `chapter12.py:182` (`calculate_position_series_given_variable_risk_for_dict(..., current_prices=...)`),
+`chapter12.py:195` (`calculate_position_dict_with_multiple_trend_forecast_applied_and_adjustment(...,
+current_prices_dict=...)`) and `chapter12.py:212` (`calculate_perc_returns_for_dict_with_costs(...,
+current_prices_dict=...)`), all in `__main__`; the callees are defined in `chapter4.py:122-130`, `chapter12.py:41-47`
+and `chapter5.py`, and have no such parameter; AFTS chapter 12.
+**Symptom:** `TypeError: unexpected keyword argument` when the script is run as written (first at line 182, and the
+other two are hit once that is removed).
+**Intended behaviour:** Run the chapter 12 recipe; the arguments are not needed by the callees.
+**Root cause:** Signature drift between chapters 4, 5 and 12.
+**Resolution:** fixed
+**Fix location:** the `12` golden harness (`tools/golden/harnesses.py`, `meta.workarounds`) drops the three kwargs;
+`afts3.chapters` recipe `12` (`examples/configs/ch12_adjusted_trend.yaml`) needs no such argument. Test:
+`tests/regression/test_recipes_ch12_24.py::test_recipe_matches_original[12]`.
+**Effect on results:** None; the script fails before producing results, and the harness with the kwargs removed is the
+reference.
 
 ### BUG-004 - ewm(span) treated as centre of mass
 **Location:** `chapter10.py:166` (`smooth_carry = risk_adj_carry.ewm(span).mean()`), `chapter15.py:221`
@@ -313,6 +322,26 @@ master is affected.
 **Resolution:** kept
 **Fix location:** none (`afts3.portfolio.correlation.weekly_index` and `weekly_percentage_returns` reproduce it).
 **Effect on results:** Negligible: four weeks at the end of the sample.
+
+### NOTE-008 - double_v leaves +20 at 20 and maps -20 to 0
+**Location:** `chapter12.py:126-146` (`double_v`, used for the span-2 rule); AFTS chapter 12.
+**Symptom:** The masks are `> 20 -> 0`, `< -20 -> 0`, `[-20, -10) -> -2f - 40`, `[-10, 10) -> 2f`, `[10, 20) -> -2f + 40`.
+A forecast of exactly +20 matches no mask and stays 20 (a V-shape would give 0), while exactly -20 maps to 0.
+**Intended behaviour:** A double-V: forecasts beyond +-20 are zeroed, so +20 would be expected to map to 0 like -20.
+**Root cause:** Half-open intervals at the upper edge.
+**Resolution:** kept
+**Fix location:** `afts3.forecasts.rules.trend.double_v` reproduces it; test `test_double_v_hand_values`.
+**Effect on results:** Negligible: a continuous forecast is exactly +20 with probability ~0.
+
+### NOTE-010 - chapter 12 FDM table is the trend table
+**Location:** `chapter12.py:97` (`FDM_DICT = {1: 1.0, 2: 1.03, 3: 1.08, 4: 1.13, 5: 1.19, 6: 1.26}`); AFTS chapter 12.
+**Symptom:** Six trend rules get a diversification multiplier of 1.26, whereas the combined table used from chapter 11
+on gives 1.27 for six rules.
+**Intended behaviour:** The book's trend-only table.
+**Root cause:** Not a defect: the table is local to chapter 12 and equals `afts3.forecasts.scaling.FDM_TABLES["trend"]`.
+**Resolution:** kept
+**Fix location:** `examples/configs/ch12_adjusted_trend.yaml` sets `fdm_table: trend`.
+**Effect on results:** None (the port uses the same table).
 
 ### MIG-001 - pandas-3 migrations (group)
 **Location:** throughout `legacy/afts_original/`.

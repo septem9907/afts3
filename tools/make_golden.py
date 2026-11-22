@@ -18,6 +18,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ALL_RECIPES = [
     *(str(i) for i in range(1, 12)),
+    "12",
+    "14",
     "correlation",
     "4-handcrafting",
     "4-selection",

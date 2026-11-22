@@ -32,6 +32,11 @@ WORKAROUNDS: dict[str, list[str]] = {
         "(NameError); harness uses `instrument_risk.iloc[-1]`"
     ],
     "2": ["harness uses `current_price.iloc[-1]` for the original `current_price[-1]`"],
+    "12": [
+        "BUG-003: chapter12 __main__ passes stale `current_prices_dict=` kwargs "
+        "(chapter12.py:182, 195, 212) that the functions no longer accept "
+        "(TypeError); harness drops them"
+    ],
     "10@BUG-004": ["BUG-004 fix applied"],
     "11@BUG-004": ["BUG-004 fix applied"],
     "correlation": [
@@ -473,6 +478,77 @@ def harness_11():
     )
 
 
+def harness_12():
+    import chapter8
+    import chapter12
+
+    s = _Setup(TWO_CODE)
+    fast_spans = [2, 4, 8, 16, 32, 64]
+    position = chapter12.calculate_position_dict_with_multiple_trend_forecast_applied_and_adjustment(  # noqa: E501
+        adjusted_prices_dict=s.adjusted,
+        average_position_contracts_dict=s.average_position,
+        std_dev_dict=s.std_dev,
+        fast_spans=fast_spans,
+    )
+    forecast = {
+        code: chapter12.calculate_combined_ewmac_forecast_and_adjustment(
+            adjusted_price=s.adjusted[code],
+            stdev_ann_perc=s.std_dev[code],
+            fast_spans=fast_spans,
+        )
+        for code in s.codes
+    }
+    buffered = chapter8.apply_buffering_to_position_dict(
+        position_contracts_dict=position,
+        average_position_contracts_dict=s.average_position,
+    )
+    # the original prints calculate_stats(perc_return_dict["us10"]): stats["us10"]
+    return s.collect(
+        position=position,
+        returns=s.returns_with_costs(buffered),
+        buffered=buffered,
+        forecast=forecast,
+    )
+
+
+def harness_14():
+    import chapter8
+    import chapter11
+    import chapter14
+
+    s = _Setup(CARRY, with_carry=True)
+    synthetic = chapter14.calculate_synthetic_spot_dict(
+        s.adjusted, carry_prices_dict=s.carry
+    )
+    rule_spec = [dict(function="ewmac", fast_span=f) for f in (16, 32, 64)]
+    position = chapter11.calculate_position_dict_with_forecast_applied(
+        adjusted_prices_dict=synthetic,
+        carry_prices_dict=s.carry,
+        std_dev_dict=s.std_dev,
+        average_position_contracts_dict=s.average_position,
+        rule_spec=rule_spec,
+    )
+    forecast = {
+        code: chapter11.calculate_combined_forecast(
+            adjusted_price=synthetic[code],
+            stdev_ann_perc=s.std_dev[code],
+            carry_price=s.carry[code],
+            rule_spec=rule_spec,
+        )
+        for code in s.codes
+    }
+    buffered = chapter8.apply_buffering_to_position_dict(
+        position_contracts_dict=position,
+        average_position_contracts_dict=s.average_position,
+    )
+    return s.collect(
+        position=position,
+        returns=s.returns_with_costs(buffered),
+        buffered=buffered,
+        forecast=forecast,
+    )
+
+
 def _apply_bug_004_fix() -> None:
     """Monkeypatch chapter10.calculate_smoothed_carry to use ``ewm(span=span)``.
 
@@ -659,6 +735,8 @@ def _with_bug_012_fix(harness: Callable[[], tuple[dict, dict]]):
 HARNESSES: dict[str, Callable[[], tuple[dict, dict]]] = {
     str(i): globals()[f"harness_{i}"] for i in range(1, 12)
 }
+HARNESSES["12"] = harness_12
+HARNESSES["14"] = harness_14
 HARNESSES["10@BUG-004"] = _with_bug_004_fix(harness_10)
 HARNESSES["11@BUG-004"] = _with_bug_004_fix(harness_11)
 HARNESSES["correlation"] = harness_correlation

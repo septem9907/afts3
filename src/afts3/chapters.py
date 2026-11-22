@@ -1,8 +1,8 @@
 """Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.
 
-Recipes: each original chapter script (chapters 1 to 11) as a runnable recipe.
+Recipes: each original chapter script (chapters 1 to 14) as a runnable recipe.
 Chapters 1 to 3 are small Python runners replicating the ``__main__`` blocks of
-the originals; chapters 4 to 11 are YAML strategy configurations run through the
+the originals; chapters 4 to 14 are YAML strategy configurations run through the
 backtest engine. Outputs carry the names of the golden masters under
 ``tests/fixtures/golden``.
 """  # noqa: E501
@@ -278,6 +278,8 @@ _CONFIGS = [
     ("9", "Multiple trend rules", "ch09_multiple_trend"),
     ("10", "Carry", "ch10_carry"),
     ("11", "Trend and carry", "ch11_trend_and_carry"),
+    ("12", "Adjusted trend", "ch12_adjusted_trend"),
+    ("14", "Spot trend", "ch14_spot_trend"),
 ]
 
 _RUNNERS = [

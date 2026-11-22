@@ -318,6 +318,27 @@ Recipe 2's `monthly` stats are computed at monthly frequency on purpose: the ori
 | `get_fdm` | `afts3.forecasts.scaling.get_fdm` | generalised | Takes a table name (trend, carry, combined). |
 | `calculate_forecast` | `afts3.forecasts.registry.get_rule` | replaced | Rule dict dispatch replaced by a registry; rules are `rule_spec` entries (`afts3.config.models.RuleSpec`). |
 
+## chapter12.py
+
+| original | new | change | notes |
+|---|---|---|---|
+| `calculate_position_dict_with_multiple_trend_forecast_applied_and_adjustment` | `afts3.backtest.engine.run_backtest` | merged | Dict loops live in the engine. BUG-003 (stale kwargs in `__main__`). |
+| `calculate_position_with_multiple_trend_forecast_applied_and_adjustment` | `afts3.risk.sizing.position_from_forecast` | renamed |  |
+| `calculate_combined_ewmac_forecast_and_adjustment` | `afts3.forecasts.combine.combine_forecasts` | generalised | Local FDM table is `FDM_TABLES["trend"]` (`fdm_table: trend`). NOTE-010. |
+| `calculate_forecast_for_ewmac_and_adjustment` | `afts3.forecasts.rules.trend.adjusted_trend` | renamed | Registered rule `adjusted_trend`. |
+| `double_v` | `afts3.forecasts.rules.trend.double_v` | renamed | NOTE-008. |
+| `scale_and_cap` | `afts3.forecasts.rules.trend.scale_and_cap` | same |  |
+
+## chapter14.py
+
+| original | new | change | notes |
+|---|---|---|---|
+| `calculate_synthetic_spot_dict` | `afts3.backtest.engine.run_backtest` | merged | Dict loops live in the engine; the rule `spot_trend` builds the synthetic spot per instrument. |
+| `calculate_synthetic_spot` | `afts3.forecasts.rules.prices.synthetic_spot` | renamed |  |
+| `pd_series_of_diff_index_in_years` | `afts3.forecasts.rules.prices.synthetic_spot` | merged | Vectorised index diff in years. |
+| `get_annual_intervals_from_series` | `afts3.forecasts.rules.prices.synthetic_spot` | merged |  |
+| `SECONDS_IN_YEAR` | `afts3.forecasts.rules.prices.SECONDS_IN_YEAR` | same |  |
+
 ## correlation_estimate.py
 
 First used by chapter 25 (recipe `correlation`).
@@ -404,21 +425,22 @@ Which original files each new module serves, for going from the new code back to
 |---|---|
 | `afts3.analytics.returns` | chapter1, chapter4 |
 | `afts3.analytics.stats` | chapter1 |
-| `afts3.backtest.engine` | chapter4, chapter5, chapter6, chapter7, chapter8, chapter9, chapter10, chapter11 |
+| `afts3.backtest.engine` | chapter4, chapter5, chapter6, chapter7, chapter8, chapter9, chapter10, chapter11, chapter12, chapter14 |
 | `afts3.backtest.pnl` | chapter5 |
 | `afts3.config.models` | chapter4, chapter10 |
 | `afts3.constants` | chapter1 |
 | `afts3.data.parquet` | chapter1, chapter4, chapter10 |
-| `afts3.forecasts.combine` | chapter9, chapter10, chapter11 |
+| `afts3.forecasts.combine` | chapter9, chapter10, chapter11, chapter12 |
 | `afts3.forecasts.registry` | chapter11 |
 | `afts3.forecasts.rules.carry` | chapter10 |
-| `afts3.forecasts.rules.trend` | chapter5, chapter6, chapter7 |
+| `afts3.forecasts.rules.prices` | chapter14 |
+| `afts3.forecasts.rules.trend` | chapter5, chapter6, chapter7, chapter12 |
 | `afts3.forecasts.scaling` | chapter11 |
 | `afts3.instruments` | chapter4 |
 | `afts3.portfolio.correlation` | chapter4_static_instrument_selection, correlation_estimate |
 | `afts3.portfolio.handcrafting` | chapter4_handcrafting |
 | `afts3.portfolio.selection` | chapter4_static_instrument_selection |
-| `afts3.risk.sizing` | chapter2, chapter3, chapter4, chapter7, chapter9, chapter10, chapter11 |
+| `afts3.risk.sizing` | chapter2, chapter3, chapter4, chapter7, chapter9, chapter10, chapter11, chapter12 |
 | `afts3.risk.turnover` | chapter3 |
 | `afts3.risk.volatility` | chapter2, chapter3 |
 | `afts3.timeseries` | chapter4 |
@@ -427,9 +449,7 @@ Which original files each new module serves, for going from the new code back to
 
 ## Not yet ported
 
-- chapter12.py
 - chapter13.py
-- chapter14.py
 - chapter15.py
 - chapter16.py
 - chapter17.py

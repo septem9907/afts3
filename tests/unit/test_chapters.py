@@ -5,10 +5,11 @@ from afts3.config.models import load_config
 from tests.conftest import LEGACY_DIR
 
 
-def test_recipe_ids_one_to_eleven():
+def test_recipe_ids_numeric_then_named():
     ids = recipe_ids()
-    assert ids[:11] == [str(i) for i in range(1, 12)]
-    assert set(ids[11:]) == {"4-handcrafting", "4-selection", "correlation"}
+    numeric = [str(i) for i in (*range(1, 13), 14)]
+    assert ids[: len(numeric)] == numeric
+    assert set(ids[len(numeric) :]) == {"4-handcrafting", "4-selection", "correlation"}
 
 
 @pytest.mark.parametrize("rid", recipe_ids())
