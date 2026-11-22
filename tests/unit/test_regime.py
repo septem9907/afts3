@@ -64,7 +64,7 @@ def test_vol_regime_runs_fast():
     assert time.perf_counter() - start < 2.0
 
 
-def test_expanding_quantile_is_not_quadratic():
+def test_expanding_quantile_is_fast():
     # a per-row array conversion took 1.3 s (12k) and 21 s (48k); this takes ~0.01 s
     # and ~0.1 s, so absolute bounds with a wide margin catch any quadratic version
     small, large = _time_quantile(12_000), _time_quantile(48_000)
