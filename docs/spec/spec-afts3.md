@@ -272,11 +272,14 @@ will run against both.
 - `ForecastRule` (registry entry): `name`, `func(inputs: RuleInputs, **params) -> pd.Series` (raw,
   unscaled), `default_scalar` (or per-parameter scalars, e.g. EWMAC table), `needs` (adjusted, carry,
   hourly, catalogue, cross-sectional universe).
-  *Status after M1:* the implemented `RuleEntry` (`afts3.forecasts.registry`) returns scaled and capped
-  forecasts and knows only `needs_carry`, `params`, `required`, `defaults`, `choices`, `annotations`; the
-  engine runs one instrument at a time. The contract above (raw forecasts, `needs`, universe inputs) and a
-  staged engine (inputs → forecasts with a universe → positions → whole-portfolio position management →
-  P&L) are decided in the first task of the M3 plan, before cross-sectional rules and dynamic optimisation.
+  *Decided in M3 Task 1, 2026-11-22:* (1) a rule returns its per-rule forecast as the original applies it before
+  combination (scaled, and capped at +-20 where the original caps at rule level), not a raw forecast with a
+  central scalar step, because the originals put rule-specific steps between scaling and capping; (2) forecast
+  scalars are rule parameters (`scalar: float | None = None`); (3) `needs` (subset of `carry`, `universe`)
+  replaces `needs_carry`; (4) `RuleInputs` gains `code` and `universe`, a `Universe` of every instrument's
+  inputs and asset class (config `asset_classes` override, else catalogue) with `peers(code)`; (5) the engine is
+  staged and public: `prepare_inputs`, `build_universe`, `compute_forecasts`, `compute_positions`,
+  `manage_positions` (whole-portfolio; M4's optimiser plugs in here), `compute_returns`.
 - `RuleInputs`: per-instrument bundle (prices, carry, vol, instrument, plus universe-level data for
   cross-sectional rules).
 - `StrategyConfig` (§6), `BacktestResult` (dataclass): `positions`, `forecasts`, `instrument_returns`,

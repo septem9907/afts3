@@ -48,11 +48,15 @@ are excluded from linting. The original `chapterN.py` scripts live in
   `Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.`
 - FX and other sparse series are aligned to a price index with
   `afts3.timeseries.align_to_index`, never an exact `reindex(...).ffill()`.
-- Forecast rules: a function `rule(inputs: RuleInputs, **params) -> pd.Series` (capped
-  forecast) in `src/afts3/forecasts/rules/`, decorated with
-  `@register("name", needs_carry=..., choices={"param": allowed_values})`, type-hinted
-  parameters and an `AFTS:` docstring line; import it in `forecasts/rules/__init__.py`.
-  `RuleSpec` validates config parameters against the signature, hints and choices.
+- Forecast rules: a function `rule(inputs: RuleInputs, **params) -> pd.Series` in
+  `src/afts3/forecasts/rules/`, decorated with
+  `@register("name", needs=("carry",), choices={"param": allowed_values})` (`needs` is a
+  subset of `RULE_NEEDS`: `carry`, `universe`). It returns its scaled forecast, capped at
+  +-20 where the original caps at rule level; a forecast scalar is a `scalar` parameter.
+  Type-hinted parameters, an `AFTS:` docstring line; import it in
+  `forecasts/rules/__init__.py`. `RuleSpec` validates config parameters against the
+  signature, hints and choices. The engine is staged (`prepare_inputs`, `build_universe`,
+  `compute_forecasts`, `compute_positions`, `manage_positions`, `compute_returns`).
 - Configs: change a `StrategyConfig` with `config.with_updates(...)` (deep merge plus
   re-validation), never `model_copy(update=...)`, which skips validation.
 - Work on `develop`; never commit to `main`.

@@ -163,3 +163,15 @@ def test_with_updates_replaces_lists_and_validates():
         cfg.with_updates(rules=[RuleSpec.model_construct(rule="ewmac", fast_span=12)])
     with pytest.raises(ValidationError):
         cfg.with_updates(position_management={"method": "sometimes"})
+
+
+def test_asset_classes_override_unknown_instrument():
+    with pytest.raises(ValueError, match="asset_classes.*ZZZ"):
+        StrategyConfig(
+            name="x",
+            capital=1e6,
+            risk_target=0.2,
+            instruments={"AAA": {"weight": 1}},
+            forecast_mode="none",
+            asset_classes={"ZZZ": "Equity"},
+        )

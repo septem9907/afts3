@@ -10,7 +10,7 @@ chapter, golden-master regression tests, bug log, chapter map and the AFTS3 Book
 **Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md) (accepted 2026-11-22), from
 [`docs/intent/intent-afts3.md`](../intent/intent-afts3.md) rev 2.
 
-Date: 2026-11-22. Status: **accepted; M0, M1 and M2 complete (2026-11-22). Next: M3 (see `docs/handover/HANDOVER.md`).**
+Date: 2026-11-22. Status: **accepted; M0, M1 and M2 complete (2026-11-22). M3 in progress (see `docs/handover/HANDOVER.md`).**
 
 ## Why several plans
 

@@ -47,7 +47,7 @@ def smoothed_carry(df_carry: pd.DataFrame, vol: VolEstimate, span: int) -> pd.Se
     return vol_adjusted_carry(df_carry, vol).ewm(span=span).mean()
 
 
-@register("carry", needs_carry=True)
+@register("carry", needs=("carry",))
 def carry_forecast(inputs: RuleInputs, span: int) -> pd.Series:
     """Scaled and capped carry forecast.
 

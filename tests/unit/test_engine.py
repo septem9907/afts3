@@ -1,9 +1,18 @@
 import pandas as pd
 import pytest
 
-from afts3.analytics.returns import perc_returns
-from afts3.backtest.engine import run_backtest
+from afts3.analytics.returns import aggregate_returns, perc_returns
+from afts3.backtest.engine import (
+    build_universe,
+    compute_forecasts,
+    compute_positions,
+    compute_returns,
+    manage_positions,
+    prepare_inputs,
+    run_backtest,
+)
 from afts3.config.models import StrategyConfig
+from afts3.forecasts import registry
 from afts3.timeseries import align_to_index
 
 
@@ -163,3 +172,107 @@ def test_missing_instrument_currency_is_an_error(fake_repo):
     table.loc[table["instrument_code"] == "BBB", "currency"] = None
     with pytest.raises(ValueError, match="currency for 'BBB'"):
         run_backtest(StrategyConfig(**NONE_CFG), fake_repo)
+
+
+@pytest.fixture
+def test_rules():
+    """Register ``_test_`` rules for one test and remove them afterwards."""
+    names = []
+
+    def add(name, func, needs=()):
+        registry.register(name, needs=needs)(func)
+        names.append(name)
+
+    yield add
+    for name in names:
+        registry._unregister(name)
+
+
+def _rule_cfg(rule, **changes):
+    return StrategyConfig(
+        **{**NONE_CFG, "forecast_mode": "rules", "fdm": 1.0, **changes},
+        rules=[{"rule": rule}],
+    )
+
+
+def test_universe_rule_receives_universe(fake_repo, test_rules):
+    def peers(inputs):
+        count = len(inputs.universe.peers(inputs.code))
+        return pd.Series(float(count), index=inputs.adjusted_price.index)
+
+    test_rules("_test_peers", peers, needs=("universe",))
+    cfg = _rule_cfg("_test_peers", asset_classes={"AAA": "x", "BBB": "x"})
+    r = run_backtest(cfg, fake_repo)
+    assert (r.forecasts.dropna() == 2.0).all().all()
+    cfg = _rule_cfg("_test_peers", asset_classes={"AAA": "x", "BBB": "y"})
+    r = run_backtest(cfg, fake_repo)
+    assert (r.forecasts.dropna() == 1.0).all().all()
+
+
+def test_universe_rule_needs_asset_class(fake_repo, test_rules):
+    test_rules(
+        "_test_peers",
+        lambda inputs: inputs.adjusted_price,
+        needs=("universe",),
+    )
+    with pytest.raises(ValueError, match="'AAA'.*asset_classes"):
+        run_backtest(_rule_cfg("_test_peers"), fake_repo)
+
+
+def test_no_universe_unless_a_rule_needs_it(fake_repo):
+    cfg = _rule_cfg("ewmac", asset_classes={"AAA": "x"})
+    assert build_universe(cfg, prepare_inputs(cfg, fake_repo)) is None
+
+
+def test_stages_compose_to_run_backtest(fake_repo):
+    cfg = StrategyConfig(
+        **{**NONE_CFG, "forecast_mode": "rules"},
+        rules=[{"rule": "ewmac", "fast_span": 16}, {"rule": "carry", "span": 5}],
+        position_management={"method": "buffering"},
+    )
+    inputs = prepare_inputs(cfg, fake_repo)
+    universe = build_universe(cfg, inputs)
+    forecasts = compute_forecasts(cfg, inputs, universe)
+    positions = compute_positions(cfg, inputs, forecasts)
+    held = manage_positions(cfg, inputs, positions)
+    returns = compute_returns(cfg, inputs, held)
+    r = run_backtest(cfg, fake_repo)
+    for code in cfg.instruments:
+        for stage, column in (
+            (positions, r.positions),
+            (held, r.traded_positions),
+            (returns, r.instrument_returns),
+        ):
+            pd.testing.assert_series_equal(
+                stage[code],
+                column[code].reindex(stage[code].index),
+                check_freq=False,
+                check_names=False,
+            )
+    portfolio = aggregate_returns(pd.concat(returns, axis=1, sort=True))
+    pd.testing.assert_series_equal(portfolio, r.portfolio_returns)
+
+
+def test_compute_forecasts_empty_unless_rules_mode(fake_repo):
+    cfg = StrategyConfig(**NONE_CFG)
+    assert compute_forecasts(cfg, prepare_inputs(cfg, fake_repo), None) == {}
+
+
+def test_forecast_on_foreign_index_is_aligned(fake_repo, test_rules):
+    def wide(inputs):
+        idx = inputs.adjusted_price.index
+        extra = idx.union(idx + pd.Timedelta(hours=12))
+        return pd.Series(10.0, index=extra)
+
+    test_rules("_test_wide", wide)
+    cfg = _rule_cfg("_test_wide", costs_enabled=False)
+    inputs = prepare_inputs(cfg, fake_repo)
+    forecasts = compute_forecasts(cfg, inputs, None)
+    positions = compute_positions(cfg, inputs, forecasts)
+    r = run_backtest(cfg, fake_repo)
+    for code in ("AAA", "BBB"):
+        prices = fake_repo.daily_prices(code).index
+        assert not forecasts[code].index.equals(prices)
+        assert positions[code].index.equals(prices)
+        assert r.instrument_returns[code].dropna().index.isin(prices).all()
+    assert not r.portfolio_returns.isna().any()

@@ -12,9 +12,9 @@ def test_unknown_rule_lists_names():
 def test_builtin_rules_registered():
     assert {"ewmac", "carry"} <= set(rule_names())
     e = get_rule("ewmac")
-    assert e.params == ("fast_span",) and not e.needs_carry
+    assert e.params == ("fast_span",) and e.needs == frozenset()
     c = get_rule("carry")
-    assert c.params == ("span",) and c.needs_carry
+    assert c.params == ("span",) and c.needs == {"carry"}
 
 
 def test_required_and_defaults():
@@ -79,3 +79,29 @@ def test_series_holding_dataclasses_compare_by_identity():
 
     for cls in (RuleEntry, RuleInputs, VolEstimate):
         assert cls.__eq__ is object.__eq__, cls.__name__
+
+
+def test_register_rejects_unknown_need():
+    from afts3.forecasts import registry
+
+    with pytest.raises(ValueError, match="hourly"):
+
+        @registry.register("_bad_need_test", needs=("hourly",))
+        def rule(inputs):
+            return inputs.adjusted_price
+
+    assert "_bad_need_test" not in rule_names()
+
+
+def test_carry_rule_needs_carry():
+    assert get_rule("carry").needs == {"carry"}
+    assert get_rule("ewmac").needs == frozenset()
+
+
+def test_universe_peers_in_member_order():
+    from afts3.forecasts.registry import RuleInputs, Universe
+
+    members = {c: RuleInputs(None, None, None) for c in "ABC"}  # type: ignore[arg-type]
+    universe = Universe(members, {"A": "x", "B": "y", "C": "x"})
+    assert universe.peers("C") == ["A", "C"]
+    assert universe.peers("B") == ["B"]

@@ -132,6 +132,7 @@ class StrategyConfig(BaseModel):
     fdm_table: Literal["trend", "carry", "combined"] = "combined"
     position_management: PositionManagement = Field(default_factory=PositionManagement)
     costs_enabled: bool = True
+    asset_classes: dict[str, str] = Field(default_factory=dict)
     vol: VolSpec = Field(default_factory=VolSpec)
 
     @field_validator("risk_target")
@@ -151,6 +152,12 @@ class StrategyConfig(BaseModel):
             raise ValueError(
                 f"rules are only used with forecast_mode 'rules', "
                 f"not {self.forecast_mode!r}"
+            )
+        unknown = sorted(set(self.asset_classes) - set(self.instruments))
+        if unknown:
+            raise ValueError(
+                f"asset_classes names instrument(s) {unknown} that are not in "
+                f"instruments; configured: {sorted(self.instruments)}"
             )
         weighted = [r.weight is not None for r in self.rules]
         if any(weighted) and not all(weighted):

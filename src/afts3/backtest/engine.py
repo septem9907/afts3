@@ -15,7 +15,7 @@ from afts3.backtest.pnl import perc_returns_with_costs
 from afts3.config.models import StrategyConfig
 from afts3.data.repository import MarketDataRepository
 from afts3.forecasts.combine import combine_forecasts
-from afts3.forecasts.registry import RuleInputs, get_rule
+from afts3.forecasts.registry import RuleInputs, Universe, get_rule
 from afts3.forecasts.rules.trend import trend_filter_position
 from afts3.forecasts.scaling import get_fdm
 from afts3.instruments import Instrument
@@ -53,14 +53,134 @@ def _resolve(
     return float(chosen)
 
 
-def _forecast(
-    config: StrategyConfig,
-    inputs: RuleInputs,
-) -> pd.Series:
+@dataclass(frozen=True, eq=False)
+class InstrumentInputs:
+    """Everything the later stages need for one instrument (the only repository read).
+
+    ``cost_per_contract`` is None when neither the config nor the catalogue
+    gives one; ``compute_returns`` raises then, if costs are enabled.
+    """
+
+    code: str
+    instrument: Instrument
+    multiplier: float
+    cost_per_contract: float | None
+    adjusted: pd.Series
+    current: pd.Series
+    fx: pd.Series
+    vol: VolEstimate
+    carry: pd.DataFrame | None
+    average_position: pd.Series
+
+
+def _needs(config: StrategyConfig, need: str) -> bool:
+    return config.forecast_mode == "rules" and any(
+        need in get_rule(r.rule).needs for r in config.rules
+    )
+
+
+def prepare_inputs(
+    config: StrategyConfig, repo: MarketDataRepository
+) -> dict[str, InstrumentInputs]:
+    """Read prices, FX and carry and compute vol and average position.
+
+    This is the only stage that reads the repository. Each instrument keeps its
+    own calendar: nothing is aligned across instruments.
+
+    AFTS: new
+    """
+    catalogue = repo.catalogue()
+    available = catalogue.codes()
+    unknown = [c for c in config.instruments if c not in available]
+    if unknown:
+        raise ValueError(f"Unknown instrument(s) {unknown}; available: {available}")
+
+    needs_carry = _needs(config, "carry")
+    vol_kwargs = config.vol.model_dump()
+    inputs: dict[str, InstrumentInputs] = {}
+    for code, spec in config.instruments.items():
+        instrument: Instrument = catalogue.get(code)
+        multiplier = _resolve(
+            spec.multiplier, instrument.multiplier, "multiplier", code
+        )
+        prices = repo.daily_prices(code)
+        adjusted, current = prices["adjusted"], prices["current"]
+        if instrument.currency is None:
+            raise ValueError(f"No currency for {code!r} in the instrument catalogue")
+        fx = align_to_index(repo.fx_rate(instrument.currency), adjusted.index)
+
+        vol = blended_vol(adjusted, current, **vol_kwargs)
+        average = average_position(
+            config.capital,
+            config.risk_target,
+            config.idm,
+            spec.weight,
+            fx,
+            multiplier,
+            vol,
+        )
+        cost = (
+            spec.cost_per_contract
+            if spec.cost_per_contract is not None
+            else instrument.cost_per_contract
+        )
+        inputs[code] = InstrumentInputs(
+            code=code,
+            instrument=instrument,
+            multiplier=multiplier,
+            cost_per_contract=cost,
+            adjusted=adjusted,
+            current=current,
+            fx=fx,
+            vol=vol,
+            carry=repo.carry(code) if needs_carry else None,
+            average_position=average,
+        )
+    return inputs
+
+
+def _rule_inputs(item: InstrumentInputs, universe: Universe | None) -> RuleInputs:
+    return RuleInputs(
+        item.adjusted,
+        item.current,
+        item.vol,
+        item.carry,
+        item.instrument,
+        item.code,
+        universe,
+    )
+
+
+def build_universe(
+    config: StrategyConfig, inputs: dict[str, InstrumentInputs]
+) -> Universe | None:
+    """Collect every instrument's rule inputs and asset class, if a rule needs them.
+
+    The asset class is ``config.asset_classes[code]`` if given, else the
+    catalogue's. Returns None unless some rule needs ``"universe"``.
+
+    AFTS: new
+    """
+    if not _needs(config, "universe"):
+        return None
+    classes: dict[str, str] = {}
+    for code, item in inputs.items():
+        asset_class = config.asset_classes.get(code) or item.instrument.asset_class
+        if not asset_class:
+            raise ValueError(
+                f"No asset class for {code!r}: a universe rule needs one; set it "
+                f"under 'asset_classes' in the config or in the instrument catalogue"
+            )
+        classes[code] = asset_class
+    members = {code: _rule_inputs(item, None) for code, item in inputs.items()}
+    return Universe(members, classes)
+
+
+def _combine(config: StrategyConfig, rule_inputs: RuleInputs) -> pd.Series:
     forecasts = []
     for spec in config.rules:
         entry = get_rule(spec.rule)
-        forecasts.append(entry.func(inputs, **spec.params))
+        forecasts.append(entry.func(rule_inputs, **spec.params))
     fdm = (
         get_fdm(len(config.rules), config.fdm_table)
         if config.fdm == "auto"
@@ -70,6 +190,62 @@ def _forecast(
     if config.rules[0].weight is not None:
         weights = [float(r.weight) for r in config.rules]  # type: ignore[arg-type]
     return combine_forecasts(forecasts, weights, fdm)
+
+
+def compute_forecasts(
+    config: StrategyConfig,
+    inputs: dict[str, InstrumentInputs],
+    universe: Universe | None,
+) -> dict[str, pd.Series]:
+    """Combined forecast per instrument; empty unless ``forecast_mode`` is rules.
+
+    AFTS: ch11 · original: chapter11.calculate_position_dict_with_forecast_applied
+    """
+    if config.forecast_mode != "rules":
+        return {}
+    return {
+        code: _combine(config, _rule_inputs(item, universe))
+        for code, item in inputs.items()
+    }
+
+
+def _working_index(item: InstrumentInputs) -> pd.Index:
+    """Price dates, plus carry dates when carry data is loaded."""
+    if item.carry is None:
+        return item.adjusted.index
+    return item.adjusted.index.union(item.carry.index)
+
+
+def compute_positions(
+    config: StrategyConfig,
+    inputs: dict[str, InstrumentInputs],
+    forecasts: dict[str, pd.Series],
+) -> dict[str, pd.Series]:
+    """Position per instrument: forecast-scaled average position, or a trend filter.
+
+    A forecast on any other index than the instrument's working index is
+    forward-filled onto it first (``align_to_index``).
+
+    AFTS: ch7 · original: chapter7.calculate_position_with_trend_forecast_applied
+    """
+    positions: dict[str, pd.Series] = {}
+    for code, item in inputs.items():
+        average = item.average_position
+        if config.forecast_mode == "none":
+            positions[code] = average
+        elif config.forecast_mode == "rules":
+            forecast = forecasts[code]
+            working = _working_index(item)
+            if not forecast.index.equals(working):
+                forecast = align_to_index(forecast, working)
+            positions[code] = position_from_forecast(forecast, average)
+        else:
+            positions[code] = trend_filter_position(
+                item.adjusted,
+                average,
+                config.forecast_mode == "trend_filter_long_short",
+            )
+    return positions
 
 
 def _hold_over_unpriced_rows(position: pd.Series, price_index: pd.Index) -> pd.Series:
@@ -96,92 +272,80 @@ def _frame(columns: dict[str, pd.Series]) -> pd.DataFrame:
     return pd.concat(columns, axis=1, sort=True)
 
 
+def manage_positions(
+    config: StrategyConfig,
+    inputs: dict[str, InstrumentInputs],
+    positions: dict[str, pd.Series],
+) -> dict[str, pd.Series]:
+    """Positions actually held, given all instruments' positions at once.
+
+    Today each instrument is managed on its own (buffering, or holding over
+    unpriced rows); a whole-portfolio optimiser plugs in here.
+
+    AFTS: ch8 · original: chapter8.apply_buffering_to_position_dict
+    """
+    held: dict[str, pd.Series] = {}
+    for code, item in inputs.items():
+        position = positions[code]
+        if config.position_management.method == "buffering":
+            held[code] = buffer_position(
+                position,
+                item.average_position,
+                config.position_management.buffer_fraction,
+            )
+        else:
+            held[code] = _hold_over_unpriced_rows(position, item.adjusted.index)
+    return held
+
+
+def compute_returns(
+    config: StrategyConfig,
+    inputs: dict[str, InstrumentInputs],
+    held: dict[str, pd.Series],
+) -> dict[str, pd.Series]:
+    """Percentage returns per instrument, net of costs if enabled.
+
+    AFTS: ch4 · original: chapter4.calculate_perc_returns_with_costs
+    """
+    returns: dict[str, pd.Series] = {}
+    for code, item in inputs.items():
+        if config.costs_enabled:
+            cost = _resolve(item.cost_per_contract, None, "cost_per_contract", code)
+            returns[code] = perc_returns_with_costs(
+                held[code],
+                item.adjusted,
+                item.fx,
+                item.multiplier,
+                config.capital,
+                item.vol,
+                cost,
+            )
+        else:
+            returns[code] = perc_returns(
+                held[code], item.adjusted, item.fx, item.multiplier, config.capital
+            )
+    return returns
+
+
 def run_backtest(config: StrategyConfig, repo: MarketDataRepository) -> BacktestResult:
     """Run a daily backtest of ``config`` on the data in ``repo``.
 
-    Every per-instrument calculation runs on that instrument's own working
-    index (its price dates, or the union of price and carry dates when a carry
-    rule is used); result frames are assembled on the union of those indexes.
+    Composes the public stages: ``prepare_inputs`` (the only repository read),
+    ``build_universe``, ``compute_forecasts``, ``compute_positions``,
+    ``manage_positions`` and ``compute_returns``. Every per-instrument
+    calculation runs on that instrument's own working index (its price dates,
+    or the union of price and carry dates when a carry rule is used); result
+    frames are assembled on the union of those indexes.
 
     AFTS: ch11 · original: chapter11.calculate_position_dict_with_forecast_applied
     (and the chapter4, chapter5, chapter8, chapter10 __main__ wiring)
     """
-    catalogue = repo.catalogue()
-    available = catalogue.codes()
-    unknown = [c for c in config.instruments if c not in available]
-    if unknown:
-        raise ValueError(f"Unknown instrument(s) {unknown}; available: {available}")
-
-    needs_carry = config.forecast_mode == "rules" and any(
-        get_rule(r.rule).needs_carry for r in config.rules
-    )
-    vol_kwargs = config.vol.model_dump()
-
-    vols: dict[str, VolEstimate] = {}
-    averages: dict[str, pd.Series] = {}
-    forecasts: dict[str, pd.Series] = {}
-    positions: dict[str, pd.Series] = {}
-    traded: dict[str, pd.Series] = {}
-    returns: dict[str, pd.Series] = {}
-
-    for code, spec in config.instruments.items():
-        instrument: Instrument = catalogue.get(code)
-        multiplier = _resolve(
-            spec.multiplier, instrument.multiplier, "multiplier", code
-        )
-        prices = repo.daily_prices(code)
-        adjusted, current = prices["adjusted"], prices["current"]
-        if instrument.currency is None:
-            raise ValueError(f"No currency for {code!r} in the instrument catalogue")
-        fx = align_to_index(repo.fx_rate(instrument.currency), adjusted.index)
-
-        vol = blended_vol(adjusted, current, **vol_kwargs)
-        average = average_position(
-            config.capital,
-            config.risk_target,
-            config.idm,
-            spec.weight,
-            fx,
-            multiplier,
-            vol,
-        )
-
-        if config.forecast_mode == "none":
-            position = average
-        elif config.forecast_mode == "rules":
-            carry = repo.carry(code) if needs_carry else None
-            forecast = _forecast(
-                config, RuleInputs(adjusted, current, vol, carry, instrument)
-            )
-            forecasts[code] = forecast
-            position = position_from_forecast(forecast, average)
-        else:
-            position = trend_filter_position(
-                adjusted, average, config.forecast_mode == "trend_filter_long_short"
-            )
-
-        if config.position_management.method == "buffering":
-            held = buffer_position(
-                position, average, config.position_management.buffer_fraction
-            )
-        else:
-            held = _hold_over_unpriced_rows(position, adjusted.index)
-
-        if config.costs_enabled:
-            cost = _resolve(
-                spec.cost_per_contract,
-                instrument.cost_per_contract,
-                "cost_per_contract",
-                code,
-            )
-            ret = perc_returns_with_costs(
-                held, adjusted, fx, multiplier, config.capital, vol, cost
-            )
-        else:
-            ret = perc_returns(held, adjusted, fx, multiplier, config.capital)
-
-        vols[code], averages[code] = vol, average
-        positions[code], traded[code], returns[code] = position, held, ret
+    inputs = prepare_inputs(config, repo)
+    universe = build_universe(config, inputs)
+    forecasts = compute_forecasts(config, inputs, universe)
+    positions = compute_positions(config, inputs, forecasts)
+    held = manage_positions(config, inputs, positions)
+    returns = compute_returns(config, inputs, held)
 
     instrument_returns = _frame(returns)
     portfolio_returns = aggregate_returns(instrument_returns)
@@ -190,11 +354,11 @@ def run_backtest(config: StrategyConfig, repo: MarketDataRepository) -> Backtest
 
     return BacktestResult(
         config=config,
-        vols=vols,
-        average_positions=_frame(averages),
+        vols={code: item.vol for code, item in inputs.items()},
+        average_positions=_frame({c: i.average_position for c, i in inputs.items()}),
         forecasts=_frame(forecasts) if forecasts else None,
         positions=_frame(positions),
-        traded_positions=_frame(traded),
+        traded_positions=_frame(held),
         instrument_returns=instrument_returns,
         portfolio_returns=portfolio_returns,
         stats=stats,
