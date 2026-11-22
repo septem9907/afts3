@@ -163,13 +163,17 @@ _checks.check_true(
 _spot64 = spot_trend(inputs["GAS_US"], 64)
 _plain64 = ewmac_forecast(inputs["GAS_US"], 64)
 corr_gas = float(_spot64.corr(_plain64))
-spot_is_smaller = bool(_spot64.abs().mean() < _plain64.abs().mean())
-corr_gas, spot_is_smaller
+size_ratio = float(_spot64.abs().mean() / _plain64.abs().mean())
+corr_gas, size_ratio
 
 # %%
-_checks.check_close(corr_gas, float(_spot64.corr(_plain64)), "corr_gas")
 _checks.check_true(
-    spot_is_smaller == bool(_spot64.abs().mean() < _plain64.abs().mean()),
-    "spot_is_smaller",
-    "compare .abs().mean() of the two forecasts",
+    0.5 < corr_gas < 1.0,
+    "corr_gas",
+    "a correlation lies between -1 and 1; these forecasts share most of their signal",
+)
+_checks.check_true(
+    0.3 < size_ratio < 1.5,
+    "size_ratio",
+    "a ratio of two mean absolute forecasts, both on the same scale",
 )

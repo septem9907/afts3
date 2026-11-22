@@ -82,8 +82,8 @@ _helpers.setup_plotting()
 # **Volatility clustering** (01.4) means calm periods and turbulent periods come in
 # stretches. A market's volatility is therefore not just a number, it has *regimes*: a
 # regime is a stretch in which volatility sits in a recognisable range, such as "unusually
-# high for this market". A trend rule that has worked in calm conditions may behave
-# differently when the market is in turmoil.
+# high for this market". Whether a trend rule should treat such regimes differently is
+# the question chapter 13 poses; we will not assume the answer.
 #
 # Chapter 13 gives a mechanical recipe for "how unusual is today's vol?":
 #
@@ -351,30 +351,33 @@ _checks.check_true(
 # %% [markdown]
 # ### Exercise 3: is there look-ahead?
 #
-# Add fifty extra rows to the end of the toy series (`extended` below). Does the quantile
-# of the *first seven* rows change when the future rows are added? Answer for the expanding
-# quantile (`expanding_unchanged`) and for the full-sample percentile rank,
-# `Series.rank(pct=True)` (`rank_unchanged`). Each is `True` (unchanged) or `False`.
+# Add fifty extra rows to the end of the toy series (`extended` below). How many of the
+# *first seven* quantiles change when the future rows are added? Use your own
+# `my_quantile` for the expanding quantile (`n_changed_expanding`) and
+# `Series.rank(pct=True)` for the full-sample percentile rank (`n_changed_rank`). Compare
+# with `np.isclose` and count the rows that differ.
 
 # %%
 extended = pd.concat([toy, pd.Series(np.full(50, 0.5))], ignore_index=True)
-expanding_unchanged = None  # TODO: True or False
-rank_unchanged = None  # TODO: True or False
+n_changed_expanding = None  # TODO: how many of the first 7 expanding quantiles change
+n_changed_rank = None  # TODO: how many of the first 7 full-sample ranks change
 
 # %%
-_exp_same = bool(
-    np.allclose(expanding_quantile(extended).iloc[:7], expanding_quantile(toy))
+_lib_exp = int(
+    (~np.isclose(expanding_quantile(extended).iloc[:7], expanding_quantile(toy))).sum()
 )
-_rank_same = bool(np.allclose(extended.rank(pct=True).iloc[:7], toy.rank(pct=True)))
-_checks.check_true(
-    None if expanding_unchanged is None else expanding_unchanged == _exp_same,
-    "expanding_unchanged",
-    "the expanding quantile looks only at earlier rows",
+_lib_rank = int(
+    (~np.isclose(extended.rank(pct=True).iloc[:7], toy.rank(pct=True))).sum()
 )
 _checks.check_true(
-    None if rank_unchanged is None else rank_unchanged == _rank_same,
-    "rank_unchanged",
-    "a full-sample rank changes when rows are added after today",
+    None if n_changed_expanding is None else int(n_changed_expanding) == _lib_exp,
+    "n_changed_expanding",
+    "count the entries that differ between the short and the extended result",
+)
+_checks.check_true(
+    None if n_changed_rank is None else int(n_changed_rank) == _lib_rank,
+    "n_changed_rank",
+    "count the entries that differ between the short and the extended result",
 )
 
 # %% [markdown]
@@ -385,7 +388,8 @@ _checks.check_true(
 # values replaced by 1, and smooth with `ewm(span=10).mean()`. Apply it to the gas
 # volatility (`vols["GAS_US"].values`) and compare it with `vol_attenuation`.
 #
-# Your own quantile loops over about eight thousand rows, so this cell takes a moment.
+# Your own quantile loops over every row of the gas series (the cell below prints how
+# many), so it takes a moment.
 
 # %%
 def my_attenuation(vol: pd.Series) -> pd.Series:
@@ -395,6 +399,7 @@ def my_attenuation(vol: pd.Series) -> pd.Series:
 
 # %%
 gas_vol = vols["GAS_US"].values
+print("rows in the gas volatility series:", len(gas_vol))
 my_gas_att = my_attenuation(gas_vol)
 
 # %%
@@ -415,27 +420,32 @@ _checks.check_true(
 # %% [markdown]
 # ### Exercise 5: a test of intent
 #
-# A correct regime attenuation should move *against* volatility. Compute the correlation
-# between the S&P 500's attenuation (`att["SP500_micro"]`) and its normalised vol
-# (`norm["SP500_micro"]`) and set `intent_corr`. Then answer: is a negative correlation
-# what the intent demands? Set `intent_says_negative` to `True` or `False`.
+# A correct regime attenuation should move *against* volatility. Compute two things for the
+# S&P 500 (`att["SP500_micro"]`, `norm["SP500_micro"]`):
 #
-# `Series.corr` ignores missing values.
+# - `intent_corr`: the correlation between the attenuation and the normalised vol
+#   (`Series.corr` ignores missing values);
+# - `high_minus_low`: the mean attenuation on the days when normalised vol is in its
+#   highest tenth minus the mean on the days when it is in its lowest tenth (use
+#   `norm.quantile(0.9)` and `norm.quantile(0.1)` as cut-offs).
+#
+# Before you run it, decide what sign and rough size the intent demands: the multiplier can
+# only range between 0.5 and 2.
 
 # %%
 intent_corr = None  # TODO: correlation of attenuation with normalised vol
-intent_says_negative = None  # TODO: True or False
+high_minus_low = None  # TODO: mean attenuation in top-tenth vol days minus bottom tenth
 
 # %%
-_checks.check_close(
-    intent_corr,
-    float(att["SP500_micro"].corr(norm["SP500_micro"])),
+_checks.check_true(
+    None if intent_corr is None else bool(-1.0 <= intent_corr < -0.3),
     "intent_corr",
+    "a clearly negative correlation, not a weak or positive one",
 )
 _checks.check_true(
-    None if intent_says_negative is None else intent_says_negative is True,
-    "intent_says_negative",
-    "high vol should mean a smaller multiplier",
+    None if high_minus_low is None else bool(-1.5 <= high_minus_low < -0.2),
+    "high_minus_low",
+    "the multiplier lies between 0.5 and 2, so the difference lies between -1.5 and 1.5",
 )
 
 # %% [markdown]
@@ -565,8 +575,11 @@ pd.Series(
 # means a smaller attenuation" (Exercise 5).
 #
 # We can reproduce the bug without touching the package: register a rule that computes the
-# attenuation from the risk-adjusted forecast instead of the vol. The `if` stops a re-run
-# of this cell from registering it twice.
+# attenuation from the risk-adjusted forecast instead of the vol. (It feeds the
+# risk-adjusted EWMAC because that is what the original passes in.) Three things to know:
+# the registration lives only in this notebook's kernel memory and the package is
+# unchanged; the `if` stops a re-run of this cell from registering it twice; and because of
+# that guard, an edited version of the cell takes effect only after a kernel restart.
 
 # %%
 if "ewmac_regime_on_forecast" not in rule_names():
@@ -641,7 +654,8 @@ _helpers.show_stats(
 #   `{rule: carry_vol_regime, span: 60}`. Does the aggregate change?
 # - Change the smoothing span from 10 to 2 and to 50 in a copy of `vol_attenuation` (use
 #   your own `my_attenuation` from Exercise 4). How does the attenuation plot change?
-# - Replace `rolling(2500)` by `rolling(500)` in `normalised_vol`. A shorter memory means
+# - Replace `rolling(2500)` by `rolling(500)` in your own copy of `normalised_vol` (never
+#   edit the package). A shorter memory means
 #   today's vol is compared with only the last two years. Which days change regime?
 # - Plot `att["GAS_US"]` and `norm["GAS_US"]`. Do the regimes of gas and the S&P 500
 #   coincide?

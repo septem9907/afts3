@@ -82,8 +82,8 @@ _helpers.setup_plotting()
 # months cost more than nearer ones. If the *spot* price (the price for immediate delivery)
 # does not move, the futures price of the contract you hold will still drift down towards
 # it as expiry approaches (the **roll down**, 04.1). Holding a long position in such a
-# market *loses* carry even if the spot price is flat. In **backwardation** (later months cheaper) it is the other way
-# round: a long position *earns* carry.
+# market *loses* carry even if the spot price is flat. In **backwardation** (later months
+# cheaper) it is the other way round: a long position *earns* carry.
 #
 # The back-adjusted price records the gains and losses of actually holding and rolling the
 # future, so:
@@ -213,7 +213,7 @@ plt.show()
 #
 # One more thing to know before building it: the calendar. The result lives on the
 # **union** of the price dates and the carry dates, and is NaN where the carry is NaN
-# (missing carry data means no carry to subtract). The next cell shows how different the two
+# (a NaN carry value gives a NaN spot). The next cell shows how different the two
 # calendars are (NOTE-002).
 
 # %%
@@ -267,7 +267,7 @@ pd.DataFrame(
 # %% [markdown]
 # The contract gap is half a year, so a price difference of 1 point becomes an annualised
 # carry of 2 points per year, and 2 points becomes 4 on the second date. Before we build
-# the spot, here is a second example that shows what a *missing* carry value does. The
+# the spot, here is a second example that shows what a *NaN* carry value does. The
 # middle date has no carry.
 
 # %%
@@ -291,12 +291,31 @@ pd.DataFrame(
 
 # %% [markdown]
 # On the middle date the synthetic spot is NaN, as promised. On the last date it is the
-# adjusted price minus the carry earned *over the last three months only* (the days
-# between the middle date and the last date), not over the whole six months: the elapsed
-# time is measured between neighbouring rows, and the middle row contributed nothing. So
-# a stretch of missing carry values means the carry of that stretch is never subtracted.
-# That is how the original behaves and `afts3` keeps it; it is worth knowing when you look
-# at the synthetic spot of an instrument with a patchy carry table.
+# adjusted price minus the carry earned over the **last three months only** (the days
+# between the middle date and the last date). The interval that *ends* on a row with a NaN
+# carry value (here January to April) contributes nothing to the running total, so every
+# later synthetic-spot value is permanently offset by that interval's carry. (In a stretch
+# of several NaN rows, the interval from the last NaN row to the next valid row *is*
+# subtracted; only the earlier intervals are lost.)
+#
+# Rows that are **absent** from the carry table altogether behave differently: the next
+# row's elapsed time then spans the whole gap, so that carry is subtracted. We can see it by
+# dropping the middle row.
+
+# %%
+omit_carry = gap_carry.drop(gap_carry.index[1])
+omit_adjusted = gap_adjusted.drop(gap_adjusted.index[1])
+pd.DataFrame(
+    {
+        "adjusted": omit_adjusted,
+        "synthetic spot": synthetic_spot(omit_adjusted, omit_carry),
+    }
+)
+
+# %% [markdown]
+# Now the last date subtracts the carry of the full six months. That is how the original
+# behaves and `afts3` keeps it; it is worth knowing when you look at the synthetic spot of
+# an instrument whose carry table has NaN carry values.
 
 # %% [markdown]
 # ## Build it yourself
@@ -399,26 +418,28 @@ _checks.check_true(
 # %% [markdown]
 # ### Exercise 5: how different is it from plain EWMAC?
 #
-# For gas at span 64, set `corr_gas` to the correlation between the spot-trend forecast
+# For gas at span 64, compute `corr_gas`, the correlation between the spot-trend forecast
 # (`spot_trend(inputs["GAS_US"], 64)`) and the plain capped EWMAC forecast
-# (`ewmac_forecast(inputs["GAS_US"], 64)`). Then set `spot_is_smaller` to `True` if the mean
-# absolute spot-trend forecast is smaller than the plain one, else `False`. (`Series.corr`
-# aligns on dates and ignores missing values.)
+# (`ewmac_forecast(inputs["GAS_US"], 64)`), and `size_ratio`, the mean absolute spot-trend
+# forecast divided by the mean absolute plain forecast. (`Series.corr` aligns on dates and
+# ignores missing values.) Think about what each should look like: two forecasts built from
+# nearly the same price should be strongly related; removing carry changes their size by
+# some amount, not by a factor of several.
 
 # %%
 corr_gas = None  # TODO: correlation of the two span-64 forecasts for GAS_US
-spot_is_smaller = None  # TODO: True or False
+size_ratio = None  # TODO: mean |spot trend forecast| / mean |plain forecast|
 
 # %%
-_spot64 = spot_trend(inputs["GAS_US"], 64)
-_plain64 = ewmac_forecast(inputs["GAS_US"], 64)
-_checks.check_close(corr_gas, float(_spot64.corr(_plain64)), "corr_gas")
 _checks.check_true(
-    None
-    if spot_is_smaller is None
-    else spot_is_smaller == bool(_spot64.abs().mean() < _plain64.abs().mean()),
-    "spot_is_smaller",
-    "compare .abs().mean() of the two forecasts",
+    None if corr_gas is None else bool(0.5 < corr_gas < 1.0),
+    "corr_gas",
+    "a correlation lies between -1 and 1; these forecasts share most of their signal",
+)
+_checks.check_true(
+    None if size_ratio is None else bool(0.3 < size_ratio < 1.5),
+    "size_ratio",
+    "a ratio of two mean absolute forecasts, both on the same scale",
 )
 
 # %% [markdown]
@@ -456,7 +477,7 @@ plain_config = config14.with_updates(
     rules=[{"rule": "ewmac", "fast_span": n} for n in (16, 32, 64)],
 )
 plain = run_backtest(plain_config, repo)
-spot_bt = run_backtest(config14, repo)  # the same backtest as recipe 14
+spot_bt = result14.backtest  # the backtest behind recipe 14
 
 _helpers.show_stats(
     {
@@ -556,9 +577,11 @@ plt.show()
 # %% [markdown]
 # ## Pitfalls
 #
-# - **Elapsed time from neighbouring rows only.** A stretch of missing carry rows means
-#   that stretch's carry is never subtracted (the gap example in the maths section).
-#   Check how patchy a carry table is before trusting its synthetic spot.
+# - **Elapsed time from neighbouring rows only.** The interval that ends on a row with a NaN
+#   carry value is never subtracted, so later synthetic-spot values stay offset by its
+#   carry; rows absent from the table are different, because the next row spans the whole
+#   gap (the two toy examples in the maths section). Check how many NaN carry values a
+#   table has before trusting its synthetic spot.
 # - **Calendars that do not match (NOTE-002).** The carry table has its own dates; the
 #   synthetic spot lives on the union of both calendars and is NaN where either side lacks
 #   data. Aligning series on dates, not positions, is essential.
@@ -583,7 +606,8 @@ plt.show()
 # - The **cumulated carry** is the running sum of annualised carry times the years elapsed
 #   since the previous date, using the elapsed time between neighbouring rows.
 # - The result lives on the union of the price and carry dates and is NaN where carry is
-#   NaN; a gap in the carry data means that stretch's carry is not subtracted.
+#   NaN; the interval ending on a NaN carry value is not subtracted (rows absent from the
+#   table are spanned by the next row's elapsed time).
 # - `spot_trend` is EWMAC on the synthetic spot, scaled by the instrument's real
 #   volatility; recipe 14 uses speeds 16, 32 and 64.
 # - Compared with plain EWMAC on the same instruments, the forecasts are alike but not the

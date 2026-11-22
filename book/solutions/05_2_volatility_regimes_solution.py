@@ -96,29 +96,36 @@ _checks.check_true(
 # %% [markdown]
 # ## Exercise 3: is there look-ahead?
 #
-# The expanding quantile of row $t$ uses rows before $t$ only, so adding rows at the end
-# cannot change the first seven values: `True`. A full-sample rank compares each value with
-# *all* the rows, including the new ones, so the first seven change: `False`.
+# The expanding quantile of row $t$ uses rows before $t$ only, so no early value changes.
+# A full-sample rank compares each value with *all* the rows, including the new ones, so
+# the first seven change.
 
 # %%
 extended = pd.concat([toy, pd.Series(np.full(50, 0.5))], ignore_index=True)
-expanding_unchanged = True
-rank_unchanged = False
+n_changed_expanding = int(
+    (~np.isclose(my_quantile(extended).iloc[:7], my_quantile(toy))).sum()
+)
+n_changed_rank = int(
+    (~np.isclose(extended.rank(pct=True).iloc[:7], toy.rank(pct=True))).sum()
+)
+n_changed_expanding, n_changed_rank
 
 # %%
-_exp_same = bool(
-    np.allclose(expanding_quantile(extended).iloc[:7], expanding_quantile(toy))
+_lib_exp = int(
+    (~np.isclose(expanding_quantile(extended).iloc[:7], expanding_quantile(toy))).sum()
 )
-_rank_same = bool(np.allclose(extended.rank(pct=True).iloc[:7], toy.rank(pct=True)))
-_checks.check_true(
-    expanding_unchanged == _exp_same,
-    "expanding_unchanged",
-    "the expanding quantile looks only at earlier rows",
+_lib_rank = int(
+    (~np.isclose(extended.rank(pct=True).iloc[:7], toy.rank(pct=True))).sum()
 )
 _checks.check_true(
-    rank_unchanged == _rank_same,
-    "rank_unchanged",
-    "a full-sample rank changes when rows are added after today",
+    n_changed_expanding == _lib_exp,
+    "n_changed_expanding",
+    "count the entries that differ between the short and the extended result",
+)
+_checks.check_true(
+    n_changed_rank == _lib_rank,
+    "n_changed_rank",
+    "count the entries that differ between the short and the extended result",
 )
 
 # %% [markdown]
@@ -155,21 +162,25 @@ _checks.check_true(
 # ## Exercise 5: a test of intent
 #
 # High vol should mean a small multiplier, so the correlation with normalised vol must be
-# negative. This is the property that BUG-016's version fails.
+# clearly negative, and the top-tenth-vol days must have a lower mean attenuation than the
+# bottom tenth. This is the property that BUG-016's version fails.
 
 # %%
-intent_corr = float(att["SP500_micro"].corr(norm["SP500_micro"]))
-intent_says_negative = True
-intent_corr
+_a, _n = att["SP500_micro"], norm["SP500_micro"]
+intent_corr = float(_a.corr(_n))
+high_minus_low = float(
+    _a[_n >= _n.quantile(0.9)].mean() - _a[_n <= _n.quantile(0.1)].mean()
+)
+intent_corr, high_minus_low
 
 # %%
-_checks.check_close(
-    intent_corr,
-    float(att["SP500_micro"].corr(norm["SP500_micro"])),
+_checks.check_true(
+    -1.0 <= intent_corr < -0.3,
     "intent_corr",
+    "a clearly negative correlation, not a weak or positive one",
 )
 _checks.check_true(
-    intent_says_negative is True,
-    "intent_says_negative",
-    "high vol should mean a smaller multiplier",
+    -1.5 <= high_minus_low < -0.2,
+    "high_minus_low",
+    "the multiplier lies between 0.5 and 2, so the difference lies between -1.5 and 1.5",
 )
