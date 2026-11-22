@@ -7,7 +7,7 @@ from tests.conftest import LEGACY_DIR
 
 def test_recipe_ids_numeric_then_named():
     ids = recipe_ids()
-    numeric = [str(i) for i in (*range(1, 13), 14)]
+    numeric = [str(i) for i in (*range(1, 15),)]
     assert ids[: len(numeric)] == numeric
     assert set(ids[len(numeric) :]) == {"4-handcrafting", "4-selection", "correlation"}
 

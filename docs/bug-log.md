@@ -36,7 +36,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-001 | chapter1.py:88 | `quant_ratio_lower` computed with the upper-ratio function | fixed |
 | BUG-002 | chapter1.py:190 | `demeaned_remove_zeros` mutates its input | fixed |
 | BUG-003 | chapter12.py:182, 195, 212 | `current_prices=` / `current_prices_dict=` passed to functions that have no such parameter | fixed |
-| BUG-004 | chapter10.py:166, chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10); ch15 pending M3 |
+| BUG-004 | chapter10.py:166 (used by chapter13.py:131), chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10, ch13); ch15 pending M3 |
 | BUG-005 | chapter16.py:150 | `ewm(30)` passes 30 as `com`, not span | candidate |
 | BUG-006 | chapter15.py:62, chapter26.py:471 | `ewm(5)` passes 5 as `com`, not span | open |
 | BUG-007 | chapter15.py:53-64, 99-112 | seasonal adjustment uses full-sample (forward-looking) average | candidate (proposed kept) |
@@ -48,6 +48,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-013 | chapter4_static_instrument_selection.py:294, chapter4_handcrafting.py, correlation_estimate.py | `list(set(...))` ordering depends on the string hash seed | fixed |
 | BUG-014 | chapter4_handcrafting.py:76-94 | `sch.distance.pdist` fails on modern scipy, bare `except` returns equal weights | fixed |
 | BUG-015 | chapter4_static_instrument_selection.py:21-45, 268-290, 349 | selection crashes with opaque errors when no instrument passes minimum capital or every instrument is chosen | fixed |
+| BUG-016 | chapter13.py:193 | `get_attenuation(scaled_forecast)`: the vol regime is measured on the forecast, not on volatility | fixed |
 | NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate) | kept |
 | NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
 | NOTE-003 | `instrument_config.csv` | ETHANOL `SR_cost` = 14.38 is an outlier | kept |
@@ -112,14 +113,15 @@ reference.
 **Symptom:** The first positional argument of `Series.ewm` is `com`, so the effective span is `2*span + 1`.
 **Intended behaviour:** Smooth carry with the span given (the variable is named `span`).
 **Root cause:** Missing `span=` keyword.
-**Resolution:** fixed (chapter10.py:166); chapter15.py:221 pending M3
-**Fix location:** `afts3.forecasts.rules.carry.smoothed_carry` (chapter 10); chapter 15 part to be set in M3.
+**Resolution:** fixed (chapter10.py:166, and chapter13 through the same function); chapter15.py:221 pending M3
+**Fix location:** `afts3.forecasts.rules.carry.smoothed_carry` (chapter 10); chapter 13's `carry` rule uses it unchanged. The `13@BUG-004+BUG-016` harness patches `calculate_smoothed_carry` in every module namespace that imported it (chapter13 does `from chapter10 import calculate_smoothed_carry`). Chapter 15 part to be set in M3.
 **Test:** `test_smoothed_carry_uses_span`
 **Effect on results:** The original's positional `ewm(span)` is `com=span`, an effective span of
 `2*span + 1`, so its carry smoothing is about twice as slow as intended; fixed results differ. Aggregate Sharpe ratio, original (`tests/fixtures/golden/10`) vs fixed
 (`10@BUG-004`): recipe 10 (carry) 0.1774 vs 0.1671; recipe 11 (trend and carry) 0.3699 vs 0.3707.
 Annualised mean 4.05% vs 3.82% (recipe 10) and 8.06% vs 8.08% (recipe 11). Aggregate maximum
-drawdown for recipe 10: 1.595 vs 1.241. The port matches the `@BUG-004` fixtures.
+drawdown for recipe 10: 1.595 vs 1.241. The port matches the `@BUG-004` fixtures. Recipe 13 inherits the same effect inside
+its carry rule; its combined effect with BUG-016 is given under BUG-016.
 
 ### BUG-005 - ewm(30) in weighting smoothing
 **Location:** `chapter16.py:150` (`clipped_weighting.ewm(30).mean()`); AFTS chapter 16.
@@ -236,6 +238,15 @@ uses this capital definition.
 **Resolution:** fixed
 **Fix location:** `afts3.portfolio.selection.select_first_instrument` raises `ValueError` naming the capital and the smallest capital that lets one instrument pass (at weight `1/approx_n` and `approx_idm`); `static_selection` stops and records the final state when no candidates remain; `choose_next_instrument` raises `ValueError` if called with none left. The input checks in `selection.py` are `ValueError`s, not `assert`s. Tests: `test_first_instrument_clear_error_when_capital_too_small`, `test_selection_stops_when_every_instrument_chosen`, `test_choose_next_instrument_raises_when_none_left`, `test_missing_fields_raise_value_error` (`tests/unit/test_selection.py`).
 **Effect on results:** None for the recipe (default inputs never hit either case). The `4-selection` recipe now also reports `stats.extra.n_excluded` and an `excluded` output listing instruments left out for missing fields or no correlation column.
+
+### BUG-016 - vol regime measured on the forecast instead of on volatility
+**Location:** `chapter13.py:193` (`smoothed_vol_attenuation = get_attenuation(scaled_forecast)` in `apply_vol_regime_to_forecast`); AFTS chapter 13.
+**Symptom:** `apply_vol_regime_to_forecast(scaled_forecast, stdev_ann_perc)` never uses its `stdev_ann_perc` argument. It passes the forecast to `get_attenuation`, so the "normalised vol" is the forecast divided by its 2500-day rolling mean and the attenuation is the expanding quantile of that ratio. A forecast crosses zero, so the ratio is unbounded and meaningless as a volatility regime.
+**Intended behaviour:** Attenuate the forecast when current volatility is high relative to its history (`get_attenuation(stdev_ann_perc: standardDeviation)`, `calculate_normalised_vol(stdev_ann_perc)`, and the chapter's text on volatility regimes). Evidence: the unused parameter, the parameter names and the docstring types of the callees all say the input is a volatility series.
+**Root cause:** Wrong variable passed (`scaled_forecast` instead of `stdev_ann_perc`).
+**Resolution:** fixed
+**Fix location:** `afts3.forecasts.rules.regime.vol_attenuation(vol)` takes only the vol series (`inputs.vol.values`, the annualised percentage vol); `ewmac_vol_regime` and `carry_vol_regime` use it. Test: `test_attenuation_uses_vol` (`tests/unit/test_regime.py`); recipe 13 matches the `13@BUG-004+BUG-016` golden and differs from `13` in `forecast__gas`.
+**Effect on results:** Fixed results differ. Aggregate Sharpe ratio, original (`tests/fixtures/golden/13`) vs port (`13@BUG-004+BUG-016`, which also carries the BUG-004 fix for the carry rule): 0.4333 vs 0.4770 (SP500 0.1638 vs 0.2433, GAS 0.4729 vs 0.4679).
 
 ### NOTE-001 - costs deflated by final volatility
 **Location:** `chapter5.py:177-178` (`final_stdev = stdev_daily_price[-1]`, `cost_deflator = stdev_daily_price / final_stdev`); AFTS chapter 5.

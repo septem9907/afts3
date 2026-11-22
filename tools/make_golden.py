@@ -19,12 +19,14 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 ALL_RECIPES = [
     *(str(i) for i in range(1, 12)),
     "12",
+    "13",
     "14",
     "correlation",
     "4-handcrafting",
     "4-selection",
     "10@BUG-004",
     "11@BUG-004",
+    "13@BUG-004+BUG-016",
     "4-selection@BUG-012",
 ]
 

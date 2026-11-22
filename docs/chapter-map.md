@@ -329,6 +329,22 @@ Recipe 2's `monthly` stats are computed at monthly frequency on purpose: the ori
 | `double_v` | `afts3.forecasts.rules.trend.double_v` | renamed | NOTE-008. |
 | `scale_and_cap` | `afts3.forecasts.rules.trend.scale_and_cap` | same |  |
 
+## chapter13.py
+
+| original | new | change | notes |
+|---|---|---|---|
+| `calculate_position_dict_with_forecast_and_vol_scalar_applied` | `afts3.backtest.engine.run_backtest` | merged | Dict loops live in the engine. |
+| `calculate_position_with_forecast_and_vol_scalar_applied` | `afts3.risk.sizing.position_from_forecast` | renamed |  |
+| `calculate_combined_forecast_with_vol_scalar_applied` | `afts3.forecasts.combine.combine_forecasts` | generalised | Equal weights and the combined FDM (`fdm: auto`). |
+| `calculate_forecast_with_vol_scalar_applied` | `afts3.config.models.RuleSpec` | replaced-by-config | Rule dispatch is the registry; `APPLY_VOL_REGIME_TO_*` globals become the choice of rule (`ewmac_vol_regime`, `carry_vol_regime`, or the plain rules). |
+| `calculate_forecast_for_carry_with_optional_vol_scaling` | `afts3.forecasts.rules.regime.carry_vol_regime` | split | Regime off is the plain `carry` rule (scalar 30); regime on scales by 23. BUG-004. |
+| `calculate_forecast_for_ewmac_with_optional_vol_scaling` | `afts3.forecasts.rules.regime.ewmac_vol_regime` | split | Regime off is the plain `ewmac` rule. Attenuation applied before the scalar. |
+| `apply_vol_regime_to_forecast` | `afts3.forecasts.rules.regime.vol_attenuation` | replaced | The forecast is multiplied by the attenuation inside each rule. BUG-016. |
+| `get_attenuation` | `afts3.forecasts.rules.regime.vol_attenuation` | renamed | BUG-016: input is the vol series. |
+| `multiplier_function` | `afts3.forecasts.rules.regime.regime_multiplier` | generalised | Vectorised. |
+| `calculate_normalised_vol` | `afts3.forecasts.rules.regime.normalised_vol` | renamed |  |
+| `quantile_of_points_in_data_series` | `afts3.forecasts.rules.regime.expanding_quantile` | renamed | O(n log n), identical results. |
+
 ## chapter14.py
 
 | original | new | change | notes |
@@ -425,22 +441,23 @@ Which original files each new module serves, for going from the new code back to
 |---|---|
 | `afts3.analytics.returns` | chapter1, chapter4 |
 | `afts3.analytics.stats` | chapter1 |
-| `afts3.backtest.engine` | chapter4, chapter5, chapter6, chapter7, chapter8, chapter9, chapter10, chapter11, chapter12, chapter14 |
+| `afts3.backtest.engine` | chapter4, chapter5, chapter6, chapter7, chapter8, chapter9, chapter10, chapter11, chapter12, chapter13, chapter14 |
 | `afts3.backtest.pnl` | chapter5 |
-| `afts3.config.models` | chapter4, chapter10 |
+| `afts3.config.models` | chapter4, chapter10, chapter13 |
 | `afts3.constants` | chapter1 |
 | `afts3.data.parquet` | chapter1, chapter4, chapter10 |
-| `afts3.forecasts.combine` | chapter9, chapter10, chapter11, chapter12 |
+| `afts3.forecasts.combine` | chapter9, chapter10, chapter11, chapter12, chapter13 |
 | `afts3.forecasts.registry` | chapter11 |
 | `afts3.forecasts.rules.carry` | chapter10 |
 | `afts3.forecasts.rules.prices` | chapter14 |
+| `afts3.forecasts.rules.regime` | chapter13 |
 | `afts3.forecasts.rules.trend` | chapter5, chapter6, chapter7, chapter12 |
 | `afts3.forecasts.scaling` | chapter11 |
 | `afts3.instruments` | chapter4 |
 | `afts3.portfolio.correlation` | chapter4_static_instrument_selection, correlation_estimate |
 | `afts3.portfolio.handcrafting` | chapter4_handcrafting |
 | `afts3.portfolio.selection` | chapter4_static_instrument_selection |
-| `afts3.risk.sizing` | chapter2, chapter3, chapter4, chapter7, chapter9, chapter10, chapter11, chapter12 |
+| `afts3.risk.sizing` | chapter2, chapter3, chapter4, chapter7, chapter9, chapter10, chapter11, chapter12, chapter13 |
 | `afts3.risk.turnover` | chapter3 |
 | `afts3.risk.volatility` | chapter2, chapter3 |
 | `afts3.timeseries` | chapter4 |
@@ -449,7 +466,6 @@ Which original files each new module serves, for going from the new code back to
 
 ## Not yet ported
 
-- chapter13.py
 - chapter15.py
 - chapter16.py
 - chapter17.py

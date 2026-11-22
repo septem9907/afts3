@@ -279,6 +279,7 @@ _CONFIGS = [
     ("10", "Carry", "ch10_carry"),
     ("11", "Trend and carry", "ch11_trend_and_carry"),
     ("12", "Adjusted trend", "ch12_adjusted_trend"),
+    ("13", "Volatility regime", "ch13_vol_regime"),
     ("14", "Spot trend", "ch14_spot_trend"),
 ]
 

@@ -11,6 +11,7 @@ Series it is given. Every returns series is therefore stored in `outputs` first 
 
 from __future__ import annotations
 
+import sys
 import warnings
 from collections.abc import Callable
 
@@ -36,6 +37,19 @@ WORKAROUNDS: dict[str, list[str]] = {
         "BUG-003: chapter12 __main__ passes stale `current_prices_dict=` kwargs "
         "(chapter12.py:182, 195, 212) that the functions no longer accept "
         "(TypeError); harness drops them"
+    ],
+    "13": [
+        "module globals chapter13 reads but defines only in `__main__` are set on the "
+        "module: `APPLY_VOL_REGIME_TO_EWMAC = True`, "
+        "`APPLY_VOL_REGIME_TO_CARRY = False`"
+    ],
+    "13@BUG-004+BUG-016": [
+        "module globals chapter13 reads but defines only in `__main__` are set on the "
+        "module: `APPLY_VOL_REGIME_TO_EWMAC = True`, "
+        "`APPLY_VOL_REGIME_TO_CARRY = False`",
+        "BUG-004 fix applied (chapter10.calculate_smoothed_carry, also in the "
+        "chapter13 namespace)",
+        "BUG-016 fix applied (`get_attenuation(stdev_ann_perc)`)",
     ],
     "10@BUG-004": ["BUG-004 fix applied"],
     "11@BUG-004": ["BUG-004 fix applied"],
@@ -549,6 +563,49 @@ def harness_14():
     )
 
 
+def harness_13():
+    import chapter8
+    import chapter13
+
+    # module globals read by chapter13 but defined only in its __main__
+    chapter13.APPLY_VOL_REGIME_TO_EWMAC = True
+    chapter13.APPLY_VOL_REGIME_TO_CARRY = False
+
+    s = _Setup(CARRY, with_carry=True)
+    rule_spec = [
+        dict(function="carry", span=60),
+        dict(function="ewmac", fast_span=16),
+        dict(function="ewmac", fast_span=32),
+        dict(function="ewmac", fast_span=64),
+    ]
+    position = chapter13.calculate_position_dict_with_forecast_and_vol_scalar_applied(
+        adjusted_prices_dict=s.adjusted,
+        carry_prices_dict=s.carry,
+        std_dev_dict=s.std_dev,
+        average_position_contracts_dict=s.average_position,
+        rule_spec=rule_spec,
+    )
+    forecast = {
+        code: chapter13.calculate_combined_forecast_with_vol_scalar_applied(
+            adjusted_price=s.adjusted[code],
+            stdev_ann_perc=s.std_dev[code],
+            carry_price=s.carry[code],
+            rule_spec=rule_spec,
+        )
+        for code in s.codes
+    }
+    buffered = chapter8.apply_buffering_to_position_dict(
+        position_contracts_dict=position,
+        average_position_contracts_dict=s.average_position,
+    )
+    return s.collect(
+        position=position,
+        returns=s.returns_with_costs(buffered),
+        buffered=buffered,
+        forecast=forecast,
+    )
+
+
 def _apply_bug_004_fix() -> None:
     """Monkeypatch chapter10.calculate_smoothed_carry to use ``ewm(span=span)``.
 
@@ -563,12 +620,42 @@ def _apply_bug_004_fix() -> None:
         )
         return risk_adj_carry.ewm(span=span).mean()
 
+    original = chapter10.calculate_smoothed_carry
     chapter10.calculate_smoothed_carry = calculate_smoothed_carry
+    # modules that did `from chapter10 import calculate_smoothed_carry` earlier
+    for module in list(sys.modules.values()):
+        if getattr(module, "calculate_smoothed_carry", None) is original:
+            module.calculate_smoothed_carry = calculate_smoothed_carry
+
+
+def _apply_bug_016_fix() -> None:
+    """Monkeypatch chapter13.apply_vol_regime_to_forecast to measure vol, not forecast.
+
+    BUG-016: the original calls ``get_attenuation(scaled_forecast)`` and ignores
+    its ``stdev_ann_perc`` argument.
+    """
+    import chapter13
+
+    def apply_vol_regime_to_forecast(scaled_forecast, stdev_ann_perc):
+        smoothed_vol_attenuation = chapter13.get_attenuation(stdev_ann_perc)
+        return scaled_forecast * smoothed_vol_attenuation
+
+    chapter13.apply_vol_regime_to_forecast = apply_vol_regime_to_forecast
 
 
 def _with_bug_004_fix(harness: Callable[[], tuple[dict, dict]]):
     def run() -> tuple[dict, dict]:
         _apply_bug_004_fix()
+        return harness()
+
+    return run
+
+
+def _with_bug_016_fix(harness: Callable[[], tuple[dict, dict]]):
+    def run() -> tuple[dict, dict]:
+        import chapter13  # noqa: F401  (loaded after the BUG-004 patch is applied)
+
+        _apply_bug_016_fix()
         return harness()
 
     return run
@@ -736,9 +823,11 @@ HARNESSES: dict[str, Callable[[], tuple[dict, dict]]] = {
     str(i): globals()[f"harness_{i}"] for i in range(1, 12)
 }
 HARNESSES["12"] = harness_12
+HARNESSES["13"] = harness_13
 HARNESSES["14"] = harness_14
 HARNESSES["10@BUG-004"] = _with_bug_004_fix(harness_10)
 HARNESSES["11@BUG-004"] = _with_bug_004_fix(harness_11)
+HARNESSES["13@BUG-004+BUG-016"] = _with_bug_004_fix(_with_bug_016_fix(harness_13))
 HARNESSES["correlation"] = harness_correlation
 HARNESSES["4-handcrafting"] = harness_4_handcrafting
 HARNESSES["4-selection"] = harness_4_selection
