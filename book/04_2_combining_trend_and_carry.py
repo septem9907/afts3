@@ -4,6 +4,8 @@
 #     text_representation:
 #       extension: .py
 #       format_name: percent
+#       format_version: '1.3'
+#       jupytext_version: 1.19.6
 #   kernelspec:
 #     display_name: Python 3
 #     language: python
@@ -446,5 +448,5 @@ plt.show()
 #
 # - Robert Carver, *Advanced Futures Trading Strategies*, Chapter 11 (Strategy 11).
 # - Robert Carver, *Systematic Trading* (2015), on forecast weights.
-# - Next: 04.3, *Dynamically allocating between strategies* (coming in a later
-#   milestone), and Part V, *Improving forecasts* (also coming later).
+# - Next: 04.3, *Dynamically allocating between strategies*, then Part V, *Improving
+#   forecasts*, which starts with 05.1, *Adjusted trend*.

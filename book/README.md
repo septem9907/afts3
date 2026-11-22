@@ -78,5 +78,8 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | **Part IV** | **Carry and combining strategies** | | |
 | 04.1 | [Futures curves and carry](04_1_futures_curves_and_carry.ipynb) | 10 | `chapter10.py` |
 | 04.2 | [Combining trend and carry](04_2_combining_trend_and_carry.ipynb) | 11 | `chapter11.py` (compared with `chapter9.py`, `chapter10.py`) |
+| 04.3 | [Dynamically allocating between strategies](04_3_dynamically_allocating_between_strategies.ipynb) | 16 | `chapter16.py` |
+| **Part V** | **Improving forecasts** | | |
+| 05.1 | [Adjusted trend](05_1_adjusted_trend.ipynb) | 12 | `chapter12.py` |
 
 _Rows are added here as notebooks are written._
