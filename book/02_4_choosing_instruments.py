@@ -397,7 +397,6 @@ fixed = pd.read_parquet(GOLDEN / "4-selection@BUG-012" / "steps.parquet")
 three = ["NASDAQ", "BUND", "SOYBEAN"]
 w3 = portfolio_weights(three, corr)
 print(w3.to_dict())
-print("original's SR for this portfolio:", original.loc[2, "sr"].round(4))
 
 # %%
 sr_bug = None  # TODO: sum(w_i * (0.4 - cost_i)) / (w @ rho @ w)
