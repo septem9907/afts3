@@ -5,7 +5,12 @@ import pytest
 from afts3.backtest.engine import run_backtest
 from afts3.config.models import StrategyConfig
 from afts3.forecasts.registry import RuleInputs, Universe, get_rule
-from afts3.forecasts.rules.cross_sectional import cross_sectional_momentum
+from afts3.forecasts.rules.carry import carry_forecast
+from afts3.forecasts.rules.cross_sectional import (
+    cross_sectional_carry,
+    cross_sectional_momentum,
+    median_class_carry,
+)
 from afts3.forecasts.rules.prices import (
     asset_class_price,
     asset_class_trend,
@@ -125,3 +130,125 @@ def test_cross_sectional_single_member_class(fake_repo):
         # the zero relative price becomes NaN, so the forecast is all NaN (or 0)
         assert (forecast.isna() | (forecast == 0)).all()
         assert np.isfinite(result.instrument_returns[code].dropna()).all()
+
+
+# ------------------------------------------------------- cross-sectional carry (ch20)
+
+
+def _carry_frame(carry_price: float, n: int = 10) -> pd.DataFrame:
+    idx = pd.date_range("2020", periods=n, freq="B")
+    return pd.DataFrame(
+        {
+            "price": 100.0,
+            "carry": carry_price,
+            "price_contract": pd.array([20200300] * n, "Int64"),
+            "carry_contract": pd.array([20200600] * n, "Int64"),
+        },
+        index=idx,
+    )
+
+
+def _carry_universe(carries: dict[str, pd.DataFrame], classes: dict[str, str]):
+    members = {}
+    for code, frame in carries.items():
+        price = frame["price"]
+        # 10% annual vol on price 100: 10 points, so 1 point of carry = -0.4 a year
+        vol = VolEstimate(pd.Series(0.1, price.index), price, True, True)
+        members[code] = RuleInputs(price, price, vol, frame, code=code)
+    universe = Universe(members, classes)
+    return {
+        code: RuleInputs(
+            m.adjusted_price,
+            m.current_price,
+            m.vol,
+            m.carry,
+            code=code,
+            universe=universe,
+        )
+        for code, m in members.items()
+    }, universe
+
+
+def test_cross_sectional_carry_registered_with_needs():
+    assert get_rule("cross_sectional_carry").needs == frozenset({"carry", "universe"})
+
+
+def test_cross_sectional_carry_two_members_antisymmetric():
+    rng = np.random.default_rng(5)
+    idx = pd.date_range("2020", periods=300, freq="B")
+    frames = {}
+    for code, drift in (("A", 0.2), ("B", 0.7)):
+        price = pd.Series(100 + np.cumsum(rng.normal(0, 0.5, 300)), idx)
+        frames[code] = pd.DataFrame(
+            {
+                "price": price,
+                "carry": price + rng.normal(drift, 0.3, 300),
+                "price_contract": pd.array([20200300] * 300, "Int64"),
+                "carry_contract": pd.array([20200600] * 300, "Int64"),
+            },
+            index=idx,
+        )
+    inputs, _ = _carry_universe(frames, {"A": "x", "B": "x"})
+    a = get_rule("cross_sectional_carry").func(inputs["A"], span=30)
+    b = get_rule("cross_sectional_carry").func(inputs["B"], span=30)
+    assert a.notna().sum() > 100
+    np.testing.assert_allclose(a.to_numpy(), -b.to_numpy(), atol=1e-9, equal_nan=True)
+
+
+def test_cross_sectional_carry_pins_bug_018_behaviour_on_hand_values():
+    # forecasts x30: A = -12, B = -20 (capped from -24), C = +20 (capped from +24)
+    inputs, _ = _carry_universe(
+        {"A": _carry_frame(101.0), "B": _carry_frame(102.0), "C": _carry_frame(98.0)},
+        {"A": "x", "B": "x", "C": "x"},
+    )
+    # BUG-018 (open): the median of the capped forecasts is -12, so A is exactly 0
+    # (NaN); B is -20 - (-12) = -8 and C is 20 - (-12) = 32, each times 50, uncapped
+    a = cross_sectional_carry(inputs["A"], span=5)
+    b = cross_sectional_carry(inputs["B"], span=5)
+    c = cross_sectional_carry(inputs["C"], span=5)
+    assert a.isna().all()
+    assert b.tolist() == pytest.approx([-8.0 * 50] * 10)
+    assert c.tolist() == pytest.approx([32.0 * 50] * 10)
+    # an explicit scalar replaces the default 50
+    custom = cross_sectional_carry(inputs["B"], span=5, scalar=2.0)
+    assert custom.tolist() == pytest.approx([-16.0] * 10)
+
+
+def test_median_class_carry_uses_span():
+    rng = np.random.default_rng(8)
+    n = 200
+    idx = pd.date_range("2020", periods=n, freq="B")
+    frames = {}
+    for code, drift in (("A", 0.1), ("B", 0.5), ("C", 0.9)):
+        price = pd.Series(100 + np.cumsum(rng.normal(0, 0.5, n)), idx)
+        frames[code] = pd.DataFrame(
+            {
+                "price": price,
+                "carry": price + rng.normal(drift, 0.4, n),
+                "price_contract": pd.array([20200300] * n, "Int64"),
+                "carry_contract": pd.array([20200600] * n, "Int64"),
+            },
+            index=idx,
+        )
+    inputs, universe = _carry_universe(frames, {"A": "x", "B": "x", "C": "y"})
+    fast = median_class_carry(universe, "A", span=5)
+    slow = median_class_carry(universe, "A", span=90)
+    assert not np.allclose(fast.dropna(), slow.dropna())
+    # the median is over the class peers' own capped carry forecasts, itself included
+    expected = pd.concat(
+        [carry_forecast(inputs[c], span=5) for c in ("A", "B")], axis=1
+    ).median(axis=1)
+    pd.testing.assert_series_equal(fast, expected)
+
+
+def test_cross_sectional_carry_needs_carry_and_universe():
+    inputs, _ = _carry_universe({"A": _carry_frame(101.0)}, {"A": "x"})
+    own = inputs["A"]
+    with pytest.raises(ValueError, match="carry"):
+        cross_sectional_carry(
+            RuleInputs(own.adjusted_price, own.current_price, own.vol)
+        )
+    with pytest.raises(ValueError, match="universe"):
+        cross_sectional_carry(
+            RuleInputs(own.adjusted_price, own.current_price, own.vol, own.carry)
+        )

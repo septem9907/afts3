@@ -36,7 +36,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-001 | chapter1.py:88 | `quant_ratio_lower` computed with the upper-ratio function | fixed |
 | BUG-002 | chapter1.py:190 | `demeaned_remove_zeros` mutates its input | fixed |
 | BUG-003 | chapter12.py:182, 195, 212 | `current_prices=` / `current_prices_dict=` passed to functions that have no such parameter | fixed |
-| BUG-004 | chapter10.py:166 (used by chapter13.py:33 import, :147 call; chapter16 through chapter11), chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10, ch13, ch15, ch16) |
+| BUG-004 | chapter10.py:166 (used by chapter13.py:33 import, :147 call; chapter16 through chapter11; chapter20 through `calculate_forecast_for_carry`), chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10, ch13, ch15, ch16, ch20) |
 | BUG-005 | chapter16.py:150 | `ewm(30)` passes 30 as `com`, not span | fixed |
 | BUG-006 | chapter15.py:62, chapter26.py:471 | `ewm(5)` passes 5 as `com`, not span | open (ch15: `com=5` kept) |
 | BUG-007 | chapter15.py:53-64, 99-112 | seasonal adjustment uses full-sample (forward-looking) average | kept (causal option `lookahead=False`) |
@@ -49,6 +49,8 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-014 | chapter4_handcrafting.py:76-94 | `sch.distance.pdist` fails on modern scipy, bare `except` returns equal weights | fixed |
 | BUG-015 | chapter4_static_instrument_selection.py:21-45, 268-290, 349 | selection crashes with opaque errors when no instrument passes minimum capital or every instrument is chosen | fixed |
 | BUG-016 | chapter13.py:193 | `get_attenuation(scaled_forecast)`: the vol regime is measured on the forecast, not on volatility | fixed |
+| BUG-017 | chapter20.py:131-142 (runner) | `calculate_forecast_from_function` pops `scalar` and never forwards it, so rules with a default scalar scale twice (chapters 22-24) | fixed (effects: chapters 22-24, Tasks 8-9) |
+| BUG-018 | chapter20.py:145-167 | relative carry multiplies the difference of two already x30-scaled, +-20-capped carry forecasts by 50 | open (fix fails the scale test; original kept) |
 | BUG-020 | chapter16.py:143-155 | allocation weight of day t is applied to day t's returns (same-day look-ahead) | fixed |
 | BUG-021 | chapter17.py:58-65 (-> chapter18, chapter19) | EWMAC of a normalised price (units of 100 x daily vol) divided by the instrument's price-point vol: forecast size depends on the price level | open |
 | NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate) | kept |
@@ -118,14 +120,14 @@ reference.
 **Intended behaviour:** Smooth carry with the span given (the variable is named `span`).
 **Root cause:** Missing `span=` keyword.
 **Resolution:** fixed (chapter10.py:166, chapter13 through the same function, and chapter15.py:221)
-**Fix location:** `afts3.forecasts.rules.carry.smoothed_carry` (chapter 10); chapter 13's `carry` rule uses it unchanged. The `13@BUG-004+BUG-016` harness patches `calculate_smoothed_carry` in every module namespace that imported it (chapter13 does `from chapter10 import calculate_smoothed_carry`). Chapter 16's two legs call the same function through chapter11's `calculate_forecast`, so the `16@BUG-004+BUG-005+BUG-020` harness applies the same patch (`_with_bug_004_fix`); the port's `carry` rule is used unchanged by the carry leg. Chapter 15's smoothing is inline in its `__main__` (`seasonally_adj_carry.ewm(span)`, span = 20), so there is no function to patch: the `15@BUG-004` harness reproduces `__main__` with `ewm(span=span)`; the port's `seasonal_carry` rule uses `span=`.
+**Fix location:** `afts3.forecasts.rules.carry.smoothed_carry` (chapter 10); chapter 13's `carry` rule uses it unchanged. The `13@BUG-004+BUG-016` harness patches `calculate_smoothed_carry` in every module namespace that imported it (chapter13 does `from chapter10 import calculate_smoothed_carry`). Chapter 16's two legs call the same function through chapter11's `calculate_forecast`, so the `16@BUG-004+BUG-005+BUG-020` harness applies the same patch (`_with_bug_004_fix`); the port's `carry` rule is used unchanged by the carry leg. Chapter 20's `relative_carry` and its median helpers reach it through `chapter10.calculate_forecast_for_carry`; the `20@BUG-004` harness applies the same patch (`_with_bug_004_fix`) and the port's `cross_sectional_carry` builds on the fixed `carry_forecast`. Chapter 15's smoothing is inline in its `__main__` (`seasonally_adj_carry.ewm(span)`, span = 20), so there is no function to patch: the `15@BUG-004` harness reproduces `__main__` with `ewm(span=span)`; the port's `seasonal_carry` rule uses `span=`.
 **Test:** `test_smoothed_carry_uses_span`, `test_seasonal_carry_uses_span`
 **Effect on results:** The original's positional `ewm(span)` is `com=span`, an effective span of
 `2*span + 1`, so its carry smoothing is about twice as slow as intended; fixed results differ. Aggregate Sharpe ratio, original (`tests/fixtures/golden/10`) vs fixed
 (`10@BUG-004`): recipe 10 (carry) 0.1774 vs 0.1671; recipe 11 (trend and carry) 0.3699 vs 0.3707.
 Annualised mean 4.05% vs 3.82% (recipe 10) and 8.06% vs 8.08% (recipe 11). Aggregate maximum
 drawdown for recipe 10: 1.595 vs 1.241. The port matches the `@BUG-004` fixtures. Recipe 13 inherits the same effect inside
-its carry rule; its combined effect with BUG-016 is given under BUG-016. Recipe 16's carry leg (SP500 and GAS, rules carry 5/20/60/120, aggregate) with the fix, original (`tests/fixtures/golden/16`) vs fixed (`16@BUG-004+BUG-005+BUG-020`): Sharpe ratio 0.1696 vs 0.1704, maximum drawdown 1.776 vs 1.299; the trend leg is unaffected. Recipe 15 has no backtest, so no Sharpe ratio: the effect is on the forecast. EUROSTX `capped_carry`, original (`tests/fixtures/golden/15`) vs fixed (`15@BUG-004`): mean absolute forecast 6.464 vs 6.521, correlation of the two series 0.9636.
+its carry rule; its combined effect with BUG-016 is given under BUG-016. Recipe 16's carry leg (SP500 and GAS, rules carry 5/20/60/120, aggregate) with the fix, original (`tests/fixtures/golden/16`) vs fixed (`16@BUG-004+BUG-005+BUG-020`): Sharpe ratio 0.1696 vs 0.1704, maximum drawdown 1.776 vs 1.299; the trend leg is unaffected. Recipe 15 has no backtest, so no Sharpe ratio: the effect is on the forecast. EUROSTX `capped_carry`, original (`tests/fixtures/golden/15`) vs fixed (`15@BUG-004`): mean absolute forecast 6.464 vs 6.521, correlation of the two series 0.9636. Recipe 20 (cross-sectional carry, aggregate of SP500, EUROSTX, US10, US2), original (`tests/fixtures/golden/20`) vs fixed (`20@BUG-004`, BUG-018 left open): Sharpe ratio -0.2558 vs -0.2277 (US10 0.1183 vs 0.0576, US2 -0.3695 vs -0.2440, EUROSTX 0.2676 vs 0.2040, SP500 -0.2258 vs -0.2027); the port matches `20@BUG-004`.
 
 ### BUG-005 - ewm(30) in weighting smoothing
 **Location:** `chapter16.py:150` (`clipped_weighting.ewm(30).mean()`); AFTS chapter 16.
@@ -253,6 +255,34 @@ uses this capital definition.
 **Resolution:** fixed
 **Fix location:** `afts3.forecasts.rules.regime.vol_attenuation(vol)` takes only the vol series (`inputs.vol.values`, the annualised percentage vol); `ewmac_vol_regime` and `carry_vol_regime` use it. Test: `test_attenuation_uses_vol` (`tests/unit/test_regime.py`); recipe 13 matches the `13@BUG-004+BUG-016` golden and differs from `13` in `forecast__gas`.
 **Effect on results:** Fixed results differ. Aggregate Sharpe ratio, original (`tests/fixtures/golden/13`) vs port (`13@BUG-004+BUG-016`, which also carries the BUG-004 fix for the carry rule): 0.4333 vs 0.4770 (SP500 0.1638 vs 0.2433, GAS 0.4729 vs 0.4679).
+
+### BUG-017 - the chapter 20 runner never forwards the rule's scalar
+**Location:** `chapter20.py:131-142` (`calculate_forecast_from_function`); AFTS chapter 20 (the runner is reused by chapters 22, 23 and 24).
+**Symptom:** The runner pops `scalar` from the rule dict, calls `rule_function(...)` with the remaining arguments and multiplies the result by `scalar`. A rule function that has its own scalar parameter (`value`, `accel`, `skew`) never receives it, so it scales with its default internally and the runner scales again by the dict's value. `breakout` has no internal scalar and is unaffected; `relative_carry` (chapter 20) has no scalar parameter, so the runner's x50 is its only scaling.
+**Intended behaviour:** A forecast scaled once, by the scalar the rule dict names (the dict names the scalar next to each rule's parameters, e.g. `dict(function=relative_carry, span=90, scalar=50)`).
+**Root cause:** `rule_copy.pop("scalar")` removes the key before `**rule_args` is built.
+**Resolution:** fixed: in the port each rule takes `scalar: float | None = None` and applies it once, inside the rule. Chapter 20's `cross_sectional_carry(inputs, span=90, scalar=None)` is the first (default 50; the runner's x50 is that scalar).
+**Fix location:** the rule registry and engine replace the runner (`calculate_forecast_from_function` maps to `replaced`); the rules of chapters 22-24 carry the scalar parameter (Tasks 8-9). `test_cross_sectional_carry_pins_bug_018_behaviour_on_hand_values` pins the scalar override for chapter 20.
+**Effect on results:** none for chapter 20 (`relative_carry` has no internal scalar). Effects on chapters 22-24: see chapters 22-24 (Tasks 8-9).
+
+### BUG-018 - relative carry scales a difference of capped forecasts by 50
+**Location:** `chapter20.py:145-167` (`relative_carry`; median helpers at `:170-205`), recipe 20 `list_of_rules = [dict(function=relative_carry, span=90, scalar=50)]` at the `__main__` block; AFTS chapter 20.
+**Symptom:** `relative_carry` starts from `calculate_forecast_for_carry`, which already multiplies the smoothed vol-adjusted carry by 30 and caps it at +-20, subtracts the class median of the same capped forecasts, and the runner multiplies the difference (range +-40) by 50 again. The pre-cap forecast has a mean absolute value of 125-175 and the combined forecast is capped at +-20, so it is saturated for most dates. The median helpers also drop the rule's `span` (their default of 90 equals the recipe's, so no effect here).
+**Intended behaviour:** Unclear. The book's forecast scalars target an average absolute forecast of 10. The candidate fix is 50 x (own smoothed vol-adjusted carry - class median of the smoothed vol-adjusted carry), capped at +-20 (exact zeros -> NaN kept).
+**Root cause:** The scalar 50 is applied on top of a forecast that is already scaled and capped.
+**Resolution:** open: the original behaviour is kept. The candidate fails the scale test (m3 decision rule: adopt only if the mean absolute pre-cap forecast lies in [5, 20] for every instrument while the original lies outside it for at least one): the fix gives 4.16 for SP500 and EUROSTX, below 5.
+**Scale test** (mean absolute rule forecast before any cap over non-NaN dates; both columns with BUG-004 fixed, from the `20@BUG-004` and `20@BUG-004+BUG-018` set-ups):
+
+| instrument | original (non-NaN dates) | candidate fix (non-NaN dates) |
+|---|---|---|
+| SP500 | 124.68 (2230) | 4.16 (2230) |
+| EUROSTX | 124.68 (2230) | 4.16 (2230) |
+| US10 | 175.08 (5087) | 10.31 (5874) |
+| US2 | 175.08 (5087) | 10.31 (5874) |
+
+(Two-member classes: the median is the mean, so the two members of a class are exact opposites.) The original is outside [5, 20] everywhere; the candidate is outside it for the two equity instruments, so it is not adopted.
+**Fix location:** none. `afts3.forecasts.rules.cross_sectional.cross_sectional_carry` keeps the original behaviour (own `carry_forecast` minus `median_class_carry`, zeros -> NaN, x50, no rule-level cap; the combined forecast is capped by the engine), with `span` forwarded to the median. Test: `test_cross_sectional_carry_pins_bug_018_behaviour_on_hand_values`. Recipe 20 matches `20@BUG-004` and differs from `20` in `forecast__us10`.
+**Effect on results:** Aggregate Sharpe ratio: original (`tests/fixtures/golden/20`) -0.2558; BUG-004 only (`20@BUG-004`, the port) -0.2277; BUG-004 and the BUG-018 candidate (`20@BUG-004+BUG-018`) -0.2516 (EUROSTX 0.1442, SP500 -0.1140, US10 -0.2000, US2 0.0617).
 
 ### BUG-020 - allocation weight uses the same day's returns
 **Location:** `chapter16.py:143-155`; AFTS chapter 16.

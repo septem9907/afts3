@@ -16,18 +16,21 @@ from afts3.data.parquet import ParquetRepository
 from tests.golden import assert_matches_golden, load_golden
 
 RECIPES_MATCHING_ORIGINAL = ["12", "14", "17", "18", "19"]
-# BUG-004 (carry span), BUG-016 (regime measured on vol, not forecast), BUG-005 and
+# BUG-004 (carry span; recipe 20 keeps BUG-018 open, so only BUG-004 differs),
+# BUG-016 (regime measured on vol, not forecast), BUG-005 and
 # BUG-020 (allocation smoothing span and same-day weight)
 RECIPES_WITH_FIX: dict[str, str] = {
     "13": "13@BUG-004+BUG-016",
     "15": "15@BUG-004",
     "16": "16@BUG-004+BUG-005+BUG-020",
+    "20": "20@BUG-004",
 }
 # the output whose difference from the unfixed original proves the fix matters
 FIX_OUTPUT = {
     "13": "forecast__gas",
     "15": "capped_carry",
     "16": "perc_return_allocated",
+    "20": "forecast__us10",
 }
 SKIP = {"quant_ratio_lower"}  # BUG-001: the original reports the upper ratio
 

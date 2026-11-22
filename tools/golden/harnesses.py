@@ -34,6 +34,12 @@ BUG_010_FX = (
     "`create_fx_series_given_adjusted_prices` is unchanged"
 )
 
+CH20_GLOBAL = (
+    "module global chapter20 reads but defines only in its `__main__` is set on the "
+    "module: `asset_class_groupings = dict(bonds=['us2', 'us10'], "
+    "stocks=['sp500', 'eurostx'])`"
+)
+
 WORKAROUNDS: dict[str, list[str]] = {
     "3": [
         "chapter3 __main__ references undefined `instrument_risk_ann_perc[-1]` "
@@ -61,6 +67,22 @@ WORKAROUNDS: dict[str, list[str]] = {
     "17": [],
     "18": [BUG_010_FX],
     "19": [BUG_010_FX],
+    "20": [BUG_010_FX, CH20_GLOBAL],
+    "20@BUG-004": [
+        BUG_010_FX,
+        CH20_GLOBAL,
+        "BUG-004 fix applied (chapter10.calculate_smoothed_carry, also in the "
+        "chapter20 namespace)",
+    ],
+    "20@BUG-004+BUG-018": [
+        BUG_010_FX,
+        CH20_GLOBAL,
+        "BUG-004 fix applied (chapter10.calculate_smoothed_carry, also in the "
+        "chapter20 namespace)",
+        "BUG-018 fix applied (`relative_carry` differences the smoothed "
+        "vol-adjusted carry against its class median; the runner's x50 and the "
+        "combined cap at +-20 follow unchanged; `span` forwarded to the median)",
+    ],
     "15": [],
     "15@BUG-004": [
         "BUG-004 fix applied (the inline `ewm(span)` of chapter15 `__main__` becomes "
@@ -702,6 +724,100 @@ def harness_19():
     return _forecast_recipe(s, prices)
 
 
+def _chapter20_setup() -> tuple[_Setup, list]:
+    """Chapter 20 set-up: the four-instrument universe and the rule list."""
+    import chapter20
+
+    # module global chapter20 reads but defines only in its __main__
+    chapter20.asset_class_groupings = ASSET_CLASS_GROUPINGS
+    s = _universe_setup()
+    rules = [dict(function=chapter20.relative_carry, span=90, scalar=50)]
+    return s, rules
+
+
+def _apply_bug_018_fix() -> None:
+    """Monkeypatch chapter20.relative_carry to difference the smoothed carry.
+
+    BUG-018: the original differences two forecasts that are already x30 scaled and
+    capped at +-20 and the runner then multiplies by 50. The patched function
+    returns own smoothed vol-adjusted carry minus the class median of the same
+    (zeros -> NaN as in the original); the runner's x50 and the combined cap at
+    +-20 then give 50 x difference, capped. The span is forwarded to the median.
+    """
+    import chapter10
+    import chapter18
+    import chapter20
+
+    def median_smoothed(instrument_code, std_dev_dict, carry_prices_dict, span):
+        asset_class = chapter18.get_asset_class_for_instrument(
+            instrument_code, asset_class_groupings=chapter20.asset_class_groupings
+        )
+        members = chapter20.asset_class_groupings[asset_class]
+        smoothed = [
+            chapter10.calculate_smoothed_carry(
+                stdev_ann_perc=std_dev_dict[code],
+                carry_price=carry_prices_dict[code],
+                span=span,
+            )
+            for code in members
+        ]
+        return pd.concat(smoothed, axis=1).median(axis=1)
+
+    def relative_carry(
+        instrument_code, adjusted_prices_dict, std_dev_dict, carry_prices_dict, span=90
+    ):
+        smoothed = chapter10.calculate_smoothed_carry(
+            stdev_ann_perc=std_dev_dict[instrument_code],
+            carry_price=carry_prices_dict[instrument_code],
+            span=span,
+        )
+        median = median_smoothed(instrument_code, std_dev_dict, carry_prices_dict, span)
+        relative = smoothed - median.reindex(smoothed.index).ffill()
+        relative[relative == 0] = np.nan
+        return relative
+
+    chapter20.relative_carry = relative_carry
+
+
+def harness_20():
+    import chapter8
+    import chapter20
+
+    s, rules = _chapter20_setup()
+    position = chapter20.calculate_position_dict_with_forecast_from_function_applied(
+        adjusted_prices_dict=s.adjusted,
+        carry_prices_dict=s.carry,
+        std_dev_dict=s.std_dev,
+        average_position_contracts_dict=s.average_position,
+        list_of_rules=rules,
+    )
+    forecast = {
+        code: chapter20.calculate_combined_forecast_from_functions(
+            instrument_code=code,
+            adjusted_prices_dict=s.adjusted,
+            std_dev_dict=s.std_dev,
+            carry_prices_dict=s.carry,
+            list_of_rules=rules,
+        )
+        for code in s.codes
+    }
+    buffered = chapter8.apply_buffering_to_position_dict(
+        position_contracts_dict=position,
+        average_position_contracts_dict=s.average_position,
+    )
+    return s.collect(
+        position=position,
+        returns=s.returns_with_costs(buffered),
+        buffered=buffered,
+        forecast=forecast,
+    )
+
+
+def harness_20_bug_018():
+    _apply_bug_018_fix()
+    return harness_20()
+
+
 def harness_13():
     import chapter8
     import chapter13
@@ -1079,6 +1195,7 @@ HARNESSES["13"] = harness_13
 HARNESSES["17"] = harness_17
 HARNESSES["18"] = harness_18
 HARNESSES["19"] = harness_19
+HARNESSES["20"] = harness_20
 HARNESSES["14"] = harness_14
 HARNESSES["15"] = harness_15
 HARNESSES["15@BUG-004"] = lambda: harness_15(ewm_span_fixed=True)
@@ -1093,3 +1210,5 @@ HARNESSES["correlation"] = harness_correlation
 HARNESSES["4-handcrafting"] = harness_4_handcrafting
 HARNESSES["4-selection"] = harness_4_selection
 HARNESSES["4-selection@BUG-012"] = _with_bug_012_fix(harness_4_selection)
+HARNESSES["20@BUG-004"] = _with_bug_004_fix(harness_20)
+HARNESSES["20@BUG-004+BUG-018"] = _with_bug_004_fix(harness_20_bug_018)

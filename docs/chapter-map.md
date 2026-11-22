@@ -492,6 +492,20 @@ Recipe `19` (BUG-010 FX workaround in the golden harness). A one-member asset cl
 | `calculate_relative_price_dict` | `afts3.forecasts.rules.cross_sectional.cross_sectional_momentum` | merged | The rule builds the relative price per instrument from the universe; the engine holds the dict loop. |
 | `relative_price_for_instrument` | `afts3.forecasts.rules.prices.relative_price` | renamed | Class price aligned with `align_to_index` instead of `reindex(...).ffill()`. |
 
+## chapter20.py
+
+Recipe `20` (BUG-010 FX workaround and the `asset_class_groupings` module global in the golden harness). The rule dict's `span` is forwarded to the class median (the original's median helpers drop it and default to 90, an identity at the recipe's span 90). BUG-018 stays open: the original scaling is kept. The four `calculate_*` runner functions are replaced by the rule registry and the staged engine; BUG-017 (the runner never forwards `scalar`) is logged here because this file owns the runner.
+
+| original | new | change | notes |
+|---|---|---|---|
+| `calculate_position_dict_with_forecast_from_function_applied` | `afts3.backtest.engine.run_backtest` | replaced | Dict loops live in the engine. |
+| `calculate_position_with_forecast_applied_from_function` | `afts3.backtest.engine.run_backtest` | replaced | Position from the combined forecast: `compute_positions`. |
+| `calculate_combined_forecast_from_functions` | `afts3.backtest.engine.run_backtest` | replaced | Equal weights, FDM and cap in `combine_forecasts`. |
+| `calculate_forecast_from_function` | `afts3.forecasts.registry.register` | replaced | The registry calls each rule with its parameters; the scalar is a rule parameter (BUG-017). |
+| `relative_carry` | `afts3.forecasts.rules.cross_sectional.cross_sectional_carry` | renamed | BUG-004 fixed through `carry_forecast`; BUG-018 open. |
+| `median_carry_for_instrument_in_asset_class` | `afts3.forecasts.rules.cross_sectional.median_class_carry` | merged | The asset class comes from the universe, not a global dict. |
+| `median_carry_for_asset_class` | `afts3.forecasts.rules.cross_sectional.median_class_carry` | renamed | `span` forwarded. |
+
 ## Reverse index (new module to chapters)
 
 Which original files each new module serves, for going from the new code back to the book. Not a per-file section; `tests/traceability/test_chapter_map.py` checks it against the per-file sections.
@@ -500,15 +514,15 @@ Which original files each new module serves, for going from the new code back to
 |---|---|
 | `afts3.analytics.returns` | chapter1, chapter4 |
 | `afts3.analytics.stats` | chapter1 |
-| `afts3.backtest.engine` | chapter4, chapter5, chapter6, chapter7, chapter8, chapter9, chapter10, chapter11, chapter12, chapter13, chapter14, chapter17, chapter18 |
+| `afts3.backtest.engine` | chapter4, chapter5, chapter6, chapter7, chapter8, chapter9, chapter10, chapter11, chapter12, chapter13, chapter14, chapter17, chapter18, chapter20 |
 | `afts3.backtest.pnl` | chapter5 |
 | `afts3.config.models` | chapter4, chapter10, chapter13 |
 | `afts3.constants` | chapter1 |
 | `afts3.data.parquet` | chapter1, chapter4, chapter10 |
 | `afts3.forecasts.combine` | chapter9, chapter10, chapter11, chapter12, chapter13 |
-| `afts3.forecasts.registry` | chapter11, chapter18 |
+| `afts3.forecasts.registry` | chapter11, chapter18, chapter20 |
 | `afts3.forecasts.rules.carry` | chapter10, chapter15 |
-| `afts3.forecasts.rules.cross_sectional` | chapter19 |
+| `afts3.forecasts.rules.cross_sectional` | chapter19, chapter20 |
 | `afts3.forecasts.rules.prices` | chapter14, chapter17, chapter18, chapter19 |
 | `afts3.forecasts.rules.regime` | chapter13 |
 | `afts3.forecasts.rules.trend` | chapter5, chapter6, chapter7, chapter12 |
@@ -526,7 +540,6 @@ Which original files each new module serves, for going from the new code back to
 
 ## Not yet ported
 
-- chapter20.py
 - chapter21.py
 - chapter22.py
 - chapter23.py
