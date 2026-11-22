@@ -46,7 +46,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-011 | chapter1.py:206 | recipe 1 divides day-t P&L by day-t notional instead of day t-1 | open |
 | BUG-012 | chapter4_static_instrument_selection.py:255 | portfolio SR divides by variance, not standard deviation | fixed |
 | BUG-013 | chapter4_static_instrument_selection.py:294, chapter4_handcrafting.py, correlation_estimate.py | `list(set(...))` ordering depends on the string hash seed | fixed |
-| BUG-014 | chapter4_handcrafting.py:76 | `sch.distance.pdist` fails on modern scipy, bare `except` returns equal weights | fixed |
+| BUG-014 | chapter4_handcrafting.py:76-94 | `sch.distance.pdist` fails on modern scipy, bare `except` returns equal weights | fixed |
 | NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate) | kept |
 | NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
 | NOTE-003 | `instrument_config.csv` | ETHANOL `SR_cost` = 14.38 is an outlier | kept |
@@ -205,11 +205,11 @@ uses this capital definition.
 **Root cause:** Iterating a `set` of strings.
 **Resolution:** fixed
 **Fix location:** Input (catalogue / column) order is kept and ties go to the first position: `afts3.portfolio.selection` (`choose_next_instrument`, `select_first_instrument`), `afts3.portfolio.correlation.covariance_from_correlation`, `afts3.portfolio.handcrafting.handcraft_weights`. The golden masters were generated with `PYTHONHASHSEED=0`. Covered by the golden-master regression tests in `tests/regression/test_recipes_portfolio.py`.
-**Effect on results:** None on the real data (no SR ties observed; weights and covariances are compared by label, so column order does not matter).
+**Effect on results:** None observed with `PYTHONHASHSEED=0` (no SR ties on the real data; weights and covariances are compared by label, so column order does not matter).
 
 ### BUG-014 - handcrafting clustering silently falls back to equal weights
-**Location:** `chapter4_handcrafting.py:76` (`get_list_of_clusters_for_correlation_matrix`); AFTS chapter 4.
-**Symptom:** The function calls `sch.distance.pdist` (`scipy.cluster.hierarchy.distance`), which modern scipy no longer exposes. The call sits inside a bare `except:` that falls back to the arbitrary split, so on current scipy the original never clusters and returns equal weights (0.0625 for each of 16 instruments).
+**Location:** `chapter4_handcrafting.py:76-86` (bare `except:` at line 84 in `get_list_of_clusters_for_correlation_matrix`) and line 94 (`sch.distance.pdist` in `get_list_of_clusters_for_correlation_matrix_as_np`); AFTS chapter 4.
+**Symptom:** `get_list_of_clusters_for_correlation_matrix_as_np` calls `sch.distance.pdist` (`scipy.cluster.hierarchy.distance`), which modern scipy no longer exposes. The caller wraps it in a bare `except:` that falls back to the arbitrary split, so on current scipy the original never clusters and returns equal weights (0.0625 for each of 16 instruments).
 **Intended behaviour:** Cluster by correlation distance as in the book; the fallback is only for failures to produce two clusters. Fixed weights match the original docstring (e.g. US10 0.125, CAC 0.015625).
 **Root cause:** Removed scipy attribute hidden by a bare `except:`.
 **Resolution:** fixed

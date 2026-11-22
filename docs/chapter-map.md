@@ -341,7 +341,7 @@ First used by chapter 25 (recipe `correlation`).
 | `get_values_for_date_as_dict` | `afts3.portfolio.correlation.covariance_matrices` | merged | Volatility row before the date is read with `_value_before`. |
 | `get_row_of_series_before_date` | `afts3.portfolio.correlation._value_before` | replaced | Private helper; NaN when nothing precedes the date. |
 | `get_max_index_before_datetime` | `afts3.portfolio.correlation._value_before` | replaced | Index count before the date (`index < date`) instead of a hand-written max search. |
-| `get_common_index` | `afts3.portfolio.correlation.weekly_index` | merged | Common index logic lives in `weekly_index`. |
+| `get_common_index` | — | dropped | Un-resampled common index used only by `chapter25objects_and_functions` (dynamic optimisation); reintroduced when chapter 25 is ported in M4. |
 | `get_common_weekly_index` | `afts3.portfolio.correlation.weekly_index` | renamed |  |
 | `calculate_covariance_given_correlation_and_stdev` | `afts3.portfolio.correlation.covariance_from_correlation` | renamed | BUG-013: no `list(set(...))`; matrix order follows the correlation columns. |
 | `sigma_from_corr_and_std` | `afts3.portfolio.correlation.covariance_from_correlation` | merged | `diag(sigma) * corr * diag(sigma)`. |
@@ -353,7 +353,7 @@ Recipe `4-handcrafting`.
 | original | new | change | notes |
 |---|---|---|---|
 | `PRINT_TRACE` | `afts3.portfolio.handcrafting.handcraft_weights` | replaced | Module flag replaced by the `trace` argument (a list that collects each split). |
-| `correlationEstimate` | `afts3.portfolio.handcrafting.cluster_in_two` | replaced | Labelled `pd.DataFrame` correlation matrix; the class's clustering call is `cluster_in_two`. |
+| `correlationEstimate` | `afts3.portfolio.handcrafting.cluster_in_two` | replaced | Replaced by a plain labelled `pd.DataFrame` (no wrapper class); `cluster_in_two` and `handcraft_weights` consume it directly. |
 | `cluster_correlation_matrix` | `afts3.portfolio.handcrafting.cluster_in_two` | renamed | BUG-014. |
 | `get_list_of_clusters_for_correlation_matrix` | `afts3.portfolio.handcrafting.cluster_in_two` | merged | BUG-014: `scipy.spatial.distance.pdist`, narrowed `except`. |
 | `get_list_of_clusters_for_correlation_matrix_as_np` | `afts3.portfolio.handcrafting._cluster_ids` | renamed | Linkage `complete`, cutoff `L[N-2][2] - 1e-6`, `fcluster` by distance. |
@@ -385,7 +385,7 @@ Recipe `4-selection`.
 | `risk_adjusted_cost_for_instrument` | `afts3.portfolio.selection.risk_adjusted_cost` | renamed |  |
 | `calculate_SR_for_selected_instruments` | `afts3.portfolio.selection.portfolio_sharpe` | renamed | BUG-012. |
 | `calculate_portfolio_weights` | `afts3.portfolio.selection.portfolio_weights` | renamed | Equal weights over the selected instruments, as a `pd.Series`. |
-| `check_minimum_capital_ok` | `afts3.portfolio.selection.minimum_capital_ok` | merged | Failure gives the sentinel SR `-999999999999.0`. |
+| `check_minimum_capital_ok` | `afts3.portfolio.selection.portfolio_sharpe` | merged | IDM + per-instrument minimum-capital loop; failure → `MIN_CAPITAL_FAIL_SR`. |
 | `calculate_idm` | `afts3.portfolio.correlation.diversification_multiplier` | renamed | Shared with `afts3.portfolio.selection`. |
 | `div_multiplier_from_np` | `afts3.portfolio.correlation.diversification_multiplier` | merged |  |
 | `calculate_SR_of_portfolio` | `afts3.portfolio.selection.portfolio_sharpe` | merged | BUG-012. |
