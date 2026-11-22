@@ -89,5 +89,7 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | 05.7 | [Cross-sectional carry](05_7_cross_sectional_carry.ipynb) | 20 | `chapter20.py` (with `chapter10.py`'s carry forecast) |
 | 05.8 | [Breakout](05_8_breakout.ipynb) | 21 | `chapter21.py` |
 | 05.9 | [Value](05_9_value.ipynb) | 22 | `chapter22.py` (with `chapter19.py`'s relative price, `chapter20.py`'s runner) |
+| 05.10 | [Acceleration](05_10_acceleration.ipynb) | 23 | `chapter23.py` (with `chapter7.py`'s scaled EWMAC, `chapter20.py`'s runner) |
+| 05.11 | [Skew, and Part V wrap-up](05_11_skew.ipynb) | 24 | `chapter24.py` (with `chapter20.py`'s runner); the wrap-up runs recipes 12–24 |
 
 _Rows are added here as notebooks are written._
