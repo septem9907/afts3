@@ -4,6 +4,8 @@ AFTS3 refactors Robert Carver's "Advanced Futures Trading Strategies" example co
 installable package (`src/afts3`) plus a Jupyter book (`book/`). Docs: `docs/intent`,
 `docs/spec/spec-afts3.md`, `docs/plan/plan-afts3.md`.
 
+Current status, next steps and the working method: `docs/handover/HANDOVER.md` (read it first).
+
 ## Commands
 
 ```
