@@ -19,6 +19,12 @@ import pandas as pd
 
 warnings.filterwarnings("ignore")
 
+SCIPY_DISTANCE = (
+    "`scipy.cluster.hierarchy.distance` no longer exists, so the original's bare "
+    "`except` silently falls back to the arbitrary split; harness restores "
+    "`sch.distance = scipy.spatial.distance`"
+)
+
 WORKAROUNDS: dict[str, list[str]] = {
     "3": [
         "chapter3 __main__ references undefined `instrument_risk_ann_perc[-1]` "
@@ -27,6 +33,17 @@ WORKAROUNDS: dict[str, list[str]] = {
     "2": ["harness uses `current_price.iloc[-1]` for the original `current_price[-1]`"],
     "10@BUG-004": ["BUG-004 fix applied"],
     "11@BUG-004": ["BUG-004 fix applied"],
+    "correlation": [
+        "pandas rejects `ewm(...).corr(..., ignore_na=True)`; harness drops the "
+        "`ignore_na` kwarg from `.corr` (ewm itself still gets ignore_na=True)"
+    ],
+    "4-handcrafting": ["PYTHONHASHSEED=0 (BUG-013)", SCIPY_DISTANCE],
+    "4-selection": ["PYTHONHASHSEED=0 (BUG-013)", SCIPY_DISTANCE],
+    "4-selection@BUG-012": [
+        "PYTHONHASHSEED=0 (BUG-013)",
+        SCIPY_DISTANCE,
+        "BUG-012 fix applied",
+    ],
 }
 
 
@@ -480,8 +497,169 @@ def _with_bug_004_fix(harness: Callable[[], tuple[dict, dict]]):
     return run
 
 
+# ------------------------------------------------------- correlation, chapter 4 (M2)
+
+CORRELATION_CODES = ["sp500", "eurostx", "us10", "us2"]
+
+
+def _apply_ignore_na_workaround() -> None:
+    """Drop the rejected ``ignore_na`` kwarg from ``ewm(...).corr`` (MIG-001)."""
+    import correlation_estimate
+
+    def calculate_exponential_correlations(weekly_df_of_percentage_returns):
+        return weekly_df_of_percentage_returns.ewm(
+            span=25, min_periods=3, ignore_na=True
+        ).corr(pairwise=True)
+
+    correlation_estimate.calculate_exponential_correlations = (
+        calculate_exponential_correlations
+    )
+
+
+def harness_correlation():
+    import chapter4
+    import chapter10
+    import correlation_estimate
+
+    _apply_ignore_na_workaround()
+    adjusted, current, _carry = chapter10.get_data_dict_with_carry(CORRELATION_CODES)
+    std_dev = (
+        chapter4.calculate_variable_standard_deviation_for_risk_targeting_from_dict(
+            adjusted_prices=adjusted, current_prices=current
+        )
+    )
+    weekly = correlation_estimate.get_weekly_df_of_percentage_returns(
+        adjusted_prices_dict=adjusted, current_prices_dict=current
+    )
+    cov_list = correlation_estimate.calculate_covariance_matrices(
+        adjusted_prices_dict=adjusted,
+        std_dev_dict=std_dev,
+        current_prices_dict=current,
+    )
+    names = sorted(adjusted.keys())
+    pairs = [(a, b) for i, a in enumerate(names) for b in names[i:]]
+    frames = [c.as_df() for c in cov_list.cov_list]
+    flat = pd.DataFrame(
+        {f"{a}__{b}": [float(f.loc[a, b]) for f in frames] for a, b in pairs},
+        index=pd.DatetimeIndex(cov_list.fit_dates),
+    )
+    outputs = {
+        "weekly_returns": weekly[list(adjusted.keys())].copy(),
+        "covariance_flat": flat,
+    }
+    return outputs, {"extra": {"n_fit_dates": len(cov_list.fit_dates)}}
+
+
+def _apply_scipy_distance_workaround() -> None:
+    import chapter4_handcrafting as hc
+    from scipy.spatial import distance
+
+    hc.sch.distance = distance
+
+
+def harness_4_handcrafting():
+    import chapter1
+    import chapter4_handcrafting as hc
+
+    _apply_scipy_distance_workaround()
+
+    splits: list = []
+    original = hc.cluster_correlation_matrix
+
+    def recording(corr_matrix, cluster_size=2):
+        result = original(corr_matrix, cluster_size=cluster_size)
+        splits.append(result)
+        return result
+
+    hc.cluster_correlation_matrix = recording
+    all_returns = chapter1.pd_readcsv("example_instrument_returns.csv")
+    corr_matrix = hc.correlationEstimate(all_returns.corr())
+    weights = hc.handcraftPortfolio(corr_matrix).weights()
+    series = pd.Series(dict(weights), dtype=float).sort_index()
+    rows = [("|".join(c[0]), "|".join(c[1])) for c in splits]
+    frame = pd.DataFrame(rows, columns=["first", "second"])
+    return {"weights": series, "splits": frame}, {"extra": {"n_splits": len(rows)}}
+
+
+def _selection_steps() -> pd.DataFrame:
+    import chapter1
+    import chapter4_static_instrument_selection as sel
+    from chapter4_handcrafting import correlationEstimate
+
+    _apply_scipy_distance_workaround()
+    all_returns = chapter1.pd_readcsv("example_instrument_returns.csv")
+    correlation_matrix = correlationEstimate(all_returns.corr())
+    instrument_config = pd.read_csv("instrument_config.csv", index_col="instrument")
+
+    capital = 50000000
+    risk_target = 0.2
+    approx_number_of_instruments = 5
+    approx_idm = 2.5
+    position_turnover = 5
+    pre_cost_sr = 0.4
+
+    common = dict(
+        correlation_matrix=correlation_matrix,
+        pre_cost_SR=pre_cost_sr,
+        instrument_config=instrument_config,
+        position_turnover=position_turnover,
+        capital=capital,
+        risk_target=risk_target,
+    )
+    selected = [
+        sel.select_first_static_instrument(
+            instrument_config=instrument_config,
+            position_turnover=position_turnover,
+            capital=capital,
+            risk_target=risk_target,
+            approx_IDM=approx_idm,
+            approx_number_of_instruments=approx_number_of_instruments,
+        )
+    ]
+    current_sr = sel.calculate_SR_for_selected_instruments(selected, **common)
+    max_sr = current_sr
+    steps = []
+    while current_sr > (max_sr * 0.9):
+        steps.append(("|".join(selected), float(current_sr)))  # original prints here
+        selected.append(sel.choose_next_instrument(selected, **common))
+        current_sr = sel.calculate_SR_for_selected_instruments(selected, **common)
+        if current_sr > max_sr:
+            max_sr = current_sr
+    steps.append(("|".join(selected), float(current_sr)))  # final state
+    return pd.DataFrame(steps, columns=["selected", "sr"])
+
+
+def harness_4_selection():
+    steps = _selection_steps()
+    return {"steps": steps}, {"extra": {"n_steps": len(steps)}}
+
+
+def _apply_bug_012_fix() -> None:
+    """BUG-012: the original returns a variance; take its square root."""
+    import chapter4_static_instrument_selection as sel
+
+    original = sel.calculate_expected_std_for_portfolio
+
+    def calculate_expected_std_for_portfolio(portfolio_weights, correlation_matrix):
+        return float(np.sqrt(original(portfolio_weights, correlation_matrix)))
+
+    sel.calculate_expected_std_for_portfolio = calculate_expected_std_for_portfolio
+
+
+def _with_bug_012_fix(harness: Callable[[], tuple[dict, dict]]):
+    def run() -> tuple[dict, dict]:
+        _apply_bug_012_fix()
+        return harness()
+
+    return run
+
+
 HARNESSES: dict[str, Callable[[], tuple[dict, dict]]] = {
     str(i): globals()[f"harness_{i}"] for i in range(1, 12)
 }
 HARNESSES["10@BUG-004"] = _with_bug_004_fix(harness_10)
 HARNESSES["11@BUG-004"] = _with_bug_004_fix(harness_11)
+HARNESSES["correlation"] = harness_correlation
+HARNESSES["4-handcrafting"] = harness_4_handcrafting
+HARNESSES["4-selection"] = harness_4_selection
+HARNESSES["4-selection@BUG-012"] = _with_bug_012_fix(harness_4_selection)

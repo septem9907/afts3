@@ -6,6 +6,7 @@ Usage: python tools/make_golden.py [recipes...] [--all]
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -33,7 +34,12 @@ def run_in_legacy_env(worktree: Path, recipes: list[str], out_dir: Path) -> None
         "--source", str(worktree), "--out", str(Path(out_dir).resolve()),
         *recipes,
     ]  # fmt: skip
-    result = subprocess.run(cmd, capture_output=True, text=True)
+    result = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONHASHSEED": "0"},  # BUG-013: set iteration order
+    )
     if result.returncode != 0:
         raise RuntimeError(result.stderr.strip() or result.stdout.strip())
 

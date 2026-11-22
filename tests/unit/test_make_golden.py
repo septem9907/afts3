@@ -21,3 +21,21 @@ def test_worktree_removed_on_failure(tmp_path):
         ["git", "worktree", "list"], capture_output=True, text=True
     ).stdout
     assert str(seen["worktree"]) not in listed
+
+
+def test_legacy_env_sets_hash_seed(monkeypatch, tmp_path):
+    seen = {}
+
+    def fake_run(cmd, **kwargs):
+        seen["env"] = kwargs.get("env")
+
+        class Result:
+            returncode = 0
+            stderr = stdout = ""
+
+        return Result()
+
+    monkeypatch.setattr(make_golden.subprocess, "run", fake_run)
+    make_golden.run_in_legacy_env(tmp_path, ["4-selection"], tmp_path)
+    assert seen["env"] is not None
+    assert seen["env"]["PYTHONHASHSEED"] == "0"

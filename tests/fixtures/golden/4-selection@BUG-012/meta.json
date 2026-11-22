@@ -1,0 +1,10 @@
+{
+  "generated": "2026-11-22T04:31:19+00:00",
+  "main_sha": "318bcaba95cdd86f47b867794d64f52663d724b8",
+  "pandas_version": "2.3.3",
+  "workarounds": [
+    "PYTHONHASHSEED=0 (BUG-013)",
+    "`scipy.cluster.hierarchy.distance` no longer exists, so the original's bare `except` silently falls back to the arbitrary split; harness restores `sch.distance = scipy.spatial.distance`",
+    "BUG-012 fix applied"
+  ]
+}
