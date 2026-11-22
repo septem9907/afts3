@@ -46,6 +46,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate) | kept |
 | NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
 | NOTE-003 | `instrument_config.csv` | ETHANOL `SR_cost` = 14.38 is an outlier | kept |
+| NOTE-005 | `afts3.backtest.engine` (no original) | unbuffered carry dropped the P&L of the price day after each carry-only date | fixed |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
 ## Entries
@@ -187,6 +188,29 @@ golden-master harness uses the same workaround (recorded in `tests/fixtures/gold
 **Resolution:** kept
 **Fix location:** none; passed through unchanged. Flag for Part II instrument selection.
 **Effect on results:** None yet; any cost-based instrument selection would treat ETHANOL as extremely expensive.
+
+### NOTE-005 - unbuffered carry positions on carry-only dates
+**Location:** `afts3.backtest.engine.run_backtest` (no original counterpart); AFTS chapters 10 and 11.
+**Symptom:** With a carry rule and `position_management: {method: none}`, the position is NaN on
+carry-only dates (the working index is the union of carry and price dates, NOTE-002, but the
+average position exists on price dates only). On the next price date `position.shift(1)` is NaN, so
+that day's P&L and trading cost were NaN and counted as zero in the portfolio sum. Recipe 10's
+config with `method: none` lost 249 of 10 132 SP500_micro and 272 of 8 068 GAS_US daily returns
+after the first position (aggregate annualised mean 2.44%).
+**Intended behaviour:** Every price date after the first position has a return. The originals
+always buffer when carry is used (chapters 10 and 11), and buffering holds the position across
+carry-only dates, so there is no original unbuffered reference; the buffered path loses only one
+day, as the original does.
+**Root cause:** Positions are not carried over the carry-only rows of the working index.
+**Resolution:** fixed
+**Fix location:** `afts3.backtest.engine._hold_over_unpriced_rows`, used only in the unbuffered
+path: on rows without a price the last price date's position is held. The buffered path (and the
+recipe 10/11 golden masters) is unchanged. Tests: `test_unbuffered_carry_holds_position_over_carry_only_dates`,
+`test_buffered_carry_result_unchanged` (`tests/unit/test_engine.py`, using
+`tests.fakes.CarryCalendarRepository`).
+**Effect on results:** Unbuffered carry configs only: recipe 10's config with `method: none` now
+has no missing returns (aggregate annualised mean 3.63% instead of 2.44%). No recipe or golden
+master is affected.
 
 ### MIG-001 - pandas-3 migrations (group)
 **Location:** throughout `legacy/afts_original/`.

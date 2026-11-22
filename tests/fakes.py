@@ -82,3 +82,13 @@ class FakeRepository:
         if kind == "fx":
             return ["EUR"]
         return sorted(self._daily)
+
+
+class CarryCalendarRepository(FakeRepository):
+    """Carry also stamped on some Saturdays, which have no price (as NOTE-002)."""
+
+    def carry(self, code: str) -> pd.DataFrame:
+        base = super().carry(code)
+        fridays = base.index[base.index.day_of_week == 4][::3]
+        extra = pd.DatetimeIndex(fridays + pd.Timedelta(days=1), name="date")
+        return base.reindex(base.index.union(extra)).ffill()

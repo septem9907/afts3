@@ -6,6 +6,7 @@ and P&L as the chapter 4 to 11 ``__main__`` blocks do.
 
 from dataclasses import dataclass
 
+import numpy as np
 import pandas as pd
 
 from afts3.analytics.returns import aggregate_returns, perc_returns
@@ -69,6 +70,26 @@ def _forecast(
     if config.rules[0].weight is not None:
         weights = [float(r.weight) for r in config.rules]  # type: ignore[arg-type]
     return combine_forecasts(forecasts, weights, fdm)
+
+
+def _hold_over_unpriced_rows(position: pd.Series, price_index: pd.Index) -> pd.Series:
+    """Hold the last priced row's position on rows with no price (NOTE-005).
+
+    With a carry rule the working index also has carry-only dates, where the
+    average position (price dates only) and so the position are NaN. Holding
+    the previous price date's position there keeps the next day's P&L and cost.
+    """
+    priced = position.index.isin(price_index)
+    if priced.all():
+        return position
+    rows = np.where(priced, np.arange(len(position)), -1)
+    last_priced = np.maximum.accumulate(rows)
+    values = position.to_numpy(dtype="float64")[np.maximum(last_priced, 0)]
+    return pd.Series(
+        np.where(last_priced >= 0, values, np.nan),
+        index=position.index,
+        name=position.name,
+    )
 
 
 def _frame(columns: dict[str, pd.Series]) -> pd.DataFrame:
@@ -142,7 +163,7 @@ def run_backtest(config: StrategyConfig, repo: MarketDataRepository) -> Backtest
                 position, average, config.position_management.buffer_fraction
             )
         else:
-            held = position
+            held = _hold_over_unpriced_rows(position, adjusted.index)
 
         if config.costs_enabled:
             cost = _resolve(

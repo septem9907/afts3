@@ -119,3 +119,40 @@ def test_carry_rule_runs_on_union_index(fake_repo):
     )
     r = run_backtest(cfg, fake_repo)
     assert r.forecasts is not None and r.forecasts["AAA"].notna().any()
+
+
+CARRY_CFG = {
+    **NONE_CFG,
+    "forecast_mode": "rules",
+    "rules": [{"rule": "carry", "span": 5}],
+}
+
+
+def test_unbuffered_carry_holds_position_over_carry_only_dates():
+    from tests.fakes import CarryCalendarRepository
+
+    repo = CarryCalendarRepository()
+    r = run_backtest(StrategyConfig(**CARRY_CFG), repo)
+    for code in ("AAA", "BBB"):
+        prices = repo.daily_prices(code).index
+        held = r.traded_positions[code]
+        carry_only = repo.carry(code).index.difference(prices)
+        assert len(carry_only) > 0
+        first = held.first_valid_index()
+        rets = r.instrument_returns[code].reindex(prices)
+        assert not rets[prices > first].isna().any(), code
+        working = held.index[held.index.isin(prices.union(carry_only))]
+        previous = held.reindex(working).shift(1)
+        late = carry_only[carry_only > first]
+        pd.testing.assert_series_equal(held[late], previous[late], check_names=False)
+
+
+def test_buffered_carry_result_unchanged():
+    from tests.fakes import CarryCalendarRepository
+
+    cfg = StrategyConfig(**CARRY_CFG, position_management={"method": "buffering"})
+    r = run_backtest(cfg, CarryCalendarRepository())
+    assert r.portfolio_returns.count() == 299
+    assert r.portfolio_returns.sum() == pytest.approx(0.04867060289701927, rel=1e-12)
+    assert r.traded_positions.sum().sum() == 467925.0
+    assert r.instrument_returns.notna().sum().to_dict() == {"AAA": 298, "BBB": 298}
