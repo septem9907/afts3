@@ -339,4 +339,4 @@ _helpers.show_stats(
 # - Robert Carver, *Advanced Futures Trading Strategies*, Chapter 9 (Strategy 9).
 # - Robert Carver, *Systematic Trading* (2015), on forecast weights and diversification
 #   multipliers.
-# - Next: Part IV, *Carry and combining strategies* (coming in a later milestone).
+# - Next: Part IV, notebook 04.1, *Futures curves and carry*.

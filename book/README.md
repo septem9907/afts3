@@ -70,5 +70,8 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | 03.4 | [Forecasts: scaling and capping](03_4_forecasts_scaling_capping.ipynb) | 7 | `chapter7.py` |
 | 03.5 | [Buffering: trading less](03_5_buffering.ipynb) | 8 | `chapter8.py` |
 | 03.6 | [Multiple trend speeds and the FDM](03_6_multiple_speeds_and_fdm.ipynb) | 9 | `chapter9.py` |
+| **Part IV** | **Carry and combining strategies** | | |
+| 04.1 | [Futures curves and carry](04_1_futures_curves_and_carry.ipynb) | 10 | `chapter10.py` |
+| 04.2 | [Combining trend and carry](04_2_combining_trend_and_carry.ipynb) | 11 | `chapter11.py` (compared with `chapter9.py`, `chapter10.py`) |
 
 _Rows are added here as notebooks are written._
