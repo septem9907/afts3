@@ -623,4 +623,4 @@ plt.show()
 #
 # - Robert Carver, *Advanced Futures Trading Strategies*, Chapter 14 (Strategy 14).
 # - Robert Carver, *Systematic Trading* (2015), on carry and on the forecast rules.
-# - Next: 05.4, *Seasonal carry* (Chapter 15).
+# - Next: 05.4, *Seasonal carry, and look-ahead bias* (Chapter 15).
