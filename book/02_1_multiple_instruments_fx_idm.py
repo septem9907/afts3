@@ -580,9 +580,8 @@ print("largest gap to the formula by hand:", (by_hand - engine).abs().max())
 #   also tend to jump in crises (02.2).
 # - **A big IDM means big leverage.** Low or negative correlations give large IDMs, and so
 #   large positions. If the correlation then rises, risk overshoots, as in Exercise 6.
-#   Carver recommends capping the IDM (at 2.5 in his books; his instrument-selection
-#   script, notebook 02.4, also assumes 2.5); an in-sample estimate is a guide, not a
-#   fact.
+#   Carver caps the IDM (his instrument-selection script, notebook 02.4, assumes an IDM
+#   of 2.5); an in-sample estimate is a guide, not a fact.
 # - **FX direction and dates.** The repository's rates are *US dollars per unit of
 #   foreign currency*; using the inverse would be badly wrong. Align FX with
 #   `align_to_index`, never with an exact `reindex(...).ffill()` (BUG-010).
