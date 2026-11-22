@@ -212,7 +212,7 @@ def _run_selection(repo: MarketDataRepository) -> ChapterResult:
     catalogue = repo.catalogue()
     known = set(catalogue.codes())
     instruments = [catalogue.get(c) for c in corr.columns if c in known]
-    universe, _ = selection_universe(instruments, corr)
+    universe, excluded = selection_universe(instruments, corr)
     steps = static_selection(
         universe,
         corr,
@@ -230,7 +230,8 @@ def _run_selection(repo: MarketDataRepository) -> ChapterResult:
         }
     )
     return ChapterResult(
-        outputs={"steps": frame}, stats={"extra": {"n_steps": len(steps)}}
+        outputs={"steps": frame, "excluded": pd.DataFrame({"code": excluded})},
+        stats={"extra": {"n_steps": len(steps), "n_excluded": len(excluded)}},
     )
 
 

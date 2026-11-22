@@ -47,11 +47,14 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-012 | chapter4_static_instrument_selection.py:255 | portfolio SR divides by variance, not standard deviation | fixed |
 | BUG-013 | chapter4_static_instrument_selection.py:294, chapter4_handcrafting.py, correlation_estimate.py | `list(set(...))` ordering depends on the string hash seed | fixed |
 | BUG-014 | chapter4_handcrafting.py:76-94 | `sch.distance.pdist` fails on modern scipy, bare `except` returns equal weights | fixed |
+| BUG-015 | chapter4_static_instrument_selection.py:21-45, 268-290, 349 | selection crashes with opaque errors when no instrument passes minimum capital or every instrument is chosen | fixed |
 | NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate) | kept |
 | NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
 | NOTE-003 | `instrument_config.csv` | ETHANOL `SR_cost` = 14.38 is an outlier | kept |
 | NOTE-004 | chapter1.py:51, chapter5.py (costs) | P&L uses unrounded positions, costs use rounded trades | kept |
 | NOTE-005 | `afts3.backtest.engine` (no original) | unbuffered carry dropped the P&L of the price day after each carry-only date | fixed |
+| NOTE-006 | `example_instrument_returns`, ETHANOL column | 507 of 4620 non-NaN days have a return beyond 50 in percent units | kept |
+| NOTE-007 | correlation_estimate.py (weekly grid) | weekly covariance grid outruns the SP500_micro and US10 prices | kept |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
 ## Entries
@@ -216,6 +219,15 @@ uses this capital definition.
 **Fix location:** `afts3.portfolio.handcrafting.cluster_in_two` uses `scipy.spatial.distance.pdist` and catches only `(ValueError, _TooManyClustersError)`. The golden harness restores `sch.distance = scipy.spatial.distance` to run the original (recorded in the fixture `meta.workarounds`). Covered by the `4-handcrafting` golden master.
 **Effect on results:** With the bug the weights are uniform; the fixed weights are the documented handcrafted ones.
 
+### BUG-015 - static selection crashes when no instrument fits or none are left
+**Location:** `chapter4_static_instrument_selection.py:21-45` (`select_first_static_instrument` via `get_min_index`) and `:268-290` (`choose_next_instrument` via `get_max_index`), loop at line 349; AFTS chapter 4.
+**Symptom:** With a capital too small for any instrument (for example `capital=50_000` on the real universe) the list of instruments passing the minimum-capital test is empty and the original dies with `argmin of empty sequence` / `min() arg is an empty sequence`. If every instrument has already been chosen while the stopping rule has not fired, the candidate list is empty and it dies with `argmax of empty sequence`.
+**Intended behaviour:** Say what is wrong (capital too small, with the smallest capital that would work) and stop gracefully when the universe is exhausted.
+**Root cause:** No check for an empty candidate list.
+**Resolution:** fixed
+**Fix location:** `afts3.portfolio.selection.select_first_instrument` raises `ValueError` naming the capital and the smallest capital that lets one instrument pass (at weight `1/approx_n` and `approx_idm`); `static_selection` stops and records the final state when no candidates remain; `choose_next_instrument` raises `ValueError` if called with none left. The input checks in `selection.py` are `ValueError`s, not `assert`s. Tests: `test_first_instrument_clear_error_when_capital_too_small`, `test_selection_stops_when_every_instrument_chosen`, `test_choose_next_instrument_raises_when_none_left`, `test_missing_fields_raise_value_error` (`tests/unit/test_selection.py`).
+**Effect on results:** None for the recipe (default inputs never hit either case). The `4-selection` recipe now also reports `stats.extra.n_excluded` and an `excluded` output listing instruments left out for missing fields or no correlation column.
+
 ### NOTE-001 - costs deflated by final volatility
 **Location:** `chapter5.py:177-178` (`final_stdev = stdev_daily_price[-1]`, `cost_deflator = stdev_daily_price / final_stdev`); AFTS chapter 5.
 **Symptom:** Historical costs are scaled by `vol_t / vol_last`, using the final value (future information).
@@ -283,6 +295,24 @@ recipe 10/11 golden masters) is unchanged. Tests: `test_unbuffered_carry_holds_p
 **Effect on results:** Unbuffered carry configs only: recipe 10's config with `method: none` now
 has no missing returns (aggregate annualised mean 3.63% instead of 2.44%). No recipe or golden
 master is affected.
+
+### NOTE-006 - ETHANOL returns in `example_instrument_returns` are in percent units
+**Location:** `example_instrument_returns` data file, ETHANOL column; inputs of `chapter4_handcrafting.py` and `chapter4_static_instrument_selection.py`.
+**Symptom:** 507 of 4620 non-NaN days have an absolute return above 50 (percent units; the worst is -66 062 on 2021-12-10). The ETHANOL/SOYBEAN correlation is 0.019 on the raw column and 0.232 once cleaned. Handcrafted weights change by at most 1/32 when cleaned. Both `4-handcrafting` and `4-selection` use the column. The risk-adjusted cost counts a roll once (`sr_cost * (rolls_per_year + turnover)`), which is faithful to the original.
+**Intended behaviour:** Not stated; the data is passed through unchanged because golden masters depend on it.
+**Root cause:** Source data, not a code defect.
+**Resolution:** kept
+**Fix location:** none (data unchanged, kept for fidelity).
+**Effect on results:** Small: weights move by at most 1/32 against a cleaned series.
+
+### NOTE-007 - weekly covariance grid runs past the end of some price series
+**Location:** `correlation_estimate.py` (weekly grid and covariance fit); AFTS chapter 25.
+**Symptom:** The weekly grid runs to 2022-10-31, while SP500_micro and US10 prices end 2022-09-30 (EUROSTX and US2 end 2022-11-03). The last 4 weekly returns of the first two are exactly 0 and their sigma is frozen for those dates.
+**Intended behaviour:** Not stated; faithful to the original.
+**Root cause:** The grid spans the union of all price calendars and the prices are forward-filled.
+**Resolution:** kept
+**Fix location:** none (`afts3.portfolio.correlation.weekly_index` and `weekly_percentage_returns` reproduce it).
+**Effect on results:** Negligible: four weeks at the end of the sample.
 
 ### MIG-001 - pandas-3 migrations (group)
 **Location:** throughout `legacy/afts_original/`.

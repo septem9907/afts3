@@ -51,8 +51,37 @@ def risk_adjusted_cost(instrument: Instrument, position_turnover: float) -> floa
 
     AFTS: ch4 · original: chapter4_static_instrument_selection.risk_adjusted_cost_for_instrument
     """  # noqa: E501
-    assert instrument.sr_cost is not None and instrument.rolls_per_year is not None
+    if instrument.sr_cost is None or instrument.rolls_per_year is None:
+        raise ValueError(
+            f"{instrument.instrument_code}: sr_cost and rolls_per_year are required"
+        )
     return instrument.sr_cost * (instrument.rolls_per_year + position_turnover)
+
+
+def _needed_capital(
+    instrument: Instrument, risk_target: float, idm: float, weight: float
+) -> float:
+    fields = (
+        instrument.multiplier,
+        instrument.snapshot_price,
+        instrument.snapshot_fx,
+        instrument.snapshot_ann_std,
+    )
+    if any(f is None for f in fields):
+        raise ValueError(
+            f"{instrument.instrument_code}: multiplier, snapshot_price, "
+            "snapshot_fx and snapshot_ann_std are required"
+        )
+    multiplier, price, fx, ann_std = fields
+    return minimum_capital(
+        multiplier,  # type: ignore[arg-type]
+        price,  # type: ignore[arg-type]
+        fx,  # type: ignore[arg-type]
+        ann_std,  # type: ignore[arg-type]
+        risk_target,
+        idm=idm,
+        weight=weight,
+    )
 
 
 def minimum_capital_ok(
@@ -66,19 +95,7 @@ def minimum_capital_ok(
 
     AFTS: ch4 · original: chapter4_static_instrument_selection.minimum_capital_okay_for_instrument
     """  # noqa: E501
-    assert instrument.multiplier is not None
-    assert instrument.snapshot_price is not None
-    assert instrument.snapshot_fx is not None
-    assert instrument.snapshot_ann_std is not None
-    needed = minimum_capital(
-        instrument.multiplier,
-        instrument.snapshot_price,
-        instrument.snapshot_fx,
-        instrument.snapshot_ann_std,
-        risk_target,
-        idm=idm,
-        weight=weight,
-    )
+    needed = _needed_capital(instrument, risk_target, idm, weight)
     return needed <= capital
 
 
@@ -103,6 +120,21 @@ def select_first_instrument(
         for i in universe
         if minimum_capital_ok(i, capital, risk_target, approx_idm, weight)
     ]
+    if not ok:
+        smallest = min(
+            (_needed_capital(i, risk_target, approx_idm, weight) for i in universe),
+            default=None,
+        )
+        hint = (
+            "the universe is empty"
+            if smallest is None
+            else f"the smallest capital that lets one instrument pass is "
+            f"{smallest:,.0f}"
+        )
+        raise ValueError(
+            f"no instrument passes the minimum capital test at capital "
+            f"{capital:,.0f}: {hint}"
+        )
     costs = [risk_adjusted_cost(i, position_turnover) for i in ok]
     return ok[int(np.argmin(costs))].instrument_code
 
@@ -176,6 +208,8 @@ def choose_next_instrument(
     candidates = [
         i.instrument_code for i in universe if i.instrument_code not in chosen
     ]
+    if not candidates:
+        raise ValueError("every instrument in the universe is already selected")
     srs = [
         portfolio_sharpe(
             [*selected, code],
@@ -217,7 +251,9 @@ def static_selection(
     """Greedy static selection, stopping once SR falls to ``stop_fraction`` of max.
 
     The step that breaks the rule is recorded last, as the original appends
-    the candidate before testing it.
+    the candidate before testing it. Selection also stops, recording the final
+    state, when every instrument has been chosen (BUG-015). Raises
+    ``ValueError`` when no instrument passes the minimum capital test (BUG-015).
 
     AFTS: ch4 · original: chapter4_static_instrument_selection.__main__
     """
@@ -242,6 +278,8 @@ def static_selection(
     steps: list[SelectionStep] = []
     while current > best * stop_fraction:
         steps.append(SelectionStep(tuple(selected), current))
+        if len(selected) >= len({i.instrument_code for i in universe}):
+            return steps
         selected.append(choose_next_instrument(selected, universe, corr, **kw))
         current = portfolio_sharpe(selected, universe, corr, **kw)
         if current > best:

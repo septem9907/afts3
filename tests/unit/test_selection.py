@@ -100,3 +100,50 @@ def test_static_selection_stops_after_rule_breaks():
     srs = [s.sr for s in steps]
     assert srs[:-1] == sorted(srs[:-1]) and len(set(srs[:-1])) == len(srs[:-1])
     assert srs[-1] <= 0.9 * max(srs)
+
+
+def _sel_kw(**over):
+    kw = dict(
+        capital=1e12,
+        risk_target=0.2,
+        approx_number_of_instruments=5,
+        approx_idm=2.5,
+        position_turnover=5,
+        pre_cost_sr=0.4,
+    )
+    kw.update(over)
+    return kw
+
+
+def test_first_instrument_clear_error_when_capital_too_small():  # BUG-015
+    u = [_inst("A", multiplier=5, price=4000, std=0.16)]
+    with pytest.raises(ValueError, match=r"50,000.*128,000"):
+        select_first_instrument(
+            u,
+            approx_number_of_instruments=5,
+            approx_idm=2.5,
+            capital=50_000,
+            risk_target=0.2,
+            position_turnover=5,
+        )
+
+
+def test_selection_stops_when_every_instrument_chosen():  # BUG-015
+    u = [_inst("A"), _inst("B")]
+    steps = static_selection(u, _eye(["A", "B"]), stop_fraction=0.0, **_sel_kw())
+    assert steps[-1].selected == ("A", "B")
+    assert len(steps) == 2
+
+
+def test_choose_next_instrument_raises_when_none_left():
+    u = [_inst("A")]
+    with pytest.raises(ValueError, match="already selected"):
+        choose_next_instrument(["A"], u, _eye(["A"]), **KW)
+
+
+def test_missing_fields_raise_value_error():
+    with pytest.raises(ValueError, match="sr_cost"):
+        risk_adjusted_cost(_inst("A", sr_cost=None), 5)
+    bad = Instrument(instrument_code="X")
+    with pytest.raises(ValueError, match="multiplier"):
+        minimum_capital_ok(bad, 1e9, 0.2, 2.5, 0.2)
