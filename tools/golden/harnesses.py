@@ -45,6 +45,13 @@ BUG_017_FIX = (
     "rule dict's `scalar` into the rule function and does not multiply again)"
 )
 
+CH22_GLOBAL = CH20_GLOBAL.replace("chapter20", "chapter22")
+
+BUG_019_FIX = (
+    "BUG-019 fix applied (`chapter22.calculate_forecast_for_value` smooths with "
+    "`ewm(span=smooth, min_periods=1)` instead of the positional `com`)"
+)
+
 WORKAROUNDS: dict[str, list[str]] = {
     "3": [
         "chapter3 __main__ references undefined `instrument_risk_ann_perc[-1]` "
@@ -89,6 +96,8 @@ WORKAROUNDS: dict[str, list[str]] = {
         "combined cap at +-20 follow unchanged; `span` forwarded to the median)",
     ],
     "21": [],
+    "22": [BUG_010_FX, CH22_GLOBAL],
+    "22@BUG-017+BUG-019": [BUG_010_FX, CH22_GLOBAL, BUG_017_FIX, BUG_019_FIX],
     "23": [BUG_010_FX],
     "23@BUG-017": [BUG_010_FX, BUG_017_FIX],
     "24": [BUG_010_FX],
@@ -1068,6 +1077,44 @@ def harness_21():
     return _runner_recipe(s, rules)
 
 
+def harness_22():
+    import chapter22
+
+    # module global chapter22 reads but defines only in its __main__
+    chapter22.asset_class_groupings = ASSET_CLASS_GROUPINGS
+    s = _universe_setup()
+    rules = [dict(function=chapter22.value, horizon_years=5, scalar=7.27)]
+    return _runner_recipe(s, rules)
+
+
+def _apply_bug_019_fix() -> None:
+    """Monkeypatch chapter22.calculate_forecast_for_value to smooth with ``span``.
+
+    BUG-019: the original's ``ewm(smooth, ...)`` passes ``smooth`` as ``com``; the
+    sibling rules (chapters 21, 24) use ``span``. Everything else is unchanged.
+    """
+    import chapter22
+    from chapter1 import BUSINESS_DAYS_IN_YEAR
+
+    def calculate_forecast_for_value(
+        relative_price, horizon_years, smooth=32, scalar=7.27
+    ):
+        horizon_days = BUSINESS_DAYS_IN_YEAR * horizon_years
+        outperformance = (relative_price - relative_price.shift(horizon_days)) / (
+            horizon_days
+        )
+        forecast = -outperformance
+        return forecast.ewm(span=smooth, min_periods=1).mean() * scalar
+
+    chapter22.calculate_forecast_for_value = calculate_forecast_for_value
+
+
+def harness_22_fixed():
+    _apply_bug_017_fix()
+    _apply_bug_019_fix()
+    return harness_22()
+
+
 def harness_23():
     import chapter23
 
@@ -1321,3 +1368,5 @@ HARNESSES["23"] = harness_23
 HARNESSES["24"] = harness_24
 HARNESSES["23@BUG-017"] = _with_bug_017_fix(harness_23)
 HARNESSES["24@BUG-017"] = _with_bug_017_fix(harness_24)
+HARNESSES["22"] = harness_22
+HARNESSES["22@BUG-017+BUG-019"] = harness_22_fixed

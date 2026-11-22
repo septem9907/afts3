@@ -515,6 +515,15 @@ Recipe `21` (SP500 and US10; no EUROSTX, so no BUG-010 workaround). The runner's
 | `breakout` | `afts3.forecasts.rules.breakout.breakout` | renamed | Registered rule; takes `RuleInputs`; `scalar` is a parameter (BUG-017). |
 | `calculate_forecast_for_breakout` | `afts3.forecasts.rules.breakout.breakout_raw` | split | `breakout_raw` is the smoothed channel position; the rule applies the scalar. |
 
+## chapter22.py
+
+Recipe `22` (BUG-010 FX workaround and the `asset_class_groupings` module global in the golden harness; compared with the `22@BUG-017+BUG-019` golden). The rule builds its relative price from the universe like `cross_sectional_momentum`, reusing `normalised_price`, `asset_class_price` and `relative_price`. `scalar=None` takes 7.27 (BUG-017: applied once, inside); BUG-019 fixed (`span=smooth`). No rule-level cap, as in the original.
+
+| original | new | change | notes |
+|---|---|---|---|
+| `value` | `afts3.forecasts.rules.value.value` | renamed | Registered rule; takes `RuleInputs`; the original recomputes the whole universe's relative prices per call, the port computes the instrument's own (same values). |
+| `calculate_forecast_for_value` | `afts3.forecasts.rules.value.value_raw` | split | `value_raw` is the smoothed, unscaled value signal (BUG-019); the rule applies the scalar. |
+
 ## chapter23.py
 
 Recipe `23` (BUG-010 FX workaround in the golden harness; compared with the `23@BUG-017` golden). `scalar` is a required rule parameter (BUG-017: applied once, inside). BUG-022 (two rules with `fast_span=16`) stays open and is kept in the config.
@@ -556,6 +565,7 @@ Which original files each new module serves, for going from the new code back to
 | `afts3.forecasts.rules.regime` | chapter13 |
 | `afts3.forecasts.rules.skew` | chapter24 |
 | `afts3.forecasts.rules.trend` | chapter5, chapter6, chapter7, chapter12 |
+| `afts3.forecasts.rules.value` | chapter22 |
 | `afts3.forecasts.scaling` | chapter11 |
 | `afts3.instruments` | chapter4 |
 | `afts3.portfolio.correlation` | chapter4_static_instrument_selection, correlation_estimate |
@@ -570,7 +580,6 @@ Which original files each new module serves, for going from the new code back to
 
 ## Not yet ported
 
-- chapter22.py
 - chapter25.py
 - chapter25_with_costs_and_buffering.py
 - chapter25objects_and_functions.py

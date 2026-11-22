@@ -1,0 +1,15 @@
+name: ch22_value
+afts_chapter: 22
+original: chapter22.py
+capital: 2_000_000
+risk_target: 0.20
+idm: 2
+instruments:
+  SP500_micro: {weight: 0.25}
+  EUROSTX: {weight: 0.25}
+  US10: {weight: 0.25}
+  US2: {weight: 0.25}
+rules:
+  - {rule: value, horizon_years: 5}
+fdm: auto
+position_management: {method: buffering, buffer_fraction: 0.1}

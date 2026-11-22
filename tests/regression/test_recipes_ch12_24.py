@@ -16,15 +16,16 @@ from afts3.data.parquet import ParquetRepository
 from tests.golden import assert_matches_golden, load_golden
 
 RECIPES_MATCHING_ORIGINAL = ["12", "14", "17", "18", "19", "21"]
-# BUG-017 (rule scalar applied once, inside the rule; recipes 23 and 24; recipe 21's
+# BUG-017 (rule scalar applied once, inside the rule; recipes 22, 23 and 24; recipe 21's
 # breakout is unaffected), BUG-004 (carry span; recipe 20 keeps BUG-018 open, so only
 # BUG-004 differs), BUG-016 (regime measured on vol, not forecast), BUG-005 and
-# BUG-020 (allocation smoothing span and same-day weight)
+# BUG-020 (allocation smoothing span and same-day weight), BUG-019 (value span)
 RECIPES_WITH_FIX: dict[str, str] = {
     "13": "13@BUG-004+BUG-016",
     "15": "15@BUG-004",
     "16": "16@BUG-004+BUG-005+BUG-020",
     "20": "20@BUG-004",
+    "22": "22@BUG-017+BUG-019",
     "23": "23@BUG-017",
     "24": "24@BUG-017",
 }
@@ -34,6 +35,7 @@ FIX_OUTPUT = {
     "15": "capped_carry",
     "16": "perc_return_allocated",
     "20": "forecast__us10",
+    "22": "forecast__us10",
     "23": "forecast__us10",
     "24": "forecast__us10",
 }
