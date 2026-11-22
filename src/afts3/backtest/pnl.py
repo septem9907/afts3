@@ -5,6 +5,7 @@ Percentage P&L including trading costs (chapter 5).
 
 import pandas as pd
 
+from afts3.analytics.returns import price_point_pnl
 from afts3.risk.volatility import VolEstimate
 from afts3.timeseries import align_to_index
 from afts3.trading.costs import historic_costs
@@ -21,10 +22,12 @@ def perc_returns_with_costs(
 ) -> pd.Series:
     """Percentage return in base currency after trading costs.
 
+    Costs are subtracted in instrument currency, then the net P&L is converted
+    with ``fx`` and divided by ``capital``.
+
     AFTS: ch5 · original: chapter5.calculate_perc_returns_with_costs
     """
-    price_points = adjusted_price.diff() * position.shift(1)
-    gross = price_points * multiplier
+    gross = price_point_pnl(position, adjusted_price) * multiplier
     costs = align_to_index(
         historic_costs(position, vol, cost_per_contract), gross.index
     )

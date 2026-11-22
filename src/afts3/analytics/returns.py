@@ -8,6 +8,17 @@ import pandas as pd
 from afts3.timeseries import align_to_index
 
 
+def price_point_pnl(position: pd.Series, adjusted_price: pd.Series) -> pd.Series:
+    """Gross P&L in price points of holding yesterday's ``position`` today.
+
+    Multiply by the contract multiplier for instrument currency.
+
+    AFTS: ch1 · original: chapter1.calculate_perc_returns (and
+    chapter5.calculate_perc_returns_with_costs), shared gross P&L step
+    """
+    return adjusted_price.diff() * position.shift(1)
+
+
 def perc_returns(
     position: pd.Series,
     adjusted_price: pd.Series,
@@ -19,8 +30,7 @@ def perc_returns(
 
     AFTS: ch1 · original: chapter1.calculate_perc_returns
     """
-    price_points = adjusted_price.diff() * position.shift(1)
-    in_instrument_ccy = price_points * multiplier
+    in_instrument_ccy = price_point_pnl(position, adjusted_price) * multiplier
     fx_aligned = align_to_index(fx, adjusted_price.index)
     return in_instrument_ccy * fx_aligned / capital
 

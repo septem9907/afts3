@@ -1,4 +1,15 @@
-"""Command-line entry point. Later tasks register sub-commands on the parser."""
+"""Command-line entry point (``afts3``).
+
+Sub-commands:
+
+- ``afts3 chapters``: list the chapter recipes (id, title, AFTS chapter, originals);
+- ``afts3 chapter <id> [--out DIR]``: run a recipe and write a report;
+- ``afts3 backtest <config.yaml> [--out DIR]``: run a YAML strategy config (see
+  ``examples/configs/``) and write a report;
+- ``afts3 data convert --source DIR --dest DIR``: convert the original CSVs to Parquet.
+
+Configuration and data errors are printed as ``error: ...`` with exit code 2.
+"""
 
 import argparse
 import sys

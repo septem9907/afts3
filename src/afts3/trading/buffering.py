@@ -16,10 +16,12 @@ def buffer_position(
     forward-filled and rounded to whole contracts. The position starts at the
     first forward-filled optimal value (0 if NaN) and only moves when it leaves
     the band, in which case it is moved to the nearest band edge.
+    ``average_position`` is aligned to ``optimal.index`` (dates missing from it
+    give a NaN band there, whose edges are then forward-filled).
 
     AFTS: ch8 · original: chapter8.apply_buffering_to_positions
     """
-    band = average_position.abs() * buffer_fraction
+    band = average_position.reindex(optimal.index).abs() * buffer_fraction
     upper = (optimal + band).ffill().round().to_numpy()
     lower = (optimal - band).ffill().round().to_numpy()
 

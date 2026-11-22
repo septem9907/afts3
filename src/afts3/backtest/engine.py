@@ -131,7 +131,9 @@ def run_backtest(config: StrategyConfig, repo: MarketDataRepository) -> Backtest
         )
         prices = repo.daily_prices(code)
         adjusted, current = prices["adjusted"], prices["current"]
-        fx = align_to_index(repo.fx_rate(instrument.currency or "USD"), adjusted.index)
+        if instrument.currency is None:
+            raise ValueError(f"No currency for {code!r} in the instrument catalogue")
+        fx = align_to_index(repo.fx_rate(instrument.currency), adjusted.index)
 
         vol = blended_vol(adjusted, current, **vol_kwargs)
         average = average_position(

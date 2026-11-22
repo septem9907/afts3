@@ -156,3 +156,10 @@ def test_buffered_carry_result_unchanged():
     assert r.portfolio_returns.sum() == pytest.approx(0.04867060289701927, rel=1e-12)
     assert r.traded_positions.sum().sum() == 467925.0
     assert r.instrument_returns.notna().sum().to_dict() == {"AAA": 298, "BBB": 298}
+
+
+def test_missing_instrument_currency_is_an_error(fake_repo):
+    table = fake_repo._catalogue
+    table.loc[table["instrument_code"] == "BBB", "currency"] = None
+    with pytest.raises(ValueError, match="currency for 'BBB'"):
+        run_backtest(StrategyConfig(**NONE_CFG), fake_repo)
