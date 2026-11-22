@@ -175,7 +175,7 @@ def test_missing_instrument_currency_is_an_error(fake_repo):
 
 
 @pytest.fixture
-def test_rules():
+def temp_rule():
     """Register ``_test_`` rules for one test and remove them afterwards."""
     names = []
 
@@ -195,22 +195,23 @@ def _rule_cfg(rule, **changes):
     )
 
 
-def test_universe_rule_receives_universe(fake_repo, test_rules):
+def test_universe_rule_receives_universe(fake_repo, temp_rule):
     def peers(inputs):
         count = len(inputs.universe.peers(inputs.code))
         return pd.Series(float(count), index=inputs.adjusted_price.index)
 
-    test_rules("_test_peers", peers, needs=("universe",))
-    cfg = _rule_cfg("_test_peers", asset_classes={"AAA": "x", "BBB": "x"})
-    r = run_backtest(cfg, fake_repo)
-    assert (r.forecasts.dropna() == 2.0).all().all()
-    cfg = _rule_cfg("_test_peers", asset_classes={"AAA": "x", "BBB": "y"})
-    r = run_backtest(cfg, fake_repo)
-    assert (r.forecasts.dropna() == 1.0).all().all()
+    temp_rule("_test_peers", peers, needs=("universe",))
+    fake_repo._catalogue["asset_class"] = "x"  # catalogue class, no override
+    for overrides, expected in (({}, 2.0), ({"BBB": "y"}, 1.0)):
+        cfg = _rule_cfg("_test_peers", asset_classes=overrides)
+        r = run_backtest(cfg, fake_repo)
+        for code in ("AAA", "BBB"):
+            column = r.forecasts[code].dropna()
+            assert len(column) > 0 and (column == expected).all()
 
 
-def test_universe_rule_needs_asset_class(fake_repo, test_rules):
-    test_rules(
+def test_universe_rule_needs_asset_class(fake_repo, temp_rule):
+    temp_rule(
         "_test_peers",
         lambda inputs: inputs.adjusted_price,
         needs=("universe",),
@@ -258,13 +259,13 @@ def test_compute_forecasts_empty_unless_rules_mode(fake_repo):
     assert compute_forecasts(cfg, prepare_inputs(cfg, fake_repo), None) == {}
 
 
-def test_forecast_on_foreign_index_is_aligned(fake_repo, test_rules):
+def test_forecast_on_foreign_index_is_aligned(fake_repo, temp_rule):
     def wide(inputs):
         idx = inputs.adjusted_price.index
         extra = idx.union(idx + pd.Timedelta(hours=12))
         return pd.Series(10.0, index=extra)
 
-    test_rules("_test_wide", wide)
+    temp_rule("_test_wide", wide)
     cfg = _rule_cfg("_test_wide", costs_enabled=False)
     inputs = prepare_inputs(cfg, fake_repo)
     forecasts = compute_forecasts(cfg, inputs, None)

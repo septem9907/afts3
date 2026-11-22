@@ -269,9 +269,9 @@ will run against both.
   operations and copy-on-write (fragile under pandas 3).
 - `RuleSpec` (pydantic): `rule: str` + parameters, e.g. `{rule: ewmac, fast_span: 16}`; validated against
   the registry's parameter schema.
-- `ForecastRule` (registry entry): `name`, `func(inputs: RuleInputs, **params) -> pd.Series` (raw,
-  unscaled), `default_scalar` (or per-parameter scalars, e.g. EWMAC table), `needs` (adjusted, carry,
-  hourly, catalogue, cross-sectional universe).
+- `ForecastRule` (registry entry): `name`, `func(inputs: RuleInputs, **params) -> pd.Series` (its
+  scaled per-rule forecast), a `scalar` parameter where the rule has a forecast scalar (e.g. the EWMAC
+  table), `needs` (subset of `carry`, `universe`; prices, vol and instrument are always provided).
   *Decided in M3 Task 1, 2026-11-22:* (1) a rule returns its per-rule forecast as the original applies it before
   combination (scaled, and capped at +-20 where the original caps at rule level), not a raw forecast with a
   central scalar step, because the originals put rule-specific steps between scaling and capping; (2) forecast

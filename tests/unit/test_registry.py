@@ -74,10 +74,11 @@ def test_register_skips_var_args_and_checks_choice_names():
 
 
 def test_series_holding_dataclasses_compare_by_identity():
-    from afts3.forecasts.registry import RuleEntry, RuleInputs
+    from afts3.backtest.engine import InstrumentInputs
+    from afts3.forecasts.registry import RuleEntry, RuleInputs, Universe
     from afts3.risk.volatility import VolEstimate
 
-    for cls in (RuleEntry, RuleInputs, VolEstimate):
+    for cls in (RuleEntry, RuleInputs, Universe, InstrumentInputs, VolEstimate):
         assert cls.__eq__ is object.__eq__, cls.__name__
 
 

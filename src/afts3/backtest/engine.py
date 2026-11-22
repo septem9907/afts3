@@ -199,7 +199,7 @@ def compute_forecasts(
 ) -> dict[str, pd.Series]:
     """Combined forecast per instrument; empty unless ``forecast_mode`` is rules.
 
-    AFTS: ch11 · original: chapter11.calculate_position_dict_with_forecast_applied
+    AFTS: new
     """
     if config.forecast_mode != "rules":
         return {}
@@ -223,10 +223,11 @@ def compute_positions(
 ) -> dict[str, pd.Series]:
     """Position per instrument: forecast-scaled average position, or a trend filter.
 
-    A forecast on any other index than the instrument's working index is
-    forward-filled onto it first (``align_to_index``).
+    A forecast on a different index than the instrument's working index is
+    aligned onto it with ``align_to_index``, which also forward-fills interior
+    NaNs; a forecast already on the working index is used as is.
 
-    AFTS: ch7 · original: chapter7.calculate_position_with_trend_forecast_applied
+    AFTS: new
     """
     positions: dict[str, pd.Series] = {}
     for code, item in inputs.items():
@@ -282,7 +283,7 @@ def manage_positions(
     Today each instrument is managed on its own (buffering, or holding over
     unpriced rows); a whole-portfolio optimiser plugs in here.
 
-    AFTS: ch8 · original: chapter8.apply_buffering_to_position_dict
+    AFTS: new
     """
     held: dict[str, pd.Series] = {}
     for code, item in inputs.items():
@@ -305,7 +306,7 @@ def compute_returns(
 ) -> dict[str, pd.Series]:
     """Percentage returns per instrument, net of costs if enabled.
 
-    AFTS: ch4 · original: chapter4.calculate_perc_returns_with_costs
+    AFTS: new
     """
     returns: dict[str, pd.Series] = {}
     for code, item in inputs.items():
