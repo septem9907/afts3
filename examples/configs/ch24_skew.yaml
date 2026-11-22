@@ -1,0 +1,17 @@
+name: ch24_skew
+afts_chapter: 24
+original: chapter24.py
+capital: 2_000_000
+risk_target: 0.20
+idm: 2
+instruments:
+  SP500_micro: {weight: 0.25}
+  EUROSTX: {weight: 0.25}
+  US10: {weight: 0.25}
+  US2: {weight: 0.25}
+rules:
+  - {rule: skew, horizon: 60}
+  - {rule: skew, horizon: 120}
+  - {rule: skew, horizon: 240}
+fdm: auto
+position_management: {method: buffering, buffer_fraction: 0.1}

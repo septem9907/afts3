@@ -40,6 +40,11 @@ CH20_GLOBAL = (
     "stocks=['sp500', 'eurostx'])`"
 )
 
+BUG_017_FIX = (
+    "BUG-017 fix applied (`chapter20.calculate_forecast_from_function` forwards the "
+    "rule dict's `scalar` into the rule function and does not multiply again)"
+)
+
 WORKAROUNDS: dict[str, list[str]] = {
     "3": [
         "chapter3 __main__ references undefined `instrument_risk_ann_perc[-1]` "
@@ -83,6 +88,11 @@ WORKAROUNDS: dict[str, list[str]] = {
         "vol-adjusted carry against its class median; the runner's x50 and the "
         "combined cap at +-20 follow unchanged; `span` forwarded to the median)",
     ],
+    "21": [],
+    "23": [BUG_010_FX],
+    "23@BUG-017": [BUG_010_FX, BUG_017_FIX],
+    "24": [BUG_010_FX],
+    "24@BUG-017": [BUG_010_FX, BUG_017_FIX],
     "15": [],
     "15@BUG-004": [
         "BUG-004 fix applied (the inline `ewm(span)` of chapter15 `__main__` becomes "
@@ -779,11 +789,11 @@ def _apply_bug_018_fix() -> None:
     chapter20.relative_carry = relative_carry
 
 
-def harness_20():
+def _runner_recipe(s: _Setup, rules: list):
+    """Tail of the chapter 20-24 ``__main__`` blocks: the chapter20 rule runner."""
     import chapter8
     import chapter20
 
-    s, rules = _chapter20_setup()
     position = chapter20.calculate_position_dict_with_forecast_from_function_applied(
         adjusted_prices_dict=s.adjusted,
         carry_prices_dict=s.carry,
@@ -811,6 +821,11 @@ def harness_20():
         buffered=buffered,
         forecast=forecast,
     )
+
+
+def harness_20():
+    s, rules = _chapter20_setup()
+    return _runner_recipe(s, rules)
 
 
 def harness_20_bug_018():
@@ -1029,6 +1044,95 @@ def _with_bug_016_fix(harness: Callable[[], tuple[dict, dict]]):
     return run
 
 
+# ------------------------------------------------- 21, 23, 24 (breakout, accel, skew)
+
+
+def harness_21():
+    import chapter21
+
+    cfg = dict(
+        multipliers=dict(sp500=5, us10=1000),
+        capital=2000000,
+        weights=dict(sp500=0.5, us10=0.5),
+        costs=dict(sp500=0.875, us10=9.5),
+    )
+    s = _Setup(cfg, with_carry=True, idm=1.3, codes=["sp500", "us10"])
+    rules = [
+        dict(function=chapter21.breakout, scalar=0.6, horizon=10),
+        dict(function=chapter21.breakout, scalar=0.67, horizon=20),
+        dict(function=chapter21.breakout, scalar=0.7, horizon=40),
+        dict(function=chapter21.breakout, scalar=0.73, horizon=80),
+        dict(function=chapter21.breakout, scalar=0.74, horizon=160),
+        dict(function=chapter21.breakout, scalar=0.74, horizon=320),
+    ]
+    return _runner_recipe(s, rules)
+
+
+def harness_23():
+    import chapter23
+
+    s = _universe_setup()
+    rules = [
+        dict(function=chapter23.accel, fast_span=16, scalar=1.87),
+        dict(function=chapter23.accel, fast_span=16, scalar=1.90),
+        dict(function=chapter23.accel, fast_span=32, scalar=1.98),
+        dict(function=chapter23.accel, fast_span=64, scalar=2.05),
+    ]
+    return _runner_recipe(s, rules)
+
+
+def harness_24():
+    import chapter24
+
+    s = _universe_setup()
+    rules = [
+        dict(function=chapter24.skew, horizon=60, scalar=33.3),
+        dict(function=chapter24.skew, horizon=120, scalar=37.2),
+        dict(function=chapter24.skew, horizon=240, scalar=39.2),
+    ]
+    return _runner_recipe(s, rules)
+
+
+def _apply_bug_017_fix() -> None:
+    """Monkeypatch the chapter20 runner to forward the rule's scalar into the rule.
+
+    BUG-017: the original pops ``scalar`` from the rule dict, never passes it on and
+    multiplies the rule's result by it, so rules with a default scalar (accel 7.27,
+    skew 33.3) scale twice. The patched runner forwards ``scalar`` to the rule
+    function and does not multiply again (breakout's result is unchanged).
+    """
+    from copy import copy
+
+    import chapter20
+
+    def calculate_forecast_from_function(
+        instrument_code, adjusted_prices_dict, std_dev_dict, carry_prices_dict, rule
+    ):
+        rule_copy = copy(rule)
+        rule_function = rule_copy.pop("function")
+        return rule_function(
+            instrument_code=instrument_code,
+            adjusted_prices_dict=adjusted_prices_dict,
+            std_dev_dict=std_dev_dict,
+            carry_prices_dict=carry_prices_dict,
+            **rule_copy,
+        )
+
+    original = chapter20.calculate_forecast_from_function
+    chapter20.calculate_forecast_from_function = calculate_forecast_from_function
+    for module in list(sys.modules.values()):
+        if getattr(module, "calculate_forecast_from_function", None) is original:
+            module.calculate_forecast_from_function = calculate_forecast_from_function
+
+
+def _with_bug_017_fix(harness: Callable[[], tuple[dict, dict]]):
+    def run() -> tuple[dict, dict]:
+        _apply_bug_017_fix()
+        return harness()
+
+    return run
+
+
 # ------------------------------------------------------- correlation, chapter 4 (M2)
 
 CORRELATION_CODES = ["sp500", "eurostx", "us10", "us2"]
@@ -1212,3 +1316,8 @@ HARNESSES["4-selection"] = harness_4_selection
 HARNESSES["4-selection@BUG-012"] = _with_bug_012_fix(harness_4_selection)
 HARNESSES["20@BUG-004"] = _with_bug_004_fix(harness_20)
 HARNESSES["20@BUG-004+BUG-018"] = _with_bug_004_fix(harness_20_bug_018)
+HARNESSES["21"] = harness_21
+HARNESSES["23"] = harness_23
+HARNESSES["24"] = harness_24
+HARNESSES["23@BUG-017"] = _with_bug_017_fix(harness_23)
+HARNESSES["24@BUG-017"] = _with_bug_017_fix(harness_24)

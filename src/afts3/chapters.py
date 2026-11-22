@@ -361,6 +361,9 @@ _CONFIGS = [
     ("18", "Asset class trend", "ch18_asset_class_trend"),
     ("19", "Cross-sectional momentum", "ch19_cross_sectional_momentum"),
     ("20", "Cross-sectional carry", "ch20_cross_sectional_carry"),
+    ("21", "Breakout", "ch21_breakout"),
+    ("23", "Acceleration", "ch23_acceleration"),
+    ("24", "Skew", "ch24_skew"),
 ]
 
 _RUNNERS = [

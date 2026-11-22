@@ -506,6 +506,33 @@ Recipe `20` (BUG-010 FX workaround and the `asset_class_groupings` module global
 | `median_carry_for_instrument_in_asset_class` | `afts3.forecasts.rules.cross_sectional.median_class_carry` | merged | The asset class comes from the universe, not a global dict. |
 | `median_carry_for_asset_class` | `afts3.forecasts.rules.cross_sectional.median_class_carry` | renamed | `span` forwarded. |
 
+## chapter21.py
+
+Recipe `21` (SP500 and US10; no EUROSTX, so no BUG-010 workaround). The runner's scalar multiplication moves into the rule (`scalar=None` takes `BREAKOUT_SCALARS`); breakout is unaffected by BUG-017. No rule-level cap, as in the original.
+
+| original | new | change | notes |
+|---|---|---|---|
+| `breakout` | `afts3.forecasts.rules.breakout.breakout` | renamed | Registered rule; takes `RuleInputs`; `scalar` is a parameter (BUG-017). |
+| `calculate_forecast_for_breakout` | `afts3.forecasts.rules.breakout.breakout_raw` | split | `breakout_raw` is the smoothed channel position; the rule applies the scalar. |
+
+## chapter23.py
+
+Recipe `23` (BUG-010 FX workaround in the golden harness; compared with the `23@BUG-017` golden). `scalar` is a required rule parameter (BUG-017: applied once, inside). BUG-022 (two rules with `fast_span=16`) stays open and is kept in the config.
+
+| original | new | change | notes |
+|---|---|---|---|
+| `accel` | `afts3.forecasts.rules.accel.accel` | renamed | Registered rule; `fast_span` and `scalar` have no defaults (the original's 32 and 7.27 caused BUG-017). |
+| `calculate_forecast_for_accel` | `afts3.forecasts.rules.accel.accel` | merged | The uncapped scaled EWMAC is computed inline from `ewmac`. |
+
+## chapter24.py
+
+Recipe `24` (BUG-010 FX workaround in the golden harness; compared with the `24@BUG-017` golden). `scalar=None` takes `SKEW_SCALARS` (BUG-017: applied once, inside). The current price is `RuleInputs.current_price`.
+
+| original | new | change | notes |
+|---|---|---|---|
+| `skew` | `afts3.forecasts.rules.skew.skew` | renamed | Registered rule; `scalar` is a parameter (BUG-017). |
+| `calculate_forecast_for_skew` | `afts3.forecasts.rules.skew.skew_raw` | split | `skew_raw` is the smoothed negative skew; the rule scales and caps. |
+
 ## Reverse index (new module to chapters)
 
 Which original files each new module serves, for going from the new code back to the book. Not a per-file section; `tests/traceability/test_chapter_map.py` checks it against the per-file sections.
@@ -521,10 +548,13 @@ Which original files each new module serves, for going from the new code back to
 | `afts3.data.parquet` | chapter1, chapter4, chapter10 |
 | `afts3.forecasts.combine` | chapter9, chapter10, chapter11, chapter12, chapter13 |
 | `afts3.forecasts.registry` | chapter11, chapter18, chapter20 |
+| `afts3.forecasts.rules.accel` | chapter23 |
+| `afts3.forecasts.rules.breakout` | chapter21 |
 | `afts3.forecasts.rules.carry` | chapter10, chapter15 |
 | `afts3.forecasts.rules.cross_sectional` | chapter19, chapter20 |
 | `afts3.forecasts.rules.prices` | chapter14, chapter17, chapter18, chapter19 |
 | `afts3.forecasts.rules.regime` | chapter13 |
+| `afts3.forecasts.rules.skew` | chapter24 |
 | `afts3.forecasts.rules.trend` | chapter5, chapter6, chapter7, chapter12 |
 | `afts3.forecasts.scaling` | chapter11 |
 | `afts3.instruments` | chapter4 |
@@ -540,10 +570,7 @@ Which original files each new module serves, for going from the new code back to
 
 ## Not yet ported
 
-- chapter21.py
 - chapter22.py
-- chapter23.py
-- chapter24.py
 - chapter25.py
 - chapter25_with_costs_and_buffering.py
 - chapter25objects_and_functions.py

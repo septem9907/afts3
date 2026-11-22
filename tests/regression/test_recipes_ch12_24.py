@@ -15,15 +15,18 @@ from afts3.config.models import load_config
 from afts3.data.parquet import ParquetRepository
 from tests.golden import assert_matches_golden, load_golden
 
-RECIPES_MATCHING_ORIGINAL = ["12", "14", "17", "18", "19"]
-# BUG-004 (carry span; recipe 20 keeps BUG-018 open, so only BUG-004 differs),
-# BUG-016 (regime measured on vol, not forecast), BUG-005 and
+RECIPES_MATCHING_ORIGINAL = ["12", "14", "17", "18", "19", "21"]
+# BUG-017 (rule scalar applied once, inside the rule; recipes 23 and 24; recipe 21's
+# breakout is unaffected), BUG-004 (carry span; recipe 20 keeps BUG-018 open, so only
+# BUG-004 differs), BUG-016 (regime measured on vol, not forecast), BUG-005 and
 # BUG-020 (allocation smoothing span and same-day weight)
 RECIPES_WITH_FIX: dict[str, str] = {
     "13": "13@BUG-004+BUG-016",
     "15": "15@BUG-004",
     "16": "16@BUG-004+BUG-005+BUG-020",
     "20": "20@BUG-004",
+    "23": "23@BUG-017",
+    "24": "24@BUG-017",
 }
 # the output whose difference from the unfixed original proves the fix matters
 FIX_OUTPUT = {
@@ -31,7 +34,13 @@ FIX_OUTPUT = {
     "15": "capped_carry",
     "16": "perc_return_allocated",
     "20": "forecast__us10",
+    "23": "forecast__us10",
+    "24": "forecast__us10",
 }
+# Recipe 24: pandas 2 (the goldens) and pandas 3 (the port) compute `rolling().skew()`
+# with different accumulation, so a handful of forecasts differ at ~1e-9 relative
+# (the port is within 1e-13 of scipy's skew). Verified on the skew window values.
+RTOL = {"24": 1e-7}
 SKIP = {"quant_ratio_lower"}  # BUG-001: the original reports the upper ratio
 
 
@@ -68,7 +77,9 @@ def test_recipe_matches_original(rid):
 @pytest.mark.parametrize("rid,fixed", RECIPES_WITH_FIX.items())
 def test_recipe_matches_fixed_original(rid, fixed):
     result = run_recipe(rid)
-    assert_matches_golden(result, load_golden(fixed), skip_stats=SKIP)
+    assert_matches_golden(
+        result, load_golden(fixed), skip_stats=SKIP, rtol=RTOL.get(rid, 1e-9)
+    )
     # the fixes change results: the unfixed original output differs (aligned on
     # its dates, since a lagged output has one more leading NaN)
     original = load_golden(rid).series(FIX_OUTPUT[rid])
