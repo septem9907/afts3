@@ -89,7 +89,7 @@ _checks.check_close(change_by_hand, float(rel["US10"].diff().loc[day]), "change_
 
 # %%
 both = bt19.forecasts[["US10", "US2"]].dropna()
-share_opposite = float((np.sign(both["US10"]) == -np.sign(both["US2"])).mean())
+share_opposite = float((np.sign(both["US10"]) != np.sign(both["US2"])).mean())
 share_opposite
 
 # %%

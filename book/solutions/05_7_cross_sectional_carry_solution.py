@@ -118,11 +118,17 @@ s_us10 = smoothed_carry(member_us10.carry, member_us10.vol, SPAN)
 median_bonds = pd.concat([s_us2, s_us10], axis=1).median(axis=1)
 difference = s_us2 - median_bonds.reindex(s_us2.index).ffill()
 difference = difference.mask(difference == 0, np.nan)
-candidate_scale_us2 = float((50 * difference).abs().mean())
-candidate_scale_us2
+candidate_to_original_us2 = float(
+    (50 * difference).abs().mean() / rule_out["US2"].abs().mean()
+)
+candidate_to_original_us2
 
 # %%
-_checks.check_close(candidate_scale_us2, float(scale_table.loc["US2", "candidate"]), "candidate_scale_us2")
+_checks.check_close(
+    candidate_to_original_us2,
+    float(scale_table.loc["US2", "candidate"] / scale_table.loc["US2", "original"]),
+    "candidate_to_original_us2",
+)
 
 # %% [markdown]
 # ## Exercise 4: days lost to the cap
@@ -130,15 +136,15 @@ _checks.check_close(candidate_scale_us2, float(scale_table.loc["US2", "candidate
 # %%
 both_dates = carry_f["US10"].dropna().index.intersection(carry_f["US2"].dropna().index)
 a, b = carry_f["US10"].loc[both_dates], carry_f["US2"].loc[both_dates]
-both_capped = int(
-    (((a >= 20 - 1e-9) & (b >= 20 - 1e-9)) | ((a <= -20 + 1e-9) & (b <= -20 + 1e-9))).sum()
+share_both_capped = float(
+    (((a >= 20 - 1e-9) & (b >= 20 - 1e-9)) | ((a <= -20 + 1e-9) & (b <= -20 + 1e-9))).mean()
 )
-both_capped
+share_both_capped
 
 # %%
 _dates = carry_f["US10"].dropna().index.intersection(carry_f["US2"].dropna().index)
 _checks.check_close(
-    both_capped,
-    len(_dates) - int(rule_out["US10"].reindex(_dates).notna().sum()),
-    "both_capped",
+    share_both_capped,
+    1 - int(rule_out["US10"].reindex(_dates).notna().sum()) / len(_dates),
+    "share_both_capped",
 )

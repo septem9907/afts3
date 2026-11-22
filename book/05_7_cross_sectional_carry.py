@@ -251,24 +251,19 @@ print("A relative to the mean:", toy["A"] - toy.mean(), "| A relative to the med
 rows = {}
 for a, b in [("SP500_micro", "EUROSTX"), ("US10", "US2")]:
     both = carry_f[a].dropna().index.intersection(carry_f[b].dropna().index)
-    same_cap = (
-        (carry_f[a].loc[both] >= 20 - 1e-9) & (carry_f[b].loc[both] >= 20 - 1e-9)
-    ) | ((carry_f[a].loc[both] <= -20 + 1e-9) & (carry_f[b].loc[both] <= -20 + 1e-9))
     rows[f"{a} / {b}"] = {
         "first instrument: carry forecast rows": int(carry_f[a].notna().sum()),
         "first instrument: rule output rows": int(rule_out[a].notna().sum()),
         "dates with both carry forecasts": len(both),
-        "dates with both at the same cap": int(same_cap.sum()),
-        "dates with both and a rule output": int(rule_out[a].reindex(both).notna().sum()),
     }
 pd.DataFrame(rows)
 
 # %% [markdown]
 # (The first instrument of each pair is the first one named in its column heading.)
 # For the equity pair there are no days with both at a cap (equity carry forecasts are
-# small), so the rule's rows are the days with both forecasts. For the bonds, the number of
-# "both at the same cap" days is exactly the number of days that have both carry forecasts but
-# no rule output. A relative rule built on capped forecasts loses information precisely where
+# small), so the rule's rows are the days with both forecasts. For the bonds, the rule has
+# fewer rows than there are dates with both carry forecasts, and the gap is exactly the days on
+# which both sit at the same cap (Exercise 4 asks you to count them). A relative rule built on capped forecasts loses information precisely where
 # carry is most extreme.
 #
 # ### The rule output is not capped, and it is big
@@ -311,7 +306,8 @@ original_scale.round(2)
 # **The candidate fix.** Work with the *smoothed vol-adjusted carry* (04.1) itself instead of
 # the scaled and capped forecast: take 50 × (own smoothed carry − class median of smoothed
 # carry), with the zeros mapped to `NaN` as before. This is the candidate recorded in the
-# bug log. We can build it from the building blocks:
+# bug log, which also caps it at ±20; the scale test below is measured *before* any cap, so
+# the cap does not enter it. We can build it from the building blocks:
 
 # %%
 def relative_carry_candidate(code: str, span: int = SPAN, scalar: float = 50.0) -> pd.Series:
@@ -331,8 +327,8 @@ candidate = {code: relative_carry_candidate(code) for code in CODES}
 
 # %% [markdown]
 # **The decision rule, fixed in advance.** Whether to adopt a change should not depend on
-# whether we *like* its result after looking at it. The decision rule the bug log records
-# (written before the test was run) is the **scale test**:
+# whether we *like* its result after looking at it. The decision rule recorded in the
+# M3 plan and the bug log (written before the test was run) is the **scale test**:
 #
 # > Adopt the candidate only if the mean absolute rule forecast before any cap lies in
 # > [5, 20] for *every* instrument, **while** the original lies outside that window for at
@@ -372,8 +368,9 @@ print("adopt the candidate?", candidate_ok and not original_ok)
 # - The candidate is inside the window for the bonds but below it for the two equity indices
 #   (compare the printed numbers with the lower edge), so it fails the "every instrument"
 #   condition. It is **not adopted**, and `afts3` keeps the original behaviour: recipe 20
-#   reproduces the original script (BUG-004 aside, which is fixed). The bug-log entry stays
-#   **open**.
+#   matches the original script *with BUG-004 fixed* (the bug log records the Sharpe ratios of
+#   the original, of the original with BUG-004 fixed, which is the port, and of the candidate).
+#   The bug-log entry stays **open**.
 # - A candidate that is *closer* is still a candidate that failed. The rule was set before the
 #   numbers were seen, which is the point: the alternative is moving the goalposts until the
 #   answer is the one you wanted.
@@ -461,31 +458,38 @@ _checks.check_close(shortcut_value, float(rule_out["SP500_micro"].loc[day]), "sh
 # Without the helper above, work out the candidate fix for **US2**: 50 times the difference of
 # its smoothed vol-adjusted carry (`smoothed_carry(member.carry, member.vol, 90)`, where
 # `member = universe.members["US2"]`) and the class median of the same, with the median taken
-# as for the two bonds. Set `candidate_scale_us2` to the mean absolute value over the dates with
-# a value. (Zeros become `NaN`: those are the dates with the same smoothed carry.)
+# as for the two bonds. Take its mean absolute value over the dates with a value (zeros become
+# `NaN`), and divide by the mean absolute value of the original rule's output for US2
+# (`rule_out["US2"]`). Set `candidate_to_original_us2` to that ratio. Before computing it, is
+# it above or below 1, and by roughly how much? The scale-test table tells you the answer's
+# size only after you have it.
 
 # %%
-candidate_scale_us2 = None  # TODO: mean |50 x (own smoothed carry - class median)| for US2
+candidate_to_original_us2 = None  # TODO: candidate mean |G| for US2 divided by the original rule's mean |G|
 
 # %%
-_checks.check_close(candidate_scale_us2, float(scale_table.loc["US2", "candidate"]), "candidate_scale_us2")
+_checks.check_close(
+    candidate_to_original_us2,
+    float(scale_table.loc["US2", "candidate"] / scale_table.loc["US2", "original"]),
+    "candidate_to_original_us2",
+)
 
 # %% [markdown]
 # ### Exercise 4: days lost to the cap
 #
-# Set `both_capped` to the number of dates on which the carry forecasts of **US10** and **US2**
-# are *both* at +20 or *both* at −20 (compare with `np.isclose` or `>= 20 - 1e-9`, among the
-# dates where both have a value).
+# Set `share_both_capped` to the *share* of the dates on which both bond carry forecasts have a
+# value (**US10** and **US2**) on which they are *both* at +20 or *both* at −20 (compare with
+# `>= 20 - 1e-9`). Those are the dates the rule gives no forecast.
 
 # %%
-both_capped = None  # TODO: count the dates where both bond carry forecasts are at the same cap
+share_both_capped = None  # TODO: share of dates with both forecasts where both are at the same cap
 
 # %%
 _dates = carry_f["US10"].dropna().index.intersection(carry_f["US2"].dropna().index)
 _checks.check_close(
-    both_capped,
-    len(_dates) - int(rule_out["US10"].reindex(_dates).notna().sum()),
-    "both_capped",
+    share_both_capped,
+    1 - int(rule_out["US10"].reindex(_dates).notna().sum()) / len(_dates),
+    "share_both_capped",
 )
 
 # %% [markdown]
@@ -529,8 +533,9 @@ _helpers.show_stats(
 #   compounded (01.1); do not read it as "lost more than one's money".
 # - Two or four instruments over one history make Sharpe ratios noisy (04.2). Differences between
 #   the rows are not evidence that relative carry is better or worse than carry in general. They
-#   describe this implementation (BUG-018, open) on this data. The original script's aggregate
-#   Sharpe ratio is recorded in the bug log; matching it is what "reproduce" means here.
+#   describe this implementation (BUG-018, open) on this data. Recipe 20 matches the original
+#   with BUG-004 fixed, not the unmodified original; the bug log records both aggregate Sharpe
+#   ratios, so compare this table with the BUG-004-fixed one.
 # - Costs are included (03.2). Because the combined forecast jumps between the caps, positions
 #   trade more than a smooth forecast would.
 
@@ -545,6 +550,8 @@ _helpers.show_stats(
 # - Look at the diagnostic below, then read the note after it.
 
 # %%
+# POST-HOC diagnostic: run after seeing the candidate fail; not part of the pre-agreed test.
+print("post-hoc diagnostic, run after seeing the failure (not a decision):")
 base = {code: float(relative_carry_candidate(code, scalar=1.0).abs().mean()) for code in CODES}
 grid = np.arange(10, 205, 5)
 passing = [
@@ -559,7 +566,10 @@ print(
 )
 
 # %% [markdown]
-# Some scalars would pass the scale test for the candidate. Do not read that as a fix. We
+# Some scalars would pass the scale test for the candidate. The passing range follows
+# arithmetically from the window edges and the instruments' per-unit means (the mean absolute
+# forecast is proportional to the scalar); it does not make those scalars better for trading.
+# Do not read that as a fix. We
 # looked for it *after* seeing the failure, with the answer in view, which is exactly what a
 # pre-agreed rule exists to prevent. A new candidate (a different scalar) would be a new
 # decision and would need its own rule, fixed beforehand, and evidence beyond the scale of

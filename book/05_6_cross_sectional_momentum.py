@@ -266,14 +266,18 @@ pd.DataFrame(corr_rows).T.round(3)
 # The first column is high (each instrument is a large part of its own class, and
 # instruments of one class tend to move together, 02.2). The second is close to zero. That
 # is the sense in which the relative price is "market neutral" (neutral to the class). It
-# is not a magic property of the data: it is what subtracting the class does. For two members it
-# is the exact identity above. With more members the same holds for the sum of all the
-# members' relative changes: each day they add to zero.
+# is not a magic property of the data: it is what subtracting the class does. For two members
+# the change of the relative price, $(\Delta N^a - \Delta N^b)/2$, and the change of the class, $(\Delta N^a + \Delta N^b)/2$,
+# have covariance $(\text{var}\,\Delta N^a - \text{var}\,\Delta N^b)/4$. That is exactly zero
+# only if the two instruments' normalised changes have equal variance, which dividing by
+# volatility roughly (not exactly) arranges. So the printed correlations are small, not zero.
+# With more members the relative changes of all the
+# members still add to zero each day.
 #
 # ### One member: nothing to compare with
 #
 # What if an instrument's class has no other member on some dates? Then the class price
-# *is* the instrument's own normalised price, the difference is exactly zero, and the code
+# *is* the instrument's own normalised price, the difference is exactly zero in this data (the rule's docstring allows a tiny numerical residue), and the code
 # turns the zero into `NaN`. SP500 has a peer (EUROSTX) only from the day EUROSTX starts
 # trading; US10 only from the day US2 does.
 
@@ -408,7 +412,7 @@ _checks.check_close(change_by_hand, float(rel["US10"].diff().loc[day]), "change_
 # (`np.sign`).
 
 # %%
-share_opposite = None  # TODO: share of days with np.sign(US10 forecast) == -np.sign(US2 forecast)
+share_opposite = None  # TODO: share of days with np.sign(US10 forecast) != np.sign(US2 forecast)
 
 # %%
 _both = bt19.forecasts[["US10", "US2"]].dropna()
@@ -566,7 +570,7 @@ eurostx
 #   one bet, "a minus b", taken from both sides; their forecasts are mirror images apart
 #   from different volatility scalings. Real cross-sectional strategies rank many members.
 # - **One member, no signal.** An instrument that is alone in its class on some dates has a
-#   relative price of exactly zero there, which becomes missing, so there is no forecast.
+#   relative price of exactly zero there in this data, which becomes missing, so there is no forecast.
 # - **Levels versus changes.** The two relative prices of a two-member class are exact
 #   mirror images in *changes*, and in levels only up to a constant when one member starts later.
 #   A trend rule is unaffected by the constant.
