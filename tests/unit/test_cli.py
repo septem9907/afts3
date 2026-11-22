@@ -43,3 +43,12 @@ def test_data_convert_subcommand_full_source(tmp_path):
     out = tmp_path / "out"
     assert main(["data", "convert", "--source", str(src), "--dest", str(out)]) == 0
     assert (out / "instruments" / "catalogue.parquet").exists()
+
+
+def test_chapters_id_column_fits_longest_id(capsys):
+    assert main(["chapters"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    header, rows = lines[0], lines[1:]
+    col = header.index("title")
+    assert all(r[col - 2 : col] == "  " and r[col] != " " for r in rows)
+    assert any(r.startswith("4-handcrafting") for r in rows)

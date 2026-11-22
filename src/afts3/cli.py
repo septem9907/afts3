@@ -62,11 +62,13 @@ def _run_convert(args: argparse.Namespace) -> int:
 def _run_chapters(args: argparse.Namespace) -> int:
     from afts3.chapters import RECIPES, recipe_ids
 
-    print(f"{'id':>3}  {'title':<32} {'AFTS ch':>7}  original files")
-    for rid in recipe_ids():
+    ids = recipe_ids()
+    w = max(len("id"), *(len(rid) for rid in ids))
+    print(f"{'id':>{w}}  {'title':<32} {'AFTS ch':>7}  original files")
+    for rid in ids:
         r = RECIPES[rid]
         print(
-            f"{rid:>3}  {r.title:<32} {r.afts_chapter!s:>7}  "
+            f"{rid:>{w}}  {r.title:<32} {r.afts_chapter!s:>7}  "
             f"{', '.join(r.original_files)}"
         )
     return 0

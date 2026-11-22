@@ -207,7 +207,7 @@ uses this capital definition.
 **Intended behaviour:** Reproducible results; ties resolved by a stable rule.
 **Root cause:** Iterating a `set` of strings.
 **Resolution:** fixed
-**Fix location:** Input (catalogue / column) order is kept and ties go to the first position: `afts3.portfolio.selection` (`choose_next_instrument`, `select_first_instrument`), `afts3.portfolio.correlation.covariance_from_correlation`, `afts3.portfolio.handcrafting.handcraft_weights`. The golden masters were generated with `PYTHONHASHSEED=0`. Covered by the golden-master regression tests in `tests/regression/test_recipes_portfolio.py`.
+**Fix location:** Input (catalogue / column) order is kept and ties go to the first position. The only set ordering in the selection script is `get_remaining_instruments` (`select_first_static_instrument` and `get_max_index` are deterministic): `afts3.portfolio.selection.choose_next_instrument`, `afts3.portfolio.correlation.covariance_from_correlation`, `afts3.portfolio.handcrafting.handcraft_weights`. The golden masters were generated with `PYTHONHASHSEED=0`. Covered by the golden-master regression tests in `tests/regression/test_recipes_portfolio.py`.
 **Effect on results:** None observed with `PYTHONHASHSEED=0` (no SR ties on the real data; weights and covariances are compared by label, so column order does not matter).
 
 ### BUG-014 - handcrafting clustering silently falls back to equal weights

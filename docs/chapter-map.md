@@ -376,15 +376,15 @@ Recipe `4-selection`.
 
 | original | new | change | notes |
 |---|---|---|---|
-| `select_first_static_instrument` | `afts3.portfolio.selection.select_first_instrument` | renamed | Ties go to the first instrument in catalogue order (BUG-013). |
+| `select_first_static_instrument` | `afts3.portfolio.selection.select_first_instrument` | renamed | Deterministic as written (first minimum wins); the port keeps catalogue order for ties. |
 | `minimum_capital_okay_for_instrument` | `afts3.portfolio.selection.minimum_capital_ok` | renamed |  |
 | `lowest_risk_adjusted_cost_given_instrument_list` | `afts3.portfolio.selection.select_first_instrument` | merged | Lowest cost with first-index tie rule. |
 | `get_min_index` | `afts3.portfolio.selection.select_first_instrument` | replaced | First-index-wins tie rule inside the selection functions. |
-| `get_max_index` | `afts3.portfolio.selection.choose_next_instrument` | replaced | First-index-wins tie rule (BUG-013). |
+| `get_max_index` | `afts3.portfolio.selection.choose_next_instrument` | replaced | Deterministic as written (first maximum wins); the port keeps the first-index-wins rule. |
 | `get_func_index` | `afts3.portfolio.selection.choose_next_instrument` | replaced | See `get_max_index`. |
 | `risk_adjusted_cost_for_instrument` | `afts3.portfolio.selection.risk_adjusted_cost` | renamed |  |
 | `calculate_SR_for_selected_instruments` | `afts3.portfolio.selection.portfolio_sharpe` | renamed | BUG-012. |
-| `calculate_portfolio_weights` | `afts3.portfolio.selection.portfolio_weights` | renamed | Equal weights over the selected instruments, as a `pd.Series`. |
+| `calculate_portfolio_weights` | `afts3.portfolio.selection.portfolio_weights` | renamed | Handcrafted weights of the selected instruments (1.0 for a single instrument), as a `pd.Series`. |
 | `check_minimum_capital_ok` | `afts3.portfolio.selection.portfolio_sharpe` | merged | IDM + per-instrument minimum-capital loop; failure → `MIN_CAPITAL_FAIL_SR`. |
 | `calculate_idm` | `afts3.portfolio.correlation.diversification_multiplier` | renamed | Shared with `afts3.portfolio.selection`. |
 | `div_multiplier_from_np` | `afts3.portfolio.correlation.diversification_multiplier` | merged |  |

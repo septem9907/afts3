@@ -19,6 +19,7 @@ import pandas as pd
 
 warnings.filterwarnings("ignore")
 
+# BUG-014: the text below is recorded verbatim in the fixtures' meta.workarounds.
 SCIPY_DISTANCE = (
     "`scipy.cluster.hierarchy.distance` no longer exists, so the original's bare "
     "`except` silently falls back to the arbitrary split; harness restores "
@@ -551,6 +552,7 @@ def harness_correlation():
 
 
 def _apply_scipy_distance_workaround() -> None:
+    """Restore ``sch.distance`` so the original clusters (BUG-014)."""
     import chapter4_handcrafting as hc
     from scipy.spatial import distance
 

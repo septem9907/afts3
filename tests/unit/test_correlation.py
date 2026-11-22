@@ -176,8 +176,6 @@ def test_correlation_at_date_reordered_columns_keep_labels():
     base = correlation_at_date(exp_corr, date, ["Z", "A", "M"])
     reordered = correlation_at_date(exp_corr, date, ["A", "M", "Z"])
     assert list(reordered.columns) == ["A", "M", "Z"]
-    pd.testing.assert_frame_equal(
-        reordered, base.loc[["A", "M", "Z"], ["A", "M", "Z"]]
-    )
+    pd.testing.assert_frame_equal(reordered, base.loc[["A", "M", "Z"], ["A", "M", "Z"]])
     with pytest.raises(ValueError, match="Q"):
         correlation_at_date(exp_corr, date, ["A", "Q"])

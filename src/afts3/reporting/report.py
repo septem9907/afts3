@@ -38,7 +38,8 @@ def _output_table(value: pd.Series | pd.DataFrame) -> str | None:
         value = value.to_frame(value.name if value.name is not None else "value")
     if value.shape[1] > MAX_TABLE_COLUMNS:
         return None
-    head = value.head(MAX_TABLE_ROWS)
+    latest = isinstance(value.index, pd.DatetimeIndex)
+    head = value.tail(MAX_TABLE_ROWS) if latest else value.head(MAX_TABLE_ROWS)
     header = [str(head.index.name or "index"), *map(str, head.columns)]
     lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
     for label, row in head.iterrows():
@@ -52,7 +53,8 @@ def _output_table(value: pd.Series | pd.DataFrame) -> str | None:
         ]
         lines.append("| " + " | ".join([str(label), *cells]) + " |")
     if len(value) > len(head):
-        lines.append(f"\n*first {len(head)} of {len(value)} rows*")
+        which = "last" if latest else "first"
+        lines.append(f"\n*{which} {len(head)} of {len(value)} rows*")
     return "\n".join(lines)
 
 
