@@ -4,6 +4,8 @@
 #     text_representation:
 #       extension: .py
 #       format_name: percent
+#       format_version: '1.3'
+#       jupytext_version: 1.19.6
 #   kernelspec:
 #     display_name: Python 3
 #     language: python
@@ -474,7 +476,7 @@ _helpers.show_stats(result10.stats)
 # %%
 if "carry_original" not in rule_names():
 
-    @register("carry_original", needs_carry=True)
+    @register("carry_original", needs=("carry",))
     def carry_original(inputs: RuleInputs, span: int) -> pd.Series:
         """Carry forecast smoothed as in the original code (BUG-004: com, not span)."""
         smooth = vol_adjusted_carry(inputs.carry, inputs.vol).ewm(com=span).mean()
@@ -535,7 +537,7 @@ _helpers.show_stats(
 #   is $0/0$, missing, and is forward-filled from the last good value.
 # - **Seasonality.** Much of gas carry is the calendar: winter contracts are dear every
 #   year. A short span makes the forecast swing with the seasons; a long span averages
-#   them out. Carver deals with seasonal carry in a later strategy (Part V, coming later).
+#   them out. Carver deals with seasonal carry in a later strategy (notebook 05.4).
 # - **Not financial advice.** Paper trade first.
 
 # %% [markdown]
