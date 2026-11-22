@@ -43,6 +43,18 @@ def test_expanding_quantile_with_ties_and_leading_nan():
     )
 
 
+def _time_quantile(n: int) -> float:
+    rng = np.random.default_rng(0)
+    idx = pd.date_range("1900", periods=n, freq="B")
+    series = pd.Series(rng.normal(size=n), idx)
+    best = float("inf")
+    for _ in range(3):
+        start = time.perf_counter()
+        expanding_quantile(series)
+        best = min(best, time.perf_counter() - start)
+    return best
+
+
 def test_vol_regime_runs_fast():
     rng = np.random.default_rng(0)
     idx = pd.date_range("1970", periods=12_000, freq="B")
@@ -50,6 +62,14 @@ def test_vol_regime_runs_fast():
     start = time.perf_counter()
     vol_attenuation(vol)
     assert time.perf_counter() - start < 2.0
+
+
+def test_expanding_quantile_is_not_quadratic():
+    # a per-row array conversion took 1.3 s (12k) and 21 s (48k); this takes ~0.01 s
+    # and ~0.1 s, so absolute bounds with a wide margin catch any quadratic version
+    small, large = _time_quantile(12_000), _time_quantile(48_000)
+    assert small < 0.3
+    assert large < 2.0
 
 
 def test_regime_multiplier_bounds():

@@ -36,7 +36,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-001 | chapter1.py:88 | `quant_ratio_lower` computed with the upper-ratio function | fixed |
 | BUG-002 | chapter1.py:190 | `demeaned_remove_zeros` mutates its input | fixed |
 | BUG-003 | chapter12.py:182, 195, 212 | `current_prices=` / `current_prices_dict=` passed to functions that have no such parameter | fixed |
-| BUG-004 | chapter10.py:166 (used by chapter13.py:131), chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10, ch13); ch15 pending M3 |
+| BUG-004 | chapter10.py:166 (used by chapter13.py:33 import, :147 call), chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10, ch13); ch15 pending M3 |
 | BUG-005 | chapter16.py:150 | `ewm(30)` passes 30 as `com`, not span | candidate |
 | BUG-006 | chapter15.py:62, chapter26.py:471 | `ewm(5)` passes 5 as `com`, not span | open |
 | BUG-007 | chapter15.py:53-64, 99-112 | seasonal adjustment uses full-sample (forward-looking) average | candidate (proposed kept) |
@@ -108,7 +108,7 @@ other two are hit once that is removed).
 reference.
 
 ### BUG-004 - ewm(span) treated as centre of mass
-**Location:** `chapter10.py:166` (`smooth_carry = risk_adj_carry.ewm(span).mean()`), `chapter15.py:221`
+**Location:** `chapter10.py:166` (`smooth_carry = risk_adj_carry.ewm(span).mean()`; chapter13 imports it at `chapter13.py:33` and calls it at `:147`), `chapter15.py:221`
 (`ewm(span)`, span = 20); AFTS chapters 10 and 15.
 **Symptom:** The first positional argument of `Series.ewm` is `com`, so the effective span is `2*span + 1`.
 **Intended behaviour:** Smooth carry with the span given (the variable is named `span`).

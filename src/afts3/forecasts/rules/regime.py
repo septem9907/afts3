@@ -3,7 +3,7 @@
 Volatility-regime attenuation of forecasts (chapter 13).
 """  # noqa: E501
 
-from bisect import insort
+from bisect import bisect_left, insort
 
 import numpy as np
 import pandas as pd
@@ -40,7 +40,7 @@ def expanding_quantile(values: pd.Series) -> pd.Series:
     counts = np.zeros(len(data))
     for i, value in enumerate(data):
         if value == value:  # not NaN
-            counts[i] = np.searchsorted(seen, value, side="left")
+            counts[i] = bisect_left(seen, value)
             insort(seen, value)
     return pd.Series(counts / np.arange(1, len(data) + 1), index=values.index)
 
