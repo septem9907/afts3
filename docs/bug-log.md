@@ -151,7 +151,7 @@ whole history, so it uses future information.
 demonstrates the method rather than a tradeable backtest.
 **Root cause:** Design of the teaching example.
 **Resolution:** kept (as a teaching example, with a note in the notebook), plus a causal option
-**Fix location:** `afts3.forecasts.rules.carry.seasonally_adjusted_carry` and the `seasonal_carry` rule: the default `lookahead=True` reproduces the original (recipe 15 matches the golden); `lookahead=False` estimates the seasonal for calendar year Y only from data before 1 January of Y (NaN until one full prior year exists).
+**Fix location:** `afts3.forecasts.rules.carry.seasonally_adjusted_carry` and the `seasonal_carry` rule: the default `lookahead=True` reproduces the original (recipe 15 matches the golden); `lookahead=False` estimates the seasonal for calendar year Y only from data before 1 January of Y (NaN until the history holds a complete notional year of detrended observations, about 2 years of data: a 365-day detrend, then 365 complete days; `lookahead=True` has no such mask, as in the original).
 **Test:** `test_no_lookahead_option_is_causal`
 **Effect on results:** Backtests using the default carry have look-ahead; use `lookahead=False` for anything tradeable.
 

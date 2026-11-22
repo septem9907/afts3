@@ -155,31 +155,50 @@ def seasonally_adjusted_carry(
     whole sample is applied to the whole history (BUG-007, kept as a teaching
     example). ``lookahead=False`` is causal: the seasonal used in calendar year
     Y is estimated only from data before 1 January of Y, calendar year by
-    calendar year (one estimate per year). It is NaN until that history holds a
-    complete notional year of detrended observations (all 365 days), which
-    needs a little over two years of data.
+    calendar year (one estimate per year; the index is sorted first). It is
+    NaN until that history holds a complete notional year of detrended
+    observations (all 365 days), which
+    needs a little over two years of data. With ``lookahead=True`` there is no
+    such mask (as in the original): the result is NaN only where the seasonal is.
+    An empty series raises ``ValueError``.
 
     AFTS: ch15 · original: chapter15.calculate_seasonally_adjusted_carry
     (causal variant new)
     """
+    if vol_adjusted_carry.empty:
+        raise ValueError("seasonally_adjusted_carry needs a non-empty series")
     if lookahead:
-        return _adjust(vol_adjusted_carry, vol_adjusted_carry, rolls_per_year)
+        # the original formula, no completeness mask: NaN only where the
+        # seasonal itself is NaN
+        seasonal = average_seasonal(vol_adjusted_carry)
+        shifted = shifted_average_seasonal(seasonal, rolls_per_year)
+        index = vol_adjusted_carry.index
+        return (
+            vol_adjusted_carry
+            - seasonal_component_on_index(seasonal, index)
+            + seasonal_component_on_index(shifted, index)
+        )
+    carry = vol_adjusted_carry.sort_index()  # history is "before 1 January of Y"
     pieces = []
-    for year, in_year in vol_adjusted_carry.groupby(vol_adjusted_carry.index.year):
-        history = vol_adjusted_carry[
-            vol_adjusted_carry.index < pd.Timestamp(year, 1, 1)
-        ]
-        pieces.append(_adjust(in_year, history, rolls_per_year))
+    for year, in_year in carry.groupby(carry.index.year):
+        pieces.append(
+            _causal_adjust(
+                in_year, carry[carry.index < pd.Timestamp(year, 1, 1)], rolls_per_year
+            )
+        )
     return pd.concat(pieces)
 
 
-def _adjust(target: pd.Series, history: pd.Series, rolls_per_year: float) -> pd.Series:
-    """Adjust ``target`` with the seasonal estimated from ``history``."""
-    seasonal = average_seasonal(history) if len(history) else None
-    if seasonal is None or len(seasonal) < _DAYS_IN_NOTIONAL_YEAR:
-        return pd.Series(np.nan, index=target.index)
-    if seasonal.isna().any():
-        return pd.Series(np.nan, index=target.index)
+def _causal_adjust(
+    target: pd.Series, history: pd.Series, rolls_per_year: float
+) -> pd.Series:
+    """Adjust ``target`` with the seasonal of ``history``; NaN unless it is complete."""
+    nothing = pd.Series(np.nan, index=target.index)
+    if history.empty:
+        return nothing
+    seasonal = average_seasonal(history)
+    if len(seasonal) < _DAYS_IN_NOTIONAL_YEAR or seasonal.isna().any():
+        return nothing
     shifted = shifted_average_seasonal(seasonal, rolls_per_year)
     return (
         target

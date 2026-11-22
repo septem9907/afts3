@@ -164,11 +164,22 @@ def test_no_lookahead_option_is_causal():
     cutoff = pd.Timestamp("2018-01-01")
     changed.loc[changed.index >= cutoff] += 5.0
     before = carry.index < cutoff
+    mid = pd.Timestamp("2017-06-01")
+    mid_changed = carry.copy()
+    mid_changed.loc[mid_changed.index >= mid] += 5.0
 
     causal = seasonally_adjusted_carry(carry, 4, lookahead=False)
     causal_changed = seasonally_adjusted_carry(changed, 4, lookahead=False)
     pd.testing.assert_series_equal(causal[before], causal_changed[before])
     assert causal[before].notna().any()
+    # a leak of year Y's own data into year Y would show up inside 2017
+    causal_mid = seasonally_adjusted_carry(mid_changed, 4, lookahead=False)
+    early_2017 = (carry.index >= "2017-01-01") & (carry.index < mid)
+    assert causal[early_2017].notna().all()
+    pd.testing.assert_series_equal(
+        causal[carry.index < mid], causal_mid[carry.index < mid]
+    )
+    assert early_2017.any()
     assert not np.allclose(causal[~before], causal_changed[~before])
 
     full = seasonally_adjusted_carry(carry, 4)
@@ -185,17 +196,49 @@ def test_no_lookahead_is_nan_until_a_full_prior_year_exists():
     assert causal[causal.index.year >= 2012].notna().all()
 
 
+def _reference_adjustment(carry: pd.Series, rolls_per_year: float) -> pd.Series:
+    """The original formula day by day from a seasonal dict (no helpers)."""
+    seasonal = average_seasonal(carry)
+    shift = int(365.25 / rolls_per_year)
+    values = seasonal.to_numpy()
+    by_day = {(d.month, d.day): v for d, v in zip(seasonal.index, values, strict=True)}
+    shifted_by_day = {
+        (d.month, d.day): values[(i - shift) % len(values)]
+        for i, d in enumerate(seasonal.index)
+    }
+
+    def lookup(table, d):
+        while (d.month, d.day) not in table:  # 29 February: previous day
+            d = d - pd.Timedelta(days=1)
+        return table[(d.month, d.day)]
+
+    return pd.Series(
+        [v - lookup(by_day, d) + lookup(shifted_by_day, d) for d, v in carry.items()],
+        carry.index,
+    )
+
+
 def test_lookahead_default_is_the_full_sample_adjustment():
     carry = _synthetic_seasonal_carry()
-    seasonal = average_seasonal(carry)
-    expected = (
-        carry
-        - seasonal_component_on_index(seasonal, carry.index)
-        + seasonal_component_on_index(
-            shifted_average_seasonal(seasonal, 4), carry.index
-        )
+    pd.testing.assert_series_equal(
+        seasonally_adjusted_carry(carry, 4), _reference_adjustment(carry, 4)
     )
-    pd.testing.assert_series_equal(seasonally_adjusted_carry(carry, 4), expected)
+
+
+def test_lookahead_keeps_partial_result_on_short_history():
+    carry = _synthetic_seasonal_carry(years=1.5)
+    out = seasonally_adjusted_carry(carry, 4)
+    assert out.notna().any()  # not all-NaN, unlike the causal variant
+    assert out.isna().any()  # NaN where the seasonal is NaN (original behaviour)
+    pd.testing.assert_series_equal(out, _reference_adjustment(carry, 4))
+    assert seasonally_adjusted_carry(carry, 4, lookahead=False).isna().all()
+
+
+def test_adjusted_carry_rejects_empty_series():
+    empty = pd.Series(dtype=float, index=pd.DatetimeIndex([]))
+    for lookahead in (True, False):
+        with pytest.raises(ValueError, match="non-empty"):
+            seasonally_adjusted_carry(empty, 4, lookahead=lookahead)
 
 
 def _rule_inputs(carry_frame, vol, rolls_per_year):
@@ -229,7 +272,7 @@ def test_seasonal_carry_uses_catalogue_rolls_and_explicit_override(
     pd.testing.assert_series_equal(catalogue, explicit)
 
 
-def test_seasonal_carry_uses_span(carry_frame_200, vol_200):
+def test_seasonal_carry_uses_span():
     carry = _synthetic_seasonal_carry()
     frame_vol = VolEstimate(pd.Series(0.01, carry.index), carry, True, False)
     adjusted = seasonally_adjusted_carry(
