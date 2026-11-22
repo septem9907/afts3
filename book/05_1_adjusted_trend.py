@@ -25,9 +25,9 @@ _helpers.setup_plotting()
 #
 # Part V of AFTS is about *improving forecasts*. Chapter 12 starts with trend following
 # itself. In 03.6 we used three speeds (EWMAC 16, 32, 64). Carver's chapter 12 adds the
-# three faster speeds, 2, 4 and 8, for six in all, and then notices that the fastest
-# and the slowest speeds do not behave like the middle ones when their forecasts are
-# large. He adjusts them:
+# three faster speeds, 2, 4 and 8, for six in all, and treats the fastest and the
+# slowest differently from the middle ones (the code does not say why; this notebook
+# offers a reading of the evidence, not Carver's reasoning):
 #
 # - **span 2**: a **double-V** transform that *reduces* very large forecasts;
 # - **spans 4 and 64**: a **×1.25 rescale** with a lower cap of ±18.75;
@@ -171,9 +171,12 @@ by_bucket.unstack("span").round(3)
 # counts are in the table: some buckets have only a few hundred observations, and
 # the 5-day windows overlap, so the pattern is suggestive, not proven.)
 #
-# This is Carver's motivation: **the fastest trend misbehaves at extremes**. A huge
-# 2-day forecast means the price has just moved a lot in a very short time; those moves
-# often partly reverse. His remedy is to stop leaning on the extreme reading.
+# What we measured: in this sample, at extreme readings the fastest rule's forecasts are
+# not followed by the biggest moves in the same direction. One plausible reading (an
+# inference; the code and the bug log do not document the reason) is that a huge 2-day
+# forecast means the price has just jumped, and short-term jumps often partly reverse. The
+# chapter's adjustment is consistent with that reading: it stops leaning on the extreme
+# forecast.
 
 # %% [markdown]
 # ## The maths, explained
@@ -210,9 +213,10 @@ print(EWMAC_SCALARS)
 #   reaches 0 at $f = 20$. Beyond $|f| = 20$ the forecast is zeroed.
 # - The same on the negative side, so the picture is two V shapes joined: a "W" or
 #   "double V" (hence the name).
-# - Why the 2s? So that a moderate reading of 10 gives the largest forecast (20), and an
-#   extreme reading gives nothing. It says: act on *moderate* very-fast signals, and
-#   stand aside when the fast signal is extreme (likely a spike).
+# - What it does: a moderate reading of 10 gives the largest forecast (20), and an
+#   extreme reading gives nothing. One reading of this (the code does not state the
+#   reason) is: act on *moderate* very-fast signals, and stand aside when the fast signal
+#   is extreme, which may be a spike.
 #
 # Let us look at the function.
 
@@ -248,10 +252,9 @@ pd.DataFrame({"f": samples, "double_v(f)": double_v(samples)}).set_index("f").T
 #
 # This multiplies the forecast by 1.25 and then caps it at ±18.75, i.e. at the point
 # where the unscaled forecast reaches ±15. It does two things: moderate forecasts become
-# 25% larger, and forecasts saturate earlier (at 15 instead of 20) than usual. Why? The
-# usual cap at ±20 removes some of the forecast's size (big forecasts are clipped), so
-# the average absolute forecast is below the target of 10. The rescale gives some of that
-# size back. We can measure how much:
+# 25% larger, and forecasts saturate earlier (at 15 instead of 20) than usual. The code
+# does not document why. What we can measure is its effect on the average absolute
+# forecast, which the usual cap pulls below the target of 10:
 
 # %%
 rows = {}
@@ -524,10 +527,10 @@ pd.Series(turnover, name="contracts traded per year").round(1)
 # ## Recap
 #
 # - The fastest trend rule (span 2) can behave like a reversal signal at extreme
-#   forecasts. The double-V keeps the doubling of moderate readings and sets forecasts
-#   beyond ±20 to zero.
-# - Spans 4 and 64 are multiplied by 1.25 and capped at 18.75, which lifts their average
-#   forecast size back towards 10.
+#   forecasts. The double-V doubles moderate readings and sets forecasts
+#   beyond ±20 to zero (a plausible reading: stand aside from spikes).
+# - Spans 4 and 64 are multiplied by 1.25 and capped at 18.75, which (measured above)
+#   lifts their average forecast size to about 10 or a little above.
 # - Six trend rules are averaged with the trend FDM table (1.26; the combined table gives
 #   1.27, NOTE-010).
 # - Exactly +20 is left at 20 by the original's masks (NOTE-008), kept in `afts3`.
@@ -538,7 +541,7 @@ pd.Series(turnover, name="contracts traded per year").round(1)
 # ## Glossary terms
 #
 # - **Double-V**, **rescale and cap (×1.25 / 18.75)**, **trend FDM table**.
-# - **Forward return (bucket analysis)**, **mean reversion**.
+# - **Forward move (bucket analysis)**, **mean reversion**.
 #
 # ## Further reading
 #

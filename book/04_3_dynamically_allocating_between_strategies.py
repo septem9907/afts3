@@ -189,8 +189,8 @@ leg_weights.set_index("w")
 # %% [markdown]
 # The two leg weights add up to between 0.4 and 0.6, never to 1 (**NOTE-009**).
 # The original multiplies the starting weights by $w$ and $1 - w$ and does not
-# renormalise, so the portfolio holds only 40% to 60% of the legs' combined risk and
-# the amount varies with $w$. This is "kept" in `afts3` to match the original, but you
+# renormalise, so the leg weights add up to 0.4 to 0.6, and
+# the total varies with $w$. This is "kept" in `afts3` to match the original, but you
 # should know it is there: the allocated portfolio's volatility will be lower than the
 # legs', and it changes over time. Sharpe ratio does not care about a constant scale,
 # but the changing scale is a small distortion of its own.
@@ -206,20 +206,27 @@ date = trend.loc["2015"].index[-1]
 print(date.date())
 
 # %% [markdown]
-# ### Exercise 1: relative performance on one day
+# ### Exercise 1: the weight on one day
 #
-# Compute `rp_end_2015`: the relative performance $RP_t$ on that date. Use only the last
-# 256 daily returns up to and including `date`: for example
+# First compute `rp_end_2015`: the relative performance $RP_t$ on that date. Use only the
+# last 256 daily returns up to and including `date`: for example
 # `(trend - carry).loc[:date].iloc[-WINDOW:]`, then sum and divide by `RISK_TARGET`.
+#
+# Then turn it into `clipped_weight_end_2015`, the clipped weight $\text{clip}_{[0,1]}(0.5
+# + RP/2)$ of step 2 (not yet smoothed or lagged).
 
 # %%
 rp_end_2015 = None  # TODO: sum of the last 256 days of (trend - carry), over RISK_TARGET
+clipped_weight_end_2015 = None  # TODO: 0.5 + rp / 2, forced into [0, 1]
 
 # %%
+# Independent route: pandas' rolling window over the whole history, and np.clip.
+_rp_series = (trend - carry).rolling(WINDOW).sum() / RISK_TARGET
+_checks.check_close(rp_end_2015, _rp_series.loc[date], "rp_end_2015")
 _checks.check_close(
-    rp_end_2015,
-    (trend - carry).loc[:date].iloc[-WINDOW:].sum() / RISK_TARGET,
-    "rp_end_2015",
+    clipped_weight_end_2015,
+    np.clip(0.5 + _rp_series.loc[date] / 2, 0.0, 1.0),
+    "clipped_weight_end_2015",
 )
 
 # %% [markdown]
@@ -276,14 +283,24 @@ if my_weight is not None:
 # %% [markdown]
 # ### Exercise 4: the total weight of the two legs
 #
-# What do the two leg weights add up to when $w = 0.5$? Compute `total_at_half` from the
-# formula $0.6\,w + 0.4\,(1 - w)$.
+# The two leg weights add up to $0.6\,w + 0.4\,(1 - w)$. Set `smallest_total_at_w` to the
+# value of $w$ in $[0, 1]$ where that total is smallest, and `can_reach_one` to `True` or
+# `False`: can the total ever reach 1 for some $w$ in $[0, 1]$? (Try a few values of $w$, or
+# look at the table above.)
 
 # %%
-total_at_half = None  # TODO: 0.6 * w + 0.4 * (1 - w) at w = 0.5
+smallest_total_at_w = None  # TODO: the w in [0, 1] where 0.6 w + 0.4 (1 - w) is smallest
+can_reach_one = None  # TODO: True or False
 
 # %%
-_checks.check_close(total_at_half, 0.6 * 0.5 + 0.4 * (1 - 0.5), "total_at_half")
+_grid = np.linspace(0, 1, 101)
+_totals = 0.6 * _grid + 0.4 * (1 - _grid)
+_checks.check_close(smallest_total_at_w, _grid[_totals.argmin()], "smallest_total_at_w")
+_checks.check_true(
+    None if can_reach_one is None else can_reach_one == bool((_totals >= 1).any()),
+    "can_reach_one",
+    "the total is 0.4 + 0.2 w: what are its smallest and largest values on [0, 1]?",
+)
 
 # %% [markdown]
 # ### Exercise 5: the allocated returns
@@ -422,9 +439,9 @@ comparison.round(4)
 #   trade, not for the backtest.
 # - The **original** code ran `lag=0` *and* `com=30` *and* (BUG-004) a carry leg with its
 #   own smoothing bug. The "both bugs" row reproduces the first two on the corrected
-#   legs; the original's published figure, recorded in the bug log (BUG-020), is higher
-#   still because of BUG-004's carry leg. Only the recipe 16 row is a result you
-#   could have traded.
+#   legs; the original script's own output, recorded in the bug log (BUG-020), is higher
+#   still; most likely the rest of the gap is BUG-004's carry leg, though we have not
+#   isolated it here. Recipe 16 is the only row without look-ahead.
 # - Notice the **static 60/40** row. The dynamic version has a lower Sharpe ratio than not
 #   allocating at all in this sample (and a smaller drawdown, partly because of
 #   NOTE-009's lower risk, see below). Both the static and the dynamic mixes come from
@@ -481,8 +498,9 @@ risk.round(4)
 # - **Performance chasing.** The weight is a bet that last year's winner keeps winning.
 #   Over short windows relative performance is mostly noise, and a trailing-year
 #   difference of two 2-instrument strategies is very noisy.
-# - **Reading a Sharpe ratio difference of 0.03 as skill.** The variants above differ by
-#   amounts inside the noise of a 40-year backtest of two instruments.
+# - **Reading a small Sharpe ratio difference as skill.** Differences of the size
+#   between the variants in the table above are inside the noise of a backtest of two
+#   instruments (the sample length is printed at the top of this notebook).
 # - **Not financial advice.** Paper trade first.
 
 # %% [markdown]
@@ -501,7 +519,7 @@ risk.round(4)
 # ## Glossary terms
 #
 # - **Allocation weight**, **relative performance**, **leg**.
-# - **Clipping**, **look-ahead (same-day)**, **centre of mass (`com`)**.
+# - **Clipping**, **look-ahead (bias)**, **centre of mass (`com`)**.
 #
 # ## Further reading
 #

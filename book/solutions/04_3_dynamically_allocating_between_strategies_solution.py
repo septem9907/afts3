@@ -44,20 +44,24 @@ WINDOW = 256
 date = trend.loc["2015"].index[-1]
 
 # %% [markdown]
-# ## Exercise 1: relative performance on one day
+# ## Exercise 1: the weight on one day
 #
 # Take the last 256 days up to `date`, sum the daily gap between the legs and divide by the
-# risk target. A value of 1 would mean trend beat carry by a whole risk target.
+# risk target (a value of 1 would mean trend beat carry by a whole risk target). Then
+# $0.5 + RP/2$ forced into $[0, 1]$.
 
 # %%
 rp_end_2015 = (trend - carry).loc[:date].iloc[-WINDOW:].sum() / RISK_TARGET
-rp_end_2015
+clipped_weight_end_2015 = min(max(0.5 + rp_end_2015 / 2, 0.0), 1.0)
+rp_end_2015, clipped_weight_end_2015
 
 # %%
+_rp_series = (trend - carry).rolling(WINDOW).sum() / RISK_TARGET
+_checks.check_close(rp_end_2015, _rp_series.loc[date], "rp_end_2015")
 _checks.check_close(
-    rp_end_2015,
-    (trend - carry).loc[:date].iloc[-WINDOW:].sum() / RISK_TARGET,
-    "rp_end_2015",
+    clipped_weight_end_2015,
+    np.clip(0.5 + _rp_series.loc[date] / 2, 0.0, 1.0),
+    "clipped_weight_end_2015",
 )
 
 # %% [markdown]
@@ -97,14 +101,22 @@ _checks.check_true(
 # %% [markdown]
 # ## Exercise 4: the total weight of the two legs
 #
-# At $w = 0.5$: $0.3 + 0.2 = 0.5$, only half of the legs' risk (NOTE-009).
+# The total is $0.4 + 0.2\,w$: smallest (0.4) at $w = 0$, largest (0.6) at $w = 1$, so it can
+# never reach 1 (NOTE-009).
 
 # %%
-total_at_half = 0.6 * 0.5 + 0.4 * (1 - 0.5)
-total_at_half
+smallest_total_at_w = 0.0
+can_reach_one = False
 
 # %%
-_checks.check_close(total_at_half, 0.6 * 0.5 + 0.4 * (1 - 0.5), "total_at_half")
+_grid = np.linspace(0, 1, 101)
+_totals = 0.6 * _grid + 0.4 * (1 - _grid)
+_checks.check_close(smallest_total_at_w, _grid[_totals.argmin()], "smallest_total_at_w")
+_checks.check_true(
+    can_reach_one == bool((_totals >= 1).any()),
+    "can_reach_one",
+    "the total is 0.4 + 0.2 w: what are its smallest and largest values on [0, 1]?",
+)
 
 # %% [markdown]
 # ## Exercise 5: the allocated returns
