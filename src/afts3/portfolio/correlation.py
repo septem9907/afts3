@@ -1,0 +1,181 @@
+"""Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.
+
+Exponentially weighted correlation and covariance estimation (chapter 25).
+"""  # noqa: E501
+
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from afts3.risk.volatility import VolEstimate
+from afts3.timeseries import align_to_index
+
+DATA_START: pd.Timestamp = pd.Timestamp("2000-01-01")
+
+
+def weekly_index(
+    prices: dict[str, pd.Series], start: pd.Timestamp = DATA_START
+) -> pd.DatetimeIndex:
+    """Weekly (7-day) grid spanning all the price series, from ``start``.
+
+    AFTS: ch25 · original: correlation_estimate.get_common_weekly_index
+    """
+    weekly = pd.concat(prices, axis=1).resample("7D").last()
+    return pd.DatetimeIndex(weekly[start:].index)
+
+
+def weekly_percentage_returns(
+    adjusted: dict[str, pd.Series],
+    current: dict[str, pd.Series],
+    start: pd.Timestamp = DATA_START,
+) -> pd.DataFrame:
+    """Weekly percentage returns per instrument, columns in input order.
+
+    Prices are aligned to the weekly grid with ``align_to_index``; unlike the
+    original's ``reindex(..., method="ffill")`` this also fills interior NaNs,
+    which is harmless for this universe.
+
+    AFTS: ch25 · original: correlation_estimate.get_weekly_df_of_percentage_returns
+    """
+    grid = weekly_index(adjusted, start)
+    columns = {}
+    for code in adjusted:
+        weekly_adj = align_to_index(adjusted[code], grid)
+        weekly_cur = align_to_index(current[code], grid)
+        columns[code] = weekly_adj.diff() / weekly_cur.shift(1)
+    out = pd.concat(columns, axis=1)
+    out.columns = list(adjusted.keys())
+    return out
+
+
+def exponential_correlations(
+    weekly_returns: pd.DataFrame, span: int = 25, min_periods: int = 3
+) -> pd.DataFrame:
+    """Pairwise exponentially weighted correlations, indexed ``(date, asset)``.
+
+    AFTS: ch25 · original: correlation_estimate.calculate_exponential_correlations
+    """
+    return weekly_returns.ewm(span=span, min_periods=min_periods, ignore_na=True).corr(
+        pairwise=True
+    )
+
+
+def correlation_at_date(
+    exp_corr: pd.DataFrame, date: pd.Timestamp, columns: list[str]
+) -> pd.DataFrame:
+    """Correlation matrix from the last block strictly before ``date``.
+
+    All-NaN when no block precedes ``date``.
+
+    AFTS: ch25 · original: correlation_estimate.get_correlation_estimate_at_date
+    """
+    n = len(columns)
+    before = exp_corr[exp_corr.index.get_level_values(0) < date].tail(n)
+    values = before.to_numpy(dtype=float)
+    if values.shape[0] == 0:
+        values = np.full((n, n), np.nan)
+    return pd.DataFrame(values, index=columns, columns=columns)
+
+
+def shrink_correlation(
+    corr: pd.DataFrame, offdiag: float = 0.0, shrinkage: float = 0.5
+) -> pd.DataFrame:
+    """Shrink towards a matrix with unit diagonal and ``offdiag`` elsewhere.
+
+    ``shrinkage`` 1 returns the prior, 0 returns ``corr``.
+
+    AFTS: ch25 · original: correlation_estimate.correlationEstimate.shrink_to_offdiag
+    """
+    n = corr.shape[0]
+    prior_values = np.full((n, n), float(offdiag))
+    np.fill_diagonal(prior_values, 1.0)
+    prior = pd.DataFrame(prior_values, index=corr.index, columns=corr.columns)
+    if shrinkage == 1.0:
+        return prior
+    if shrinkage == 0.0:
+        return corr.copy()
+    return shrinkage * prior + (1 - shrinkage) * corr
+
+
+def covariance_from_correlation(corr: pd.DataFrame, stdev: pd.Series) -> pd.DataFrame:
+    """``diag(sigma) corr diag(sigma)``; assets lacking data get NaN rows/columns.
+
+    An asset has data when its correlation column holds at least two non-NaN
+    values and its standard deviation is not NaN. Label order is
+    ``corr.columns`` (the original's set ordering is BUG-013).
+
+    AFTS: ch25 · original: correlation_estimate.calculate_covariance_given_correlation_and_stdev
+    """  # noqa: E501
+    columns = list(corr.columns)
+    sigma = stdev.reindex(columns)
+    has_corr = corr.notna().sum() >= 2
+    has_data = [c for c in columns if bool(has_corr[c]) and not np.isnan(sigma[c])]
+    out = pd.DataFrame(np.nan, index=columns, columns=columns)
+    if has_data:
+        s = sigma[has_data].to_numpy(dtype=float)
+        sub = corr.loc[has_data, has_data].to_numpy(dtype=float)
+        out.loc[has_data, has_data] = np.diag(s) @ sub @ np.diag(s)
+    return out
+
+
+@dataclass(frozen=True, eq=False)
+class CovarianceList:
+    """Covariance matrices with the dates they were fitted at."""
+
+    matrices: list[pd.DataFrame]
+    fit_dates: pd.DatetimeIndex
+
+    def most_recent_before(self, date: pd.Timestamp) -> pd.DataFrame:
+        """Matrix fitted at the last fit date before ``date`` (first if none).
+
+        AFTS: ch25 · original: correlation_estimate.covarianceList.most_recent_covariance_before_date
+        """  # noqa: E501
+        n = int((self.fit_dates < date).sum())
+        return self.matrices[n - 1 if n > 0 else 0]
+
+
+def _value_before(series: pd.Series, date: pd.Timestamp) -> float:
+    n = int((series.index < date).sum())
+    if n == 0:
+        return float("nan")
+    return float(series.iloc[n - 1])
+
+
+def covariance_matrices(
+    adjusted: dict[str, pd.Series],
+    current: dict[str, pd.Series],
+    vols: dict[str, VolEstimate],
+) -> CovarianceList:
+    """Weekly covariance matrices from exponential correlations and vols.
+
+    Correlations are shrunk 0.5 towards zero off-diagonals; sigma is each
+    instrument's annualised volatility strictly before the fit date.
+
+    AFTS: ch25 · original: correlation_estimate.calculate_covariance_matrices
+    """
+    weekly = weekly_percentage_returns(adjusted, current)
+    exp_corr = exponential_correlations(weekly)
+    columns = list(vols.keys())
+    matrices = []
+    for date in weekly.index:
+        corr = correlation_at_date(exp_corr, date, columns)
+        corr = shrink_correlation(corr, offdiag=0.0, shrinkage=0.5)
+        sigma = pd.Series({c: _value_before(vols[c].values, date) for c in columns})
+        matrices.append(covariance_from_correlation(corr, sigma))
+    return CovarianceList(matrices=matrices, fit_dates=weekly.index)
+
+
+def diversification_multiplier(weights: pd.Series, corr: pd.DataFrame) -> float:
+    """Instrument diversification multiplier ``1 / sqrt(w' corr w)``.
+
+    1.0 for a single asset.
+
+    AFTS: ch4 · original: chapter4_static_instrument_selection.calculate_idm
+    """
+    if len(weights) == 1:
+        return 1.0
+    names = list(weights.index)
+    w = weights.to_numpy(dtype=float)
+    c = corr.loc[names, names].to_numpy(dtype=float)
+    return float(1.0 / np.sqrt(w @ c @ w))
