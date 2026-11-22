@@ -36,8 +36,12 @@ def synthetic_spot(adjusted_price: pd.Series, carry: pd.DataFrame) -> pd.Series:
 
 
 @register("spot_trend", needs=("carry",), choices={"fast_span": EWMAC_SCALARS.keys()})
-def spot_trend(inputs: RuleInputs, fast_span: int = 64) -> pd.Series:
+def spot_trend(
+    inputs: RuleInputs, fast_span: int = 64, scalar: float | None = None
+) -> pd.Series:
     """EWMAC forecast of the synthetic spot, scaled by the instrument's own vol.
+
+    ``scalar=None`` takes the book's scalar for ``fast_span``.
 
     AFTS: ch14 · original: chapter11.calculate_forecast_for_ewmac applied to
     chapter14.calculate_synthetic_spot
@@ -45,9 +49,7 @@ def spot_trend(inputs: RuleInputs, fast_span: int = 64) -> pd.Series:
     if inputs.carry is None:
         raise ValueError("spot_trend rule needs carry data")
     spot = synthetic_spot(inputs.adjusted_price, inputs.carry)
-    raw = ewmac(spot, fast_span, 4 * fast_span)
-    risk_adjusted = raw / inputs.vol.daily_price_terms()
-    return cap(risk_adjusted * EWMAC_SCALARS[fast_span])
+    return trend_forecast_of(spot, inputs, fast_span, scalar)
 
 
 def normalised_price(adjusted_price: pd.Series, vol: VolEstimate) -> pd.Series:
@@ -94,8 +96,10 @@ def _normalised_for_peers(inputs: RuleInputs, rule: str) -> dict[str, pd.Series]
     }
 
 
-def universe_relative_price(inputs: RuleInputs) -> pd.Series:
+def universe_relative_price(inputs: RuleInputs, rule: str) -> pd.Series:
     """The instrument's normalised price minus its asset class price.
+
+    ``rule`` names the calling rule, for the error when there is no universe.
 
     The class price is built from the members' own normalised prices (each with its
     own vol) and includes the instrument itself; exact zeros become NaN, so a
@@ -103,31 +107,45 @@ def universe_relative_price(inputs: RuleInputs) -> pd.Series:
 
     AFTS: ch19 · original: chapter19.relative_price_for_instrument
     """
-    peers = _normalised_for_peers(inputs, "relative price")
+    peers = _normalised_for_peers(inputs, rule)
     own = normalised_price(inputs.adjusted_price, inputs.vol)
     return relative_price(own, asset_class_price(peers))
 
 
-def _trend_on(inputs: RuleInputs, price: pd.Series, fast_span: int) -> pd.Series:
-    """EWMAC of a transformed price over the instrument's own daily price vol.
+def trend_forecast_of(
+    price: pd.Series,
+    inputs: RuleInputs,
+    fast_span: int,
+    scalar: float | None = None,
+) -> pd.Series:
+    """EWMAC of a price over the instrument's own daily price vol, scaled and capped.
 
-    BUG-021 (open): ``price`` is in units of 100 x daily vol, yet the divisor is the
-    instrument's price-point vol, so the forecast size depends on the price level.
+    This is the risk-adjusted EWMAC of the original's
+    ``calculate_forecast_for_ewmac``, applied to a transformed price.
+    ``scalar=None`` takes the book's scalar for ``fast_span``.
+
+    AFTS: new
+
+    BUG-021 (open), for the transformed prices of chapters 17-19: ``price`` is in
+    units of 100 x daily vol, yet the divisor is the instrument's price-point vol,
+    so the forecast size depends on the price level.
     """
     raw = ewmac(price, fast_span, 4 * fast_span)
     risk_adjusted = raw / inputs.vol.daily_price_terms()
-    return cap(risk_adjusted * EWMAC_SCALARS[fast_span])
+    return cap(risk_adjusted * (EWMAC_SCALARS[fast_span] if scalar is None else scalar))
 
 
 @register("normalised_trend", choices={"fast_span": EWMAC_SCALARS.keys()})
-def normalised_trend(inputs: RuleInputs, fast_span: int = 64) -> pd.Series:
+def normalised_trend(
+    inputs: RuleInputs, fast_span: int = 64, scalar: float | None = None
+) -> pd.Series:
     """EWMAC forecast of the instrument's normalised price (BUG-021 open).
 
     AFTS: ch17 · original: chapter11.calculate_forecast_for_ewmac applied to
     chapter17.calculate_normalised_price
     """
     price = normalised_price(inputs.adjusted_price, inputs.vol)
-    return _trend_on(inputs, price, fast_span)
+    return trend_forecast_of(price, inputs, fast_span, scalar)
 
 
 @register(
@@ -135,7 +153,9 @@ def normalised_trend(inputs: RuleInputs, fast_span: int = 64) -> pd.Series:
     needs=("universe",),
     choices={"fast_span": EWMAC_SCALARS.keys()},
 )
-def asset_class_trend(inputs: RuleInputs, fast_span: int = 64) -> pd.Series:
+def asset_class_trend(
+    inputs: RuleInputs, fast_span: int = 64, scalar: float | None = None
+) -> pd.Series:
     """EWMAC forecast of the instrument's asset class price (BUG-021 open).
 
     The class includes the instrument itself.
@@ -144,4 +164,4 @@ def asset_class_trend(inputs: RuleInputs, fast_span: int = 64) -> pd.Series:
     chapter18.get_normalised_price_for_asset_class
     """
     price = asset_class_price(_normalised_for_peers(inputs, "asset_class_trend"))
-    return _trend_on(inputs, price, fast_span)
+    return trend_forecast_of(price, inputs, fast_span, scalar)

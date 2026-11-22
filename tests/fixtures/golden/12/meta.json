@@ -1,8 +1,8 @@
 {
-  "generated": "2026-11-22T10:14:38+00:00",
+  "generated": "2026-11-22T21:31:26+00:00",
   "main_sha": "318bcaba95cdd86f47b867794d64f52663d724b8",
   "pandas_version": "2.3.3",
   "workarounds": [
-    "BUG-003: chapter12 __main__ passes stale `current_prices_dict=` kwargs (chapter12.py:182, 195, 212) that the functions no longer accept (TypeError); harness drops them"
+    "BUG-003: chapter12 __main__ passes stale price kwargs the functions no longer accept (TypeError): `current_prices=` at chapter12.py:182 and `current_prices_dict=` at chapter12.py:195 and 212; harness drops them"
   ]
 }

@@ -30,7 +30,10 @@ class BacktestResult:
     """Outputs of a backtest; frames have one column per instrument code.
 
     Each column lives on that instrument's own working index (price dates, or
-    carry and price dates for carry rules); frames are their union.
+    carry and price dates for carry rules); frames are their union. ``forecasts``
+    is the exception: it keeps each rule's own index (for universe rules, for
+    example, the union of the class members' dates); the other frames live on the
+    working index.
     """
 
     config: StrategyConfig

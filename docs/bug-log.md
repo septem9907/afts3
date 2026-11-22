@@ -10,7 +10,8 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
   `MIG-nnn` (pandas-3 migration items, which change code but not intended results).
 - Resolution status: `candidate` (suspected, not yet verified or decided), `confirmed` (verified
   against book text or logic), `fixed` (fixed in `afts3`, with a test), `kept` (original behaviour
-  retained on purpose), `open` (needs a decision). Pandas-3 items are additionally tagged `MIG`.
+  retained on purpose), `deviation (port design)` (the port deliberately differs from the original, with
+  the results unchanged), `open` (needs a decision). Pandas-3 items are additionally tagged `MIG`.
 - A fix is only claimed with a regression test named under "Fix location". Where a fix changes
   results, a variant golden-master fixture `<recipe>@<ID>` (e.g. `10@BUG-004`) is generated with
   only that fix applied to the original, and the "Effect on results" field says by how much.
@@ -65,7 +66,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | NOTE-008 | chapter12.py:130-145 | `double_v` leaves a forecast of exactly +20 at 20 (and maps -20 to 0) | kept |
 | NOTE-009 | chapter16.py:152-155 | leg weights 0.6·w and 0.4·(1−w) do not sum to 1 | kept |
 | NOTE-010 | chapter12.py:97 | chapter 12's local FDM table equals the book's trend table (6 rules give 1.26, not the combined 1.27) | kept |
-| NOTE-011 | chapter8.py:58-100 via chapter18/19 `__main__` | buffering runs over the union of the class price's and the average position's dates, holding a position (0 before the first price) where the instrument has no price | kept |
+| NOTE-011 | chapter8.py:58-100 via chapter18/19 `__main__` | buffering runs over the union of the class price's and the average position's dates, holding a position (0 before the first price) where the instrument has no price | deviation (port design) |
 | NOTE-012 | chapter14.py:56 (`calculate_synthetic_spot`) | elapsed time is measured between neighbouring carry rows: an interval ending on a NaN-carry row is dropped from the cumulative carry, a row absent from the carry table is spanned by the next row | kept |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
@@ -161,7 +162,7 @@ whole history, so it uses future information.
 demonstrates the method rather than a tradeable backtest.
 **Root cause:** Design of the teaching example.
 **Resolution:** kept (as a teaching example, with a note in the notebook), plus a causal option
-**Fix location:** `afts3.forecasts.rules.carry.seasonally_adjusted_carry` and the `seasonal_carry` rule: the default `lookahead=True` reproduces the original (recipe 15 matches the golden); `lookahead=False` estimates the seasonal for calendar year Y only from data before 1 January of Y (NaN until the history holds a complete notional year of detrended observations, the causal series starts at the first 1 January after a complete notional year of detrended data, i.e. after 2 to 3 years of data: a 365-day detrend, then 365 complete days; `lookahead=True` has no such mask, as in the original).
+**Fix location:** `afts3.forecasts.rules.carry.seasonally_adjusted_carry` and the `seasonal_carry` rule: the default `lookahead=True` reproduces the original (recipe 15 matches the golden); `lookahead=False` estimates the seasonal for calendar year Y only from data before 1 January of Y (NaN until the history holds a complete notional year of detrended observations; the causal series starts at the first 1 January after a complete notional year of detrended data, i.e. after 2 to 3 years of data: a 365-day detrend, then 365 complete days; `lookahead=True` has no such mask, as in the original).
 **Test:** `test_no_lookahead_option_is_causal`
 **Effect on results:** Backtests using the default carry have look-ahead; use `lookahead=False` for anything tradeable.
 
@@ -460,7 +461,7 @@ on gives 1.27 for six rules.
 **Symptom:** The forecast lives on the union of the class members' dates, so the position (forecast x average position) and its buffering run over that union: the buffered position is held on dates where the instrument has no price, and is 0 before its first price (EUROSTX before 2014, US2 before 1982-09).
 **Intended behaviour:** Not stated; a side effect of the class price's wider index.
 **Root cause:** Index mismatch between the forecast and the instrument's prices; the original multiplies and buffers on whatever index results.
-**Resolution:** kept (port design)
+**Resolution:** deviation (port design)
 **Fix location:** n/a. The engine works on each instrument's own price index (Review Focus: no spurious rows), so `buffered_position` is NaN on unpriced dates. The regression test skips only rows that are NaN and absent from the instrument's price index (`unpriced_rows_ok`, `tests/golden.py`).
 **Effect on results:** None on forecast, position, returns or stats (identical to the golden); only `buffered_position` differs, and only on unpriced dates.
 

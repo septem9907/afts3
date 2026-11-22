@@ -10,8 +10,8 @@ instruments:
   US10: {weight: 0.25}
   US2: {weight: 0.25}
 rules:
-  - {rule: accel, fast_span: 16, scalar: 1.87}
-  - {rule: accel, fast_span: 16, scalar: 1.90}  # BUG-022 (open): 8 likely meant
+  - {rule: accel, fast_span: 16, scalar: 1.87}  # BUG-022 (open): 8 likely meant
+  - {rule: accel, fast_span: 16, scalar: 1.90}
   - {rule: accel, fast_span: 32, scalar: 1.98}
   - {rule: accel, fast_span: 64, scalar: 2.05}
 fdm: auto

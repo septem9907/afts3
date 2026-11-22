@@ -68,7 +68,9 @@ def test_chapters_long_titles_do_not_overflow(capsys, monkeypatch):
     header, rows = lines[0], lines[1:]
     files_col = header.index("original files")
     assert long_title not in "\n".join(lines)
-    assert any("…" in r for r in rows)
+    assert any(long_title[:37] + "..." in r for r in rows)
+    # real titles are printed in full, even the longest one
+    assert any("Correlation and covariance estimation" in r for r in rows)
     # every row keeps the AFTS-chapter and original-files columns aligned
     assert all(
         r[files_col - 2 : files_col] == "  " and r[files_col] != " " for r in rows

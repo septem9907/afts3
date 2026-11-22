@@ -530,7 +530,7 @@ Recipe `23` (BUG-010 FX workaround in the golden harness; compared with the `23@
 
 | original | new | change | notes |
 |---|---|---|---|
-| `accel` | `afts3.forecasts.rules.accel.accel` | renamed | Registered rule; `fast_span` and `scalar` have no defaults (the original's 32 and 7.27 caused BUG-017). |
+| `accel` | `afts3.forecasts.rules.accel.accel` | renamed | Registered rule; `fast_span` and `scalar` have no defaults (the original's 7.27 default caused BUG-017; its 32 default plays no role). |
 | `calculate_forecast_for_accel` | `afts3.forecasts.rules.accel.accel` | merged | The uncapped scaled EWMAC is computed inline from `ewmac`. |
 
 ## chapter24.py

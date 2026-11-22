@@ -20,7 +20,7 @@ from pydantic import ValidationError
 
 from afts3 import __version__
 
-TITLE_WIDTH = 32  # longer recipe titles are truncated with "…"
+MAX_TITLE_WIDTH = 40  # longer recipe titles are truncated with "..."
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -66,14 +66,15 @@ def _run_chapters(args: argparse.Namespace) -> int:
 
     ids = recipe_ids()
     w = max(len("id"), *(len(rid) for rid in ids))
-    print(f"{'id':>{w}}  {'title':<{TITLE_WIDTH}} {'AFTS ch':>7}  original files")
+    title_width = min(MAX_TITLE_WIDTH, max(len(RECIPES[rid].title) for rid in ids))
+    print(f"{'id':>{w}}  {'title':<{title_width}} {'AFTS ch':>7}  original files")
     for rid in ids:
         r = RECIPES[rid]
         title = r.title
-        if len(title) > TITLE_WIDTH:
-            title = title[: TITLE_WIDTH - 1] + "…"
+        if len(title) > title_width:
+            title = title[: title_width - 3] + "..."
         print(
-            f"{rid:>{w}}  {title:<{TITLE_WIDTH}} {r.afts_chapter!s:>7}  "
+            f"{rid:>{w}}  {title:<{title_width}} {r.afts_chapter!s:>7}  "
             f"{', '.join(r.original_files)}"
         )
     return 0

@@ -9,7 +9,10 @@ import pandas as pd
 
 from afts3.forecasts.registry import RuleInputs, Universe, register
 from afts3.forecasts.rules.carry import carry_forecast
-from afts3.forecasts.rules.prices import _trend_on, universe_relative_price
+from afts3.forecasts.rules.prices import (
+    trend_forecast_of,
+    universe_relative_price,
+)
 from afts3.forecasts.scaling import EWMAC_SCALARS
 
 
@@ -18,7 +21,9 @@ from afts3.forecasts.scaling import EWMAC_SCALARS
     needs=("universe",),
     choices={"fast_span": EWMAC_SCALARS.keys()},
 )
-def cross_sectional_momentum(inputs: RuleInputs, fast_span: int = 64) -> pd.Series:
+def cross_sectional_momentum(
+    inputs: RuleInputs, fast_span: int = 64, scalar: float | None = None
+) -> pd.Series:
     """EWMAC forecast of the price relative to the asset class (BUG-021 open).
 
     A one-member class has a relative price of exactly zero, which becomes NaN, so
@@ -27,7 +32,8 @@ def cross_sectional_momentum(inputs: RuleInputs, fast_span: int = 64) -> pd.Seri
     AFTS: ch19 · original: chapter11.calculate_forecast_for_ewmac applied to
     chapter19.relative_price_for_instrument
     """
-    return _trend_on(inputs, universe_relative_price(inputs), fast_span)
+    price = universe_relative_price(inputs, "cross_sectional_momentum")
+    return trend_forecast_of(price, inputs, fast_span, scalar)
 
 
 RELATIVE_CARRY_SCALAR = 50.0

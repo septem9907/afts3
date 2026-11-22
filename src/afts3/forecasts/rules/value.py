@@ -46,4 +46,7 @@ def value(
     AFTS: ch22 · original: chapter22.value
     """
     scale = VALUE_SCALAR if scalar is None else scalar
-    return value_raw(universe_relative_price(inputs), horizon_years, smooth) * scale
+    return (
+        value_raw(universe_relative_price(inputs, "value"), horizon_years, smooth)
+        * scale
+    )

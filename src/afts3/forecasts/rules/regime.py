@@ -66,15 +66,19 @@ def vol_attenuation(vol: pd.Series, smooth_span: int = 10) -> pd.Series:
 
 
 @register("ewmac_vol_regime", choices={"fast_span": EWMAC_SCALARS.keys()})
-def ewmac_vol_regime(inputs: RuleInputs, fast_span: int = 64) -> pd.Series:
+def ewmac_vol_regime(
+    inputs: RuleInputs, fast_span: int = 64, scalar: float | None = None
+) -> pd.Series:
     """EWMAC attenuated by the vol regime before the scalar, then capped.
+
+    ``scalar=None`` takes the book's scalar for ``fast_span``.
 
     AFTS: ch13 · original: chapter13.calculate_forecast_for_ewmac_with_optional_vol_scaling
     """  # noqa: E501
     raw = ewmac(inputs.adjusted_price, fast_span, 4 * fast_span)
     risk_adjusted = raw / inputs.vol.daily_price_terms()
     attenuated = risk_adjusted * vol_attenuation(inputs.vol.values)
-    return cap(attenuated * EWMAC_SCALARS[fast_span])
+    return cap(attenuated * (EWMAC_SCALARS[fast_span] if scalar is None else scalar))
 
 
 @register("carry_vol_regime", needs=("carry",))

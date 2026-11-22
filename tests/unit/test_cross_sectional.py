@@ -18,6 +18,7 @@ from afts3.forecasts.rules.prices import (
     normalised_trend,
     relative_price,
 )
+from afts3.forecasts.scaling import EWMAC_SCALARS
 from afts3.risk.volatility import VolEstimate
 
 
@@ -252,3 +253,51 @@ def test_cross_sectional_carry_needs_carry_and_universe():
         cross_sectional_carry(
             RuleInputs(own.adjusted_price, own.current_price, own.vol, own.carry)
         )
+
+
+# ---------------------------------------------------------------------- scalar contract
+
+
+def test_normalised_trend_config_scalar_replaces_the_table():
+    config = _single_member_config("normalised_trend").with_updates(
+        rules=[{"rule": "normalised_trend", "fast_span": 16, "scalar": 8.0}]
+    )
+    assert config.rules[0].params == {"fast_span": 16, "scalar": 8.0}
+    base = _inputs("A", 3)
+    # a larger vol keeps the forecasts clear of the cap (BUG-021: size depends on it)
+    inputs = RuleInputs(
+        base.adjusted_price,
+        base.current_price,
+        _vol(pd.Series(100.0, index=base.adjusted_price.index)),
+        code="A",
+    )
+    table = normalised_trend(inputs, fast_span=16)
+    custom = normalised_trend(inputs, **config.rules[0].params)
+    ratio = 8.0 / EWMAC_SCALARS[16]
+    uncapped = custom.abs() < 20  # rows where neither forecast was capped
+    assert uncapped.sum() > 50
+    np.testing.assert_allclose(
+        custom[uncapped].to_numpy(), (table * ratio)[uncapped].to_numpy()
+    )
+
+
+def test_trend_price_rules_default_scalar_is_the_table():
+    a, b = _inputs("A", 1), _inputs("B", 2)
+    universe = Universe({"A": a, "B": b}, {"A": "x", "B": "x"})
+    inputs = RuleInputs(
+        a.adjusted_price, a.current_price, a.vol, code="A", universe=universe
+    )
+    table = EWMAC_SCALARS[16]
+    for rule in (normalised_trend, asset_class_trend, cross_sectional_momentum):
+        default = rule(inputs, fast_span=16)
+        explicit = rule(inputs, fast_span=16, scalar=table)
+        pd.testing.assert_series_equal(default, explicit)
+        assert not default.dropna().eq(rule(inputs, fast_span=16, scalar=1.0)).all()
+
+
+def test_universe_error_names_the_calling_rule():
+    inputs = _inputs("A", 1)
+    with pytest.raises(ValueError, match="^cross_sectional_momentum rule needs"):
+        cross_sectional_momentum(inputs, fast_span=16)
+    with pytest.raises(ValueError, match="^value rule needs"):
+        get_rule("value").func(inputs)

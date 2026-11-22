@@ -72,8 +72,8 @@ WORKAROUNDS: dict[str, list[str]] = {
         "module globals chapter13 reads but defines only in `__main__` are set on the "
         "module: `APPLY_VOL_REGIME_TO_EWMAC = True`, "
         "`APPLY_VOL_REGIME_TO_CARRY = False`",
-        "BUG-004 fix applied (chapter10.calculate_smoothed_carry, also in the "
-        "chapter13 namespace)",
+        "BUG-004 fix applied (chapter10.calculate_smoothed_carry is patched; "
+        "chapter13 imports it by name, so its namespace is patched too)",
         "BUG-016 fix applied (`get_attenuation(stdev_ann_perc)`)",
     ],
     "17": [],
@@ -83,14 +83,16 @@ WORKAROUNDS: dict[str, list[str]] = {
     "20@BUG-004": [
         BUG_010_FX,
         CH20_GLOBAL,
-        "BUG-004 fix applied (chapter10.calculate_smoothed_carry, also in the "
-        "chapter20 namespace)",
+        "BUG-004 fix applied (chapter10.calculate_smoothed_carry is patched; "
+        "chapter20 imports calculate_forecast_for_carry, which reads it from "
+        "chapter10's module globals)",
     ],
     "20@BUG-004+BUG-018": [
         BUG_010_FX,
         CH20_GLOBAL,
-        "BUG-004 fix applied (chapter10.calculate_smoothed_carry, also in the "
-        "chapter20 namespace)",
+        "BUG-004 fix applied (chapter10.calculate_smoothed_carry is patched; "
+        "chapter20 imports calculate_forecast_for_carry, which reads it from "
+        "chapter10's module globals)",
         "BUG-018 fix applied (`relative_carry` differences the smoothed "
         "vol-adjusted carry against its class median; the runner's x50 and the "
         "combined cap at +-20 follow unchanged; `span` forwarded to the median)",
@@ -115,8 +117,9 @@ WORKAROUNDS: dict[str, list[str]] = {
     "16@BUG-004+BUG-005+BUG-020": [
         "chapter16 has no functions: the harness reproduces its `__main__` (the dead "
         "`rolling(...).mean()` line, which the original overwrites, is omitted)",
-        "BUG-004 fix applied (chapter10.calculate_smoothed_carry, also in the "
-        "chapter11 namespace; chapter16 imports nothing by name from chapter10)",
+        "BUG-004 fix applied (chapter10.calculate_smoothed_carry is patched; "
+        "chapter11 imports calculate_forecast_for_carry, which reads it from "
+        "chapter10's module globals)",
         "BUG-005 fix applied (`ewm(span=30)`)",
         "BUG-020 fix applied (smoothed weighting lagged one day with `.shift(1)`)",
     ],

@@ -1,10 +1,10 @@
 {
-  "generated": "2026-11-22T10:20:25+00:00",
+  "generated": "2026-11-22T21:31:39+00:00",
   "main_sha": "318bcaba95cdd86f47b867794d64f52663d724b8",
   "pandas_version": "2.3.3",
   "workarounds": [
     "module globals chapter13 reads but defines only in `__main__` are set on the module: `APPLY_VOL_REGIME_TO_EWMAC = True`, `APPLY_VOL_REGIME_TO_CARRY = False`",
-    "BUG-004 fix applied (chapter10.calculate_smoothed_carry, also in the chapter13 namespace)",
+    "BUG-004 fix applied (chapter10.calculate_smoothed_carry is patched; chapter13 imports it by name, so its namespace is patched too)",
     "BUG-016 fix applied (`get_attenuation(stdev_ann_perc)`)"
   ]
 }

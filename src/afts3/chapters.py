@@ -1,9 +1,9 @@
 """Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.
 
-Recipes: each original chapter script (chapters 1 to 16) as a runnable recipe.
-Chapters 1 to 3, 15 and 16 are small Python runners replicating the ``__main__`` blocks of
-the originals; chapters 4 to 14 are YAML strategy configurations run through the
-backtest engine. Outputs carry the names of the golden masters under
+Recipes: each original chapter script (chapters 1 to 24) as a runnable recipe.
+Chapters 1 to 3, 15, 16 and the portfolio recipes are small Python runners replicating
+the ``__main__`` blocks of the originals; chapters 4 to 14 and 17 to 24 are YAML
+strategy configurations run through the backtest engine. Outputs carry the names of the golden masters under
 ``tests/fixtures/golden``.
 """  # noqa: E501
 

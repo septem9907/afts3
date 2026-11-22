@@ -61,7 +61,14 @@ def test_bug_log_entries_have_valid_status():
     text = BUG_LOG.read_text()
     statuses = re.findall(r"^\*\*Resolution:\*\* (\w+)", text, re.M)
     assert statuses
-    assert set(statuses) <= {"candidate", "confirmed", "fixed", "kept", "open"}
+    assert set(statuses) <= {
+        "candidate",
+        "confirmed",
+        "fixed",
+        "kept",
+        "deviation",
+        "open",
+    }
 
 
 def test_parser_handles_ported_sections(tmp_path):
