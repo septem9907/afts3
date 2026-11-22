@@ -67,16 +67,27 @@ def correlation_at_date(
 ) -> pd.DataFrame:
     """Correlation matrix from the last block strictly before ``date``.
 
-    All-NaN when no block precedes ``date``.
+    The block is labelled with its own asset names and then reordered to
+    ``columns``; names absent from the block raise ``ValueError``. All-NaN
+    when no block precedes ``date``.
 
     AFTS: ch25 · original: correlation_estimate.get_correlation_estimate_at_date
     """
-    n = len(columns)
+    n = exp_corr.shape[1]
     before = exp_corr[exp_corr.index.get_level_values(0) < date].tail(n)
-    values = before.to_numpy(dtype=float)
-    if values.shape[0] == 0:
-        values = np.full((n, n), np.nan)
-    return pd.DataFrame(values, index=columns, columns=columns)
+    if before.shape[0] == 0:
+        labels = list(exp_corr.columns)
+        block = pd.DataFrame(np.nan, index=labels, columns=labels)
+    else:
+        block = pd.DataFrame(
+            before.to_numpy(dtype=float),
+            index=before.index.get_level_values(1),
+            columns=before.columns,
+        )
+    missing = [c for c in columns if c not in block.columns]
+    if missing:
+        raise ValueError(f"columns not in the correlation matrix: {missing}")
+    return block.loc[list(columns), list(columns)]
 
 
 def shrink_correlation(
@@ -153,8 +164,19 @@ def covariance_matrices(
     Correlations are shrunk 0.5 towards zero off-diagonals; sigma is each
     instrument's annualised volatility strictly before the fit date.
 
+    Units contract: every ``VolEstimate`` must be annualised and in
+    percentage-return terms, so the covariance is of annualised fractional
+    returns. Labels follow the ``adjusted`` key order; assets without data
+    have NaN rows/columns, which consumers must subset out.
+
     AFTS: ch25 · original: correlation_estimate.calculate_covariance_matrices
     """
+    for code, vol in vols.items():
+        if not (vol.annualised and vol.use_perc_returns):
+            raise ValueError(
+                f"{code}: covariance_matrices needs an annualised vol in "
+                "percentage-return terms (annualised=True, use_perc_returns=True)"
+            )
     if set(vols) != set(adjusted) or set(current) != set(adjusted):
         raise ValueError("adjusted, current and vols must have the same keys")
     weekly = weekly_percentage_returns(adjusted, current)

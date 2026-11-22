@@ -156,3 +156,28 @@ def test_covariance_matrices_rejects_mismatched_keys():
     vols.pop("M")
     with pytest.raises(ValueError):
         covariance_matrices(adj, cur, vols)
+
+
+def test_covariance_matrices_rejects_wrong_vol_units():
+    adj, cur, vols = _cov_inputs()
+    vols["A"] = VolEstimate(vols["A"].values, cur["A"], False, True)
+    with pytest.raises(ValueError, match="A"):
+        covariance_matrices(adj, cur, vols)
+    vols["A"] = VolEstimate(vols["A"].values, cur["A"], True, False)
+    with pytest.raises(ValueError, match="A"):
+        covariance_matrices(adj, cur, vols)
+
+
+def test_correlation_at_date_reordered_columns_keep_labels():
+    adj, cur, _ = _cov_inputs()
+    weekly = weekly_percentage_returns(adj, cur)
+    exp_corr = exponential_correlations(weekly)
+    date = weekly.index[60]
+    base = correlation_at_date(exp_corr, date, ["Z", "A", "M"])
+    reordered = correlation_at_date(exp_corr, date, ["A", "M", "Z"])
+    assert list(reordered.columns) == ["A", "M", "Z"]
+    pd.testing.assert_frame_equal(
+        reordered, base.loc[["A", "M", "Z"], ["A", "M", "Z"]]
+    )
+    with pytest.raises(ValueError, match="Q"):
+        correlation_at_date(exp_corr, date, ["A", "Q"])
