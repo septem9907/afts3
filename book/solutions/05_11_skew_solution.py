@@ -81,13 +81,14 @@ _checks.check_close(
 # %%
 raw_after_fall = float(-after_fall.skew())
 raw_after_rise = float(-after_rise.skew())
-print(raw_after_fall, raw_after_rise)
+raw_quiet = float(-quiet.skew())
+print(raw_after_fall, raw_after_rise, raw_quiet)
 
 # %%
 _n_obs = len(after_fall)
 _ok = (
     None
-    if raw_after_fall is None or raw_after_rise is None
+    if raw_after_fall is None or raw_after_rise is None or raw_quiet is None
     else bool(
         0.9 * np.sqrt(_n_obs) < raw_after_fall < np.sqrt(_n_obs)
         and 0.9 * np.sqrt(_n_obs) < -raw_after_rise < np.sqrt(_n_obs)
@@ -96,8 +97,9 @@ _ok = (
 _checks.check_true(
     _ok,
     "raw_after_fall, raw_after_rise",
-    "check the sign of each, and that one extreme day among 60 pushes the skew near its limit",
+    "check the sign of each, and the size of one extreme day among 60",
 )
+_checks.check_close(raw_quiet, -float(sps.skew(quiet.to_numpy(), bias=False)), "raw_quiet")
 
 # %% [markdown]
 # ### Exercise 3: noise and horizon
@@ -131,6 +133,8 @@ share_table = float((SKEW_SCALARS[240] * raw240).abs().ge(20 - 1e-9).mean())
 print(share_default, share_table)
 
 # %%
-_raw240 = skew_raw(inputs["SP500_micro"].adjusted, inputs["SP500_micro"].current, 240).dropna()
-_checks.check_close(share_default, float((33.3 * _raw240).abs().ge(20 - 1e-9).mean()), "share_default")
-_checks.check_close(share_table, float((SKEW_SCALARS[240] * _raw240).abs().ge(20 - 1e-9).mean()), "share_table")
+_at_cap = lambda scalar: float(  # noqa: E731
+    skew(rule_inputs["SP500_micro"], horizon=240, scalar=scalar).dropna().abs().ge(20 - 1e-9).mean()
+)
+_checks.check_close(share_default, _at_cap(33.3), "share_default")
+_checks.check_close(share_table, _at_cap(SKEW_SCALARS[240]), "share_table")

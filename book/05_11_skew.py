@@ -441,20 +441,20 @@ _checks.check_close(
 #
 # Using `quiet` from the toy window above, set `raw_after_fall` and `raw_after_rise` to the
 # rule's raw (unsmoothed, unscaled) value, *minus the skew*, of the window with one −8% day
-# (`after_fall`) and of the window with one +8% day (`after_rise`). Before running: which one is
-# positive, and are the two equal in size? A fact to use in the check: with $n$ returns the
-# adjusted skew can never exceed $\sqrt{n}$ in size, and one extreme day among otherwise quiet
-# ones gets close to that limit. Here $n = 60$.
+# (`after_fall`) and of the window with one +8% day (`after_rise`), and `raw_quiet` to the same
+# value for the window with no big day (`quiet`). Before running: which one is positive, and
+# are the first two equal in size?
 
 # %%
 raw_after_fall = None  # TODO: minus the skew of after_fall
 raw_after_rise = None  # TODO: minus the skew of after_rise
+raw_quiet = None  # TODO: minus the skew of quiet
 
 # %%
 _n_obs = len(after_fall)
 _ok = (
     None
-    if raw_after_fall is None or raw_after_rise is None
+    if raw_after_fall is None or raw_after_rise is None or raw_quiet is None
     else bool(
         0.9 * np.sqrt(_n_obs) < raw_after_fall < np.sqrt(_n_obs)
         and 0.9 * np.sqrt(_n_obs) < -raw_after_rise < np.sqrt(_n_obs)
@@ -463,10 +463,15 @@ _ok = (
 _checks.check_true(
     _ok,
     "raw_after_fall, raw_after_rise",
-    "check the sign of each, and that one extreme day among 60 pushes the skew near its limit",
+    "check the sign of each, and the size of one extreme day among 60",
 )
+_checks.check_close(raw_quiet, -float(sps.skew(quiet.to_numpy(), bias=False)), "raw_quiet")
 
 # %% [markdown]
+# (The window in the check uses a fact: with $n$ returns the adjusted skew can never be
+# larger than $\sqrt{n}$ in size, and one extreme day among quiet ones gets close to that
+# limit. Here $n = 60$.)
+#
 # ### Exercise 3: noise and horizon
 #
 # For the S&P 500, count the sign changes of the smoothed raw forecast `skew_raw(...)` at
@@ -503,9 +508,11 @@ share_default = None  # TODO: share of rows with |33.3 * skew_raw(.., 240)| >= 2
 share_table = None  # TODO: the same with SKEW_SCALARS[240]
 
 # %%
-_raw240 = skew_raw(inputs["SP500_micro"].adjusted, inputs["SP500_micro"].current, 240).dropna()
-_checks.check_close(share_default, float((33.3 * _raw240).abs().ge(20 - 1e-9).mean()), "share_default")
-_checks.check_close(share_table, float((SKEW_SCALARS[240] * _raw240).abs().ge(20 - 1e-9).mean()), "share_table")
+_at_cap = lambda scalar: float(  # noqa: E731
+    skew(rule_inputs["SP500_micro"], horizon=240, scalar=scalar).dropna().abs().ge(20 - 1e-9).mean()
+)
+_checks.check_close(share_default, _at_cap(33.3), "share_default")
+_checks.check_close(share_table, _at_cap(SKEW_SCALARS[240]), "share_table")
 
 # %% [markdown]
 # ## The library way
@@ -602,6 +609,7 @@ import time
 # (costs) and NOTE-002 (carry calendar) that touch many recipes. Typed by hand, not computed.
 OPEN_ENTRIES = {
     "12": "NOTE-008, NOTE-010",
+    "14": "NOTE-012",
     "15": "BUG-006, BUG-007",
     "16": "NOTE-009",
     "17": "BUG-021",
@@ -668,8 +676,9 @@ summary
 #   recipe's instruments (03.4: a forecast at the cap carries a sign but no strength). It is
 #   largest for recipes 17, 18 and 20, somewhat lower for 19, and small for the others. The bug log ties 17 to 19 to BUG-021 and 20 to BUG-018 (see 05.5 to
 #   05.7), but this column only shows *that* the cap is hit, not why. Pooling also hides
-#   differences between instruments: for recipes 17 to 19 the bug log gives the shares per
-#   instrument, which differ a lot between the equity indices and the bonds.
+#   differences between instruments: for recipes 17 to 19 the bug log's BUG-021 entry lists the
+#   mean absolute forecast per instrument before the cap, which differs a lot
+#   between instruments.
 # - Recipes 22 to 24 are the ones for which BUG-017 mattered (the port scales once, the
 #   original twice); their Sharpe ratios here are the ports'.
 # - A recipe that did "better" in the table has not been shown to be a better *idea*:
