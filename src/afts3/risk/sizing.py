@@ -89,3 +89,17 @@ def minimum_capital(
     chapter4.minimum_capital_for_sub_strategy (idm and weight default to 1).
     """
     return contracts * multiplier * price * fx * ann_vol / (risk_target * idm * weight)
+
+
+def weight_per_contract(
+    price: pd.Series | float, fx: pd.Series | float, multiplier: float, capital: float
+) -> pd.Series | float:
+    """Share of capital one contract is worth: ``multiplier × price × fx / capital``.
+
+    Takes and returns Series or floats (any mix gives a Series). Negative for a
+    negative price.
+
+    AFTS: ch25 · original: chapter25objects_and_functions.weightPerContract
+    (via notionalExposurePerContract)
+    """
+    return multiplier * price * fx / capital

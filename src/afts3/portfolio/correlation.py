@@ -3,13 +3,14 @@
 Exponentially weighted correlation and covariance estimation (chapter 25).
 """  # noqa: E501
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
 
 from afts3.risk.volatility import VolEstimate
-from afts3.timeseries import align_to_index
+from afts3.timeseries import align_to_index, values_before
 
 DATA_START: pd.Timestamp = pd.Timestamp("2000-01-01")
 
@@ -147,11 +148,17 @@ class CovarianceList:
         return self.matrices[n - 1 if n > 0 else 0]
 
 
-def _value_before(series: pd.Series, date: pd.Timestamp) -> float:
-    n = int((series.index < date).sum())
-    if n == 0:
-        return float("nan")
-    return float(series.iloc[n - 1])
+def common_index(
+    series: Mapping[str, pd.Series], start: pd.Timestamp = DATA_START
+) -> pd.DatetimeIndex:
+    """Sorted union of the series' dates, from ``start`` inclusive.
+
+    AFTS: ch25 · original: correlation_estimate.get_common_index
+    """
+    union = pd.DatetimeIndex([])
+    for one in series.values():
+        union = union.union(one.index)
+    return union[union >= start]
 
 
 def covariance_matrices(
@@ -183,10 +190,13 @@ def covariance_matrices(
     exp_corr = exponential_correlations(weekly)
     columns = list(adjusted.keys())
     matrices = []
+    sigmas = pd.DataFrame(
+        {c: values_before(vols[c].values, weekly.index) for c in columns}
+    )
     for date in weekly.index:
         corr = correlation_at_date(exp_corr, date, columns)
         corr = shrink_correlation(corr, offdiag=0.0, shrinkage=0.5)
-        sigma = pd.Series({c: _value_before(vols[c].values, date) for c in columns})
+        sigma = sigmas.loc[date]
         matrices.append(covariance_from_correlation(corr, sigma))
     return CovarianceList(matrices=matrices, fit_dates=weekly.index)
 

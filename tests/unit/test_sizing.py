@@ -8,6 +8,7 @@ from afts3.risk.sizing import (
     position_fixed_risk,
     position_from_forecast,
     position_variable_risk,
+    weight_per_contract,
 )
 from afts3.risk.turnover import annual_turnover
 from afts3.risk.volatility import VolEstimate
@@ -64,3 +65,9 @@ def test_annual_turnover():
     pos = pd.Series([1.0, 2.0, 1.0], idx)
     avg = pd.Series([2.0, 2.0, 2.0], idx)
     assert annual_turnover(pos, avg) == pytest.approx(0.5 * 256)
+
+
+def test_weight_per_contract_hand_value():
+    assert weight_per_contract(4000, 1, 5, 50_000) == pytest.approx(0.4)
+    series = weight_per_contract(pd.Series([4000.0, -10.0]), 1.0, 5, 50_000)
+    assert series.tolist() == pytest.approx([0.4, -0.001])

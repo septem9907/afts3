@@ -398,9 +398,9 @@ First used by chapter 25 (recipe `correlation`).
 | `calculate_exponential_correlations` | `afts3.portfolio.correlation.exponential_correlations` | renamed | MIG-001: `ignore_na=True` passed to `.ewm(...)` only (pandas rejects it on `.corr`). |
 | `calculate_covariance_matrix_at_date` | `afts3.portfolio.correlation.covariance_matrices` | merged | Per-date loop body. |
 | `get_correlation_estimate_at_date` | `afts3.portfolio.correlation.correlation_at_date` | renamed | Uses rows strictly before the date. |
-| `get_values_for_date_as_dict` | `afts3.portfolio.correlation.covariance_matrices` | merged | Volatility row before the date is read with `_value_before`. |
-| `get_row_of_series_before_date` | `afts3.portfolio.correlation._value_before` | replaced | Private helper; NaN when nothing precedes the date. |
-| `get_max_index_before_datetime` | `afts3.portfolio.correlation._value_before` | replaced | Index count before the date (`index < date`) instead of a hand-written max search. |
+| `get_values_for_date_as_dict` | `afts3.portfolio.correlation.covariance_matrices` | merged | Volatility row before the date is read with `values_before`. |
+| `get_row_of_series_before_date` | `afts3.timeseries.values_before` | replaced | Shared helper for a whole date index; NaN when nothing precedes the date. |
+| `get_max_index_before_datetime` | `afts3.timeseries.values_before` | replaced | Index count before the date (`index < date`) instead of a hand-written max search. |
 | `get_common_index` | — | dropped | Un-resampled common index used only by `chapter25objects_and_functions` (dynamic optimisation); reintroduced when chapter 25 is ported in M4. |
 | `get_common_weekly_index` | `afts3.portfolio.correlation.weekly_index` | renamed |  |
 | `calculate_covariance_given_correlation_and_stdev` | `afts3.portfolio.correlation.covariance_from_correlation` | renamed | BUG-013: no `list(set(...))`; matrix order follows the correlation columns. |
@@ -574,7 +574,7 @@ Which original files each new module serves, for going from the new code back to
 | `afts3.risk.sizing` | chapter2, chapter3, chapter4, chapter7, chapter9, chapter10, chapter11, chapter12, chapter13 |
 | `afts3.risk.turnover` | chapter3 |
 | `afts3.risk.volatility` | chapter2, chapter3 |
-| `afts3.timeseries` | chapter4 |
+| `afts3.timeseries` | chapter4, correlation_estimate |
 | `afts3.trading.buffering` | chapter8 |
 | `afts3.trading.costs` | chapter5 |
 

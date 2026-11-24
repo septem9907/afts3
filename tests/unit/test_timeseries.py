@@ -1,7 +1,8 @@
 import pandas as pd
+import pytest
 
 from afts3.data.parquet import ParquetRepository
-from afts3.timeseries import align_to_index
+from afts3.timeseries import align_to_index, values_before
 
 
 def test_usd_placeholder_aligned_to_real_dates_is_all_one():
@@ -30,3 +31,21 @@ def test_target_before_first_value_is_nan():
     out = align_to_index(s, idx)
     assert pd.isna(out.iloc[0])
     assert out.iloc[1:].tolist() == [1.0, 1.0, 2.0]
+
+
+def test_values_before_is_strict_and_keeps_nan():
+    s = pd.Series(
+        [1.0, float("nan"), 3.0],
+        index=pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
+    )
+    dates = pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"])
+    out = values_before(s, pd.DatetimeIndex(dates))
+    assert out.index.equals(pd.DatetimeIndex(dates))
+    assert out.isna().tolist() == [True, False, True, False]
+    assert out.iloc[1] == 1.0 and out.iloc[3] == 3.0
+
+
+def test_values_before_needs_monotonic_index():
+    s = pd.Series([1.0, 2.0], index=pd.to_datetime(["2024-01-02", "2024-01-01"]))
+    with pytest.raises(ValueError, match="monotonic"):
+        values_before(s, pd.DatetimeIndex(["2024-01-03"]))

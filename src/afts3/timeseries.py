@@ -1,5 +1,6 @@
 """Small time-series helpers shared by every layer."""
 
+import numpy as np
 import pandas as pd
 
 
@@ -21,3 +22,23 @@ def align_to_index(series: pd.Series, index: pd.DatetimeIndex) -> pd.Series:
     the union of both indexes, so it always uses the latest earlier value.
     """
     return series.reindex(series.index.union(index)).ffill().reindex(index)
+
+
+def values_before(series: pd.Series, dates: pd.DatetimeIndex) -> pd.Series:
+    """Value of the last row strictly before each date, as stored.
+
+    A date on or before the first row gets NaN. Unlike ``align_to_index`` a NaN
+    row is returned as NaN, not skipped, and the row dated exactly on the date
+    is not used: this is the "data known before today" rule. The index of
+    ``series`` must be monotonic increasing, otherwise ``ValueError``.
+
+    AFTS: ch25 · original: correlation_estimate.get_row_of_series_before_date
+    """
+    if not series.index.is_monotonic_increasing:
+        raise ValueError("values_before needs a monotonic increasing index")
+    count = series.index.searchsorted(dates, side="left")
+    values = series.to_numpy(dtype=float)
+    out = np.full(len(dates), np.nan)
+    known = count > 0
+    out[known] = values[count[known] - 1]
+    return pd.Series(out, index=dates)

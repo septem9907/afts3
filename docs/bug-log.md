@@ -56,8 +56,8 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-020 | chapter16.py:143-155 | allocation weight of day t is applied to day t's returns (same-day look-ahead) | fixed |
 | BUG-021 | chapter17.py:58-65 (-> chapter18, chapter19) | EWMAC of a normalised price (units of 100 x daily vol) divided by the instrument's price-point vol: forecast size depends on the price level | open |
 | BUG-022 | chapter23.py:127-128 | two acceleration rules with `fast_span=16` (scalars 1.87 and 1.90; 8 was probably meant) | open (original kept) |
-| BUG-023 | chapter25objects_and_functions.py:383-395 (`which_assets_have_data`) | a missing optimal position is not checked: one NaN makes the objective NaN and every instrument goes to zero that day | confirmed (fix planned: `afts3.trading.optimisation.optimise_positions`) |
-| BUG-024 | chapter25objects_and_functions.py:246 (`direction_as_np`), chapter25.py:239-245 (`find_best_proposed_solution`), chapter25_with_costs_and_buffering.py:194-200 | direction is the sign of the optimal weight and is multiplied by the weight per contract: with a negative price each step moves away from the optimum | confirmed (fix planned: `afts3.trading.optimisation.optimise_positions`) |
+| BUG-023 | chapter25objects_and_functions.py:383-395 (`which_assets_have_data`) | a missing optimal position is not checked: one NaN makes the objective NaN and every instrument goes to zero that day | fixed |
+| BUG-024 | chapter25objects_and_functions.py:246 (`direction_as_np`), chapter25.py:239-245 (`find_best_proposed_solution`), chapter25_with_costs_and_buffering.py:194-200 | direction is the sign of the optimal weight and is multiplied by the weight per contract: with a negative price each step moves away from the optimum | fixed |
 | NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate; reaches trading decisions in chapter 25, NOTE-015) | kept |
 | NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
 | NOTE-003 | `instrument_config.csv` | ETHANOL `SR_cost` = 14.38 is an outlier | kept |
@@ -239,7 +239,7 @@ uses this capital definition.
 **Root cause:** Iterating a `set` of strings.
 **Resolution:** fixed
 **Fix location:** Input (catalogue / column) order is kept and ties go to the first position. The only set ordering in the selection script is `get_remaining_instruments` (`select_first_static_instrument` and `get_max_index` are deterministic): `afts3.portfolio.selection.choose_next_instrument`, `afts3.portfolio.correlation.covariance_from_correlation`, `afts3.portfolio.handcrafting.handcraft_weights`. The golden masters were generated with `PYTHONHASHSEED=0`. Covered by the golden-master regression tests in `tests/regression/test_recipes_portfolio.py`.
-**Chapter 25 extension:** `chapter25objects_and_functions.py:383-395` (`which_assets_have_data`, `list(set(has_fx).intersection(...))`) and `:398-404` (`which_assets_without_data`, `list(set(assets).difference(...))`) return the instruments in set order, and the optimiser's arrays take that order. `afts3.trading.optimisation` keeps config (catalogue) order throughout, with the first asset winning ties in the greedy search. Covered by the chapter 25 recipe regression tests (`tests/regression/test_recipes_ch25.py`); the summary status stays `fixed` and the chapter 25 part lands with Task 2 (M4).
+**Chapter 25 extension:** `chapter25objects_and_functions.py:383-395` (`which_assets_have_data`, `list(set(has_fx).intersection(...))`) and `:398-404` (`which_assets_without_data`, `list(set(assets).difference(...))`) return the instruments in set order, and the optimiser's arrays take that order. `afts3.trading.optimisation` keeps config (catalogue) order throughout, with the first asset winning ties in the greedy search: `optimise_positions` and `optimise_position_path` take the instruments in the order of the series they are given (the config order), and `test_greedy_first_asset_wins_ties` (`tests/unit/test_optimisation.py`) shows the tie rule of `greedy_weights` (strict `<`, first asset first). Covered by the chapter 25 recipe regression tests (`tests/regression/test_recipes_ch25.py`, Task 4); the summary status stays `fixed` and the chapter 25 part is in place (M4 Task 2).
 **Effect on results:** None observed with `PYTHONHASHSEED=0` (no SR ties on the real data; weights and covariances are compared by label, so column order does not matter). Chapter 25, measured on the original: seeds 0 and 1 give identical optimised positions (0 differences in every instrument, plain and with costs and buffering), so the set order has no effect on the recipes.
 
 ### BUG-014 - handcrafting clustering silently falls back to equal weights
@@ -355,8 +355,8 @@ Share of days the final combined forecast sits at +-20 (non-NaN days): recipe 17
 **Symptom:** The function checks covariance, price, FX and cost, but not the instrument's unrounded optimal position. If one instrument has a NaN optimal position while the others are fine, the NaN enters the weight vector, the tracking error and so the objective is NaN, every comparison `new < current` is False, the greedy search stops at its zero starting weights and **all** instruments are set to zero that day.
 **Intended behaviour:** An instrument without the data to be optimised is treated as without data (position 0) while the others are still optimised, as the original does for a missing price, FX, cost or covariance.
 **Root cause:** The optimal position is missing from the list of data checks.
-**Resolution:** confirmed (fix planned in M4 Task 2)
-**Fix location:** `afts3.trading.optimisation.optimise_positions` counts an instrument with a NaN optimal position as without data; test `test_nan_optimal_only_affects_its_instrument` in `tests/unit/test_optimisation.py`. Task 2 switches the status to `fixed`.
+**Resolution:** fixed
+**Fix location:** `afts3.trading.optimisation.optimise_positions` (the data check in `_optimise_arrays`) counts an instrument with a NaN optimal position as without data. Tests: `test_nan_optimal_only_affects_its_instrument` (the others are optimised as if the instrument were absent) and `test_no_data_keeps_previous` in `tests/unit/test_optimisation.py`.
 **Effect on results:** None on the recipes: NaN optimal positions occur only in the warm-up, before a covariance exists, when no instrument has data anyway.
 
 ### BUG-024 - the search direction is the sign of the weight, then multiplied by the weight per contract
@@ -364,8 +364,8 @@ Share of days the final combined forecast sits at +-20 (non-NaN days): recipe 17
 **Symptom:** The direction is the sign of the optimal *weight* and the step is `weight_per_contract * direction`. With a negative price (crude oil, April 2020) both the weight and the weight per contract are negative, so the signs cancel and each one-contract step moves away from the optimum: the search never improves and the position is always 0.
 **Intended behaviour:** Step one contract towards the optimal position: direction is the sign of the optimal *position* (contracts), and the step in weight terms is its weight per contract.
 **Root cause:** The sign is taken from the weight, which already carries the sign of the price.
-**Resolution:** confirmed (fix planned in M4 Task 2)
-**Fix location:** `afts3.trading.optimisation.OptimisationInputs.direction` (sign of the optimal position) and `greedy_weights`; test `test_negative_price_keeps_direction` in `tests/unit/test_optimisation.py`. Task 2 switches the status to `fixed`.
+**Resolution:** fixed
+**Fix location:** `afts3.trading.optimisation.OptimisationInputs.direction` (sign of the optimal position, set in `_optimise_arrays`) and `greedy_weights` (step = weight per contract × direction). Test `test_negative_price_keeps_direction` in `tests/unit/test_optimisation.py`.
 **Effect on results:** None: the data holds no negative prices, so both signs agree.
 
 ### NOTE-001 - costs deflated by final volatility

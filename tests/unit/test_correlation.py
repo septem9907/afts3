@@ -5,6 +5,7 @@ import pytest
 from afts3.portfolio.correlation import (
     DATA_START,
     CovarianceList,
+    common_index,
     correlation_at_date,
     covariance_from_correlation,
     covariance_matrices,
@@ -179,3 +180,12 @@ def test_correlation_at_date_reordered_columns_keep_labels():
     pd.testing.assert_frame_equal(reordered, base.loc[["A", "M", "Z"], ["A", "M", "Z"]])
     with pytest.raises(ValueError, match="Q"):
         correlation_at_date(exp_corr, date, ["A", "Q"])
+
+
+def test_common_index_union_from_start():
+    a = pd.Series(1.0, index=pd.to_datetime(["1999-12-31", "2000-01-01", "2000-01-03"]))
+    b = pd.Series(1.0, index=pd.to_datetime(["2000-01-02", "2000-01-03"]))
+    out = common_index({"a": a, "b": b})
+    assert list(out) == list(pd.to_datetime(["2000-01-01", "2000-01-02", "2000-01-03"]))
+    later = common_index({"a": a, "b": b}, start=pd.Timestamp("2000-01-03"))
+    assert list(later) == [pd.Timestamp("2000-01-03")]
