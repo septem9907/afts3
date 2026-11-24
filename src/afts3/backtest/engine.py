@@ -281,46 +281,65 @@ def _frame(columns: dict[str, pd.Series]) -> pd.DataFrame:
     return pd.concat(columns, axis=1, sort=True)
 
 
+def _unit_cost(code: str, item: InstrumentInputs, cost_multiplier: float) -> pd.Series:
+    """Cost per contract in base currency on the price index (zero without a penalty).
+
+    With ``cost_multiplier`` 0 costs play no role, so they are zero and a NaN
+    final vol cannot switch the instrument off. A penalty needs a cost, and the
+    deflated cost needs a finite final vol.
+    """
+    if cost_multiplier == 0:
+        return pd.Series(0.0, index=item.current.index)
+    if item.cost_per_contract is None:
+        raise ValueError(
+            f"No cost_per_contract for {code!r}: position_management."
+            f"cost_multiplier is {cost_multiplier}, so the optimiser needs a "
+            f"cost; set it in the config instrument"
+        )
+    cost = deflated_cost_per_contract(item.vol, item.cost_per_contract) * item.fx
+    if not np.isfinite(cost.to_numpy()).any():
+        raise ValueError(
+            f"No finite cost for {code!r}: position_management.cost_multiplier "
+            f"is {cost_multiplier}, but its cost_per_contract deflated by the "
+            f"final vol is missing (is the last price or vol NaN?)"
+        )
+    return cost
+
+
 def _optimise(
     config: StrategyConfig,
     inputs: dict[str, InstrumentInputs],
     positions: dict[str, pd.Series],
 ) -> dict[str, pd.Series]:
-    """Chapter 25 dynamic optimisation of whole-number positions, all at once."""
+    """Chapter 25 dynamic optimisation of whole-number positions, all at once.
+
+    Each input is read as its last known value strictly before the date
+    (BUG-025: NaNs are dropped, so a gap holds the instrument instead of
+    switching it off, as carry-only rows do too, NOTE-005); the dates are the
+    union of the positions' indexes.
+    """
     management = config.position_management
-    optimal = {
-        code: _hold_over_unpriced_rows(positions[code], item.adjusted.index)
+    unit_costs = {
+        code: _unit_cost(code, item, management.cost_multiplier)
         for code, item in inputs.items()
     }
-    unit_costs: dict[str, pd.Series] = {}
-    for code, item in inputs.items():
-        if item.cost_per_contract is not None:
-            deflated = deflated_cost_per_contract(item.vol, item.cost_per_contract)
-            unit_costs[code] = deflated * item.fx
-        elif management.cost_multiplier == 0:
-            unit_costs[code] = pd.Series(0.0, index=item.current.index)
-        else:
-            raise ValueError(
-                f"No cost_per_contract for {code!r}: position_management."
-                f"cost_multiplier is {management.cost_multiplier}, so the "
-                f"optimiser needs a cost; set it in the config instrument"
-            )
     covariances = covariance_matrices(
         {code: item.adjusted for code, item in inputs.items()},
         {code: item.current for code, item in inputs.items()},
         {code: item.vol for code, item in inputs.items()},
     )
-    dates = common_index(optimal)
-    if dates.empty:
+    dates = common_index(positions)
+    if dates.empty or not covariances.matrices:
         raise ValueError(
-            "dynamic_optimisation has no dates: it starts on 2000-01-01 and no "
-            "instrument has data from then on"
+            "dynamic_optimisation has no dates: it starts on 2000-01-01 and needs "
+            "a weekly covariance grid from then on, but no instrument has enough "
+            "data after that date"
         )
     path = optimise_position_path(
-        optimal=optimal,
-        prices={code: item.current for code, item in inputs.items()},
-        fx={code: item.fx for code, item in inputs.items()},
-        unit_costs=unit_costs,
+        optimal={code: p.dropna() for code, p in positions.items()},
+        prices={code: item.current.dropna() for code, item in inputs.items()},
+        fx={code: item.fx.dropna() for code, item in inputs.items()},
+        unit_costs={code: cost.dropna() for code, cost in unit_costs.items()},
         multipliers={code: item.multiplier for code, item in inputs.items()},
         dates=dates,
         covariance_before=covariances.most_recent_before,

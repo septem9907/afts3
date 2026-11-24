@@ -134,10 +134,7 @@ WORKAROUNDS: dict[str, list[str]] = {
     "25-costs-buffering": [BUG_010_FX, IGNORE_NA],
     "tactic4": [],
     "tactic4@BUG-004": ["BUG-004 fix applied"],
-    "correlation": [
-        "pandas rejects `ewm(...).corr(..., ignore_na=True)`; harness drops the "
-        "`ignore_na` kwarg from `.corr` (ewm itself still gets ignore_na=True)"
-    ],
+    "correlation": [IGNORE_NA],
     "4-handcrafting": ["PYTHONHASHSEED=0 (BUG-013)", SCIPY_DISTANCE],
     "4-selection": ["PYTHONHASHSEED=0 (BUG-013)", SCIPY_DISTANCE],
     "4-selection@BUG-012": [

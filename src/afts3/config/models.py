@@ -107,7 +107,9 @@ class PositionManagement(BaseModel):
     """Position management after forecasts.
 
     ``buffering`` is chapter 8 (``buffer_fraction``); ``dynamic_optimisation`` is
-    chapter 25 (``cost_multiplier`` and ``tracking_error_buffer``).
+    chapter 25 (``cost_multiplier`` and ``tracking_error_buffer``). The optimiser's
+    cost penalty stays on when ``costs_enabled`` is false: that switches off only
+    the costs charged in P&L.
     """
 
     model_config = ConfigDict(extra="forbid")

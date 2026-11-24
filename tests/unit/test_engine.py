@@ -14,7 +14,7 @@ from afts3.backtest.engine import (
 from afts3.config.models import StrategyConfig
 from afts3.forecasts import registry
 from afts3.timeseries import align_to_index
-from tests.fakes import FakeRepository
+from tests.fakes import CarryCalendarRepository, FakeRepository
 
 
 def test_unknown_instrument(fake_repo):
@@ -313,14 +313,31 @@ def test_round_positions_rounds_every_method(fake_repo, method):
 
 
 def test_round_positions_default_keeps_results(fake_repo):
-    base = _rules_cfg(position_management={"method": "buffering"})
-    assert base.round_positions is False
-    pd.testing.assert_frame_equal(
-        run_backtest(base, fake_repo).traded_positions,
-        run_backtest(
-            base.with_updates(round_positions=False), fake_repo
-        ).traded_positions,
-    )
+    cfg = _rules_cfg(position_management={"method": "none"})
+    assert cfg.round_positions is False
+    inputs = prepare_inputs(cfg, fake_repo)
+    positions = compute_positions(cfg, inputs, compute_forecasts(cfg, inputs, None))
+    held = run_backtest(cfg, fake_repo).traded_positions
+    assert (held.dropna() % 1 != 0).any().any()
+    for code in cfg.instruments:
+        pd.testing.assert_series_equal(
+            held[code].dropna(),
+            positions[code].dropna(),
+            check_names=False,
+            check_freq=False,
+        )
+
+
+def test_round_positions_after_buffering_rounds_a_fractional_band_value(fake_repo):
+    cfg = _rules_cfg(position_management={"method": "buffering"})
+    inputs = prepare_inputs(cfg, fake_repo)
+    positions = {c: pd.Series(2.4, index=i.adjusted.index) for c, i in inputs.items()}
+    # the band (10% of ~1000 contracts) is wide, so buffering keeps the first 2.4
+    for code, column in manage_positions(cfg, inputs, positions).items():
+        assert (column == 2.4).all(), code
+    rounded = cfg.with_updates(round_positions=True)
+    for code, column in manage_positions(rounded, inputs, positions).items():
+        assert (column == 2.0).all(), code
 
 
 def test_dynamic_optimisation_positions_are_whole_and_on_union(fake_repo):
@@ -336,29 +353,43 @@ def test_dynamic_optimisation_positions_are_whole_and_on_union(fake_repo):
     assert (held != 0).any().all()
 
 
-def test_optimiser_with_carry_rule_holds_over_carry_only_dates():
-    from tests.fakes import CarryCalendarRepository
+class _OneInstrumentCarryOnly(CarryCalendarRepository):
+    """Only AAA has carry-only dates (Saturdays); BBB's carry is on its price dates."""
 
-    repo = CarryCalendarRepository()
+    def carry(self, code):
+        if code == "BBB":
+            return FakeRepository.carry(self, code)
+        return super().carry(code)
+
+
+def test_optimiser_with_carry_rule_holds_over_carry_only_dates():
+    repo = _OneInstrumentCarryOnly()
     cfg = _optimised().with_updates(rules=[{"rule": "carry", "span": 5}])
-    held = run_backtest(cfg, repo).traded_positions
-    prices = repo.daily_prices("AAA").index.union(repo.daily_prices("BBB").index)
-    carry_only = held.index.difference(prices)
-    assert len(carry_only) > 0
-    checked = 0
-    for date in carry_only:
-        later = held.index[held.index > date]
-        if len(later) == 0 or date < held.index[100]:
-            continue
-        # no liquidation: the next row carries on from the carry-only row
-        assert (held.loc[later[0]] == held.loc[date]).all()
-        assert (held.loc[date] != 0).any()
-        checked += 1
-    assert checked > 3
+    inputs = prepare_inputs(cfg, repo)
+    positions = compute_positions(cfg, inputs, compute_forecasts(cfg, inputs, None))
+    prices = inputs["AAA"].adjusted.index
+    carry_only = positions["AAA"].index.difference(prices)
+    assert len(carry_only) > 0 and positions["BBB"].index.equals(
+        inputs["BBB"].adjusted.index
+    )
+    with_rows = manage_positions(cfg, inputs, positions)
+    priced = {
+        code: column[column.index.isin(prices)] for code, column in positions.items()
+    }
+    without = manage_positions(cfg, inputs, priced)
+    on_prices = with_rows["AAA"].index.isin(prices)
+    for code in cfg.instruments:
+        pd.testing.assert_series_equal(
+            with_rows[code][on_prices],
+            without[code].reindex(prices),
+            check_freq=False,
+            check_names=False,
+        )
+    assert (without["AAA"] != 0).any()
 
 
 class _Truncated:
-    """A repository whose price, FX and carry data stop after ``end``."""
+    """A repository whose daily prices stop after ``end`` (FX and carry are kept)."""
 
     def __init__(self, repo, end):
         self._repo, self._end = repo, pd.Timestamp(end)
@@ -445,3 +476,77 @@ class _Early(FakeRepository):
 def test_no_dates_after_start():
     with pytest.raises(ValueError, match="2000-01-01"):
         run_backtest(_optimised(), _Early())
+
+
+class _InteriorNaNPrice(FakeRepository):
+    """AAA has no current price on one day (as US5 does 205 times)."""
+
+    GAP = 150
+
+    def daily_prices(self, code):
+        frame = super().daily_prices(code)
+        if code == "AAA":
+            frame.iloc[self.GAP, frame.columns.get_loc("current")] = float("nan")
+        return frame
+
+
+def test_interior_nan_price_does_not_liquidate():
+    """BUG-025: a gap holds the last known price instead of zeroing the position."""
+    repo = _InteriorNaNPrice()
+    held = run_backtest(_optimised(), repo).traded_positions["AAA"]
+    gap = repo.daily_prices("AAA").index[repo.GAP]
+    after = held.index[held.index > gap][0]
+    assert held[gap] != 0
+    assert held[after] != 0 and abs(held[after] - held[gap]) < 0.5 * abs(held[gap])
+
+
+class _NaNLastPrice(FakeRepository):
+    """AAA has no current price on its last day, so its final vol is NaN."""
+
+    def daily_prices(self, code):
+        frame = super().daily_prices(code)
+        if code == "AAA":
+            frame.iloc[-1, frame.columns.get_loc("current")] = float("nan")
+        return frame
+
+
+def test_nan_last_price_without_penalty_still_trades():
+    held = run_backtest(_optimised(), _NaNLastPrice()).traded_positions
+    assert (held != 0).any().all()
+
+
+def test_nan_costs_with_penalty_raise():
+    cfg = _optimised(cost_multiplier=10)
+    with pytest.raises(ValueError, match=r"'AAA'.*cost_per_contract"):
+        run_backtest(cfg, _NaNLastPrice())
+
+
+def test_tracking_error_buffer_trades_less(fake_repo):
+    def traded(buffer):
+        held = run_backtest(_optimised(tracking_error_buffer=buffer), fake_repo)
+        return held.traded_positions.diff().abs().sum().sum()
+
+    assert traded(0.05) < traded(0.0)
+
+
+class _ShortCalendar(FakeRepository):
+    """Prices on 1999-12-24 to 2000-01-03: dates after the start, but the weekly
+    grid (7-day bins from the first price) has no bin from 2000-01-01 on."""
+
+    DAYS = pd.DatetimeIndex(
+        ["1999-12-24", "1999-12-27", "1999-12-28", "1999-12-29", "1999-12-30"]
+        + ["1999-12-31", "2000-01-03"],
+        name="date",
+    )
+
+    def daily_prices(self, code):
+        return super().daily_prices(code).iloc[: len(self.DAYS)].set_axis(self.DAYS)
+
+    def fx_rate(self, currency):
+        rate = super().fx_rate(currency)
+        return rate.set_axis(rate.index - pd.DateOffset(years=30))
+
+
+def test_no_covariance_grid_is_a_dates_error():
+    with pytest.raises(ValueError, match="2000-01-01"):
+        run_backtest(_optimised(), _ShortCalendar())

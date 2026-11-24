@@ -213,12 +213,13 @@ def test_dynamic_optimisation_defaults_and_fields():
     ],
 )
 def test_dynamic_optimisation_config_errors(changes, match):
-    position_management = {"method": "dynamic_optimisation"}
-    position_management.update(changes.pop("position_management", {}))
+    management = {
+        "method": "dynamic_optimisation",
+        **changes.get("position_management", {}),
+    }
+    others = {k: v for k, v in changes.items() if k != "position_management"}
     with pytest.raises(ValidationError, match=match):
-        StrategyConfig(
-            **{**OPTIMISED, **changes, "position_management": position_management}
-        )
+        StrategyConfig(**{**OPTIMISED, **others, "position_management": management})
 
 
 def test_optimiser_settings_are_free_for_other_methods():

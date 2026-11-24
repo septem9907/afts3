@@ -313,7 +313,8 @@ fdm: auto                    # interpolated from table by rule count, or a numbe
 position_management: {method: buffering, buffer_fraction: 0.1}
 # other methods: {method: none}; {method: dynamic_optimisation, cost_multiplier: 50,
 #   tracking_error_buffer: 0.01} (ch25; needs >= 2 instruments and the default vol: annualised,
-#   percentage returns; positions live on the common index from 2000-01-01)
+#   percentage returns; positions live on the common index from 2000-01-01;
+#   `costs_enabled: false` switches off the P&L costs, not the optimiser's penalty)
 round_positions: false       # true: round every method's held positions to whole contracts (C3)
 vol: {use_perc_returns: true, span: 32, long_run_weight: 0.3}
 ```
