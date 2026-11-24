@@ -75,3 +75,23 @@ def test_chapters_long_titles_do_not_overflow(capsys, monkeypatch):
     assert all(
         r[files_col - 2 : files_col] == "  " and r[files_col] != " " for r in rows
     )
+
+
+def test_chapters_table_prints_dash_for_no_chapter(capsys):
+    assert main(["chapters"]) == 0
+    rows = capsys.readouterr().out.splitlines()
+    row = next(r for r in rows if r.split()[0] == "tactic4")
+    assert "None" not in row and row.split()[-2] == "-"
+
+
+def test_chapter_report_prints_dash_for_no_chapter(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_report(result, out, title, info):
+        seen.update(info)
+        return out / "report.md"
+
+    monkeypatch.setattr("afts3.reporting.report.write_report", fake_report)
+    monkeypatch.setattr("afts3.chapters.run_recipe", lambda rid: object())
+    assert main(["chapter", "tactic4", "--out", str(tmp_path)]) == 0
+    assert seen["AFTS chapter"] == "-"

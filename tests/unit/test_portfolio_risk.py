@@ -93,3 +93,43 @@ def test_missing_column_raises():
     cov = _list([_cov(0.2, 0.1, 0.0)], [DATES[0]])
     with pytest.raises(ValueError, match="C"):
         portfolio_risk(pd.DataFrame({"C": [1.0]}, index=DATES[:1]), cov)
+
+
+def test_no_fit_date_before_the_date_is_nan_not_the_later_matrix():
+    # the only matrix is fitted after the first two days: using it would look ahead
+    cov = _list([_cov(0.2, 0.1, 1.0)], [DATES[2]])
+    weights = _weights([0.5, 0.0, 0.5, 0.5], [0.5, 0.0, 0.5, 0.5])
+    out = portfolio_risk(weights, cov)
+    assert np.isnan(out.iloc[0])
+    assert out.iloc[1] == 0.0  # flat day
+    assert np.isnan(out.iloc[2])  # fitted ON the date: not strictly before
+    assert out.iloc[3] == pytest.approx(0.15)
+
+
+def test_empty_covariance_list_raises():
+    empty = _list([], pd.DatetimeIndex([]))
+    with pytest.raises(ValueError, match="empty covariance list"):
+        portfolio_risk(_weights([0.5] * 4, [0.5] * 4), empty)
+
+
+def test_weight_columns_follow_label_order_not_matrix_order():
+    cov = _list([_cov(0.2, 0.1, 0.0)], [DATES[0] - pd.Timedelta(days=1)])
+    weights = pd.DataFrame({"B": [1.0], "A": [0.0]}, index=DATES[:1])
+    # all in B (vol 0.1); reading the matrix in its own order would give 0.2
+    assert portfolio_risk(weights, cov).iloc[0] == pytest.approx(0.1)
+
+
+def test_negative_variance_tolerance():
+    fit = [DATES[0] - pd.Timedelta(days=1)]
+    tiny = pd.DataFrame([[-1e-14]], index=["A"], columns=["A"])
+    weights = pd.DataFrame({"A": [1.0]}, index=DATES[:1])
+    assert portfolio_risk(weights, _list([tiny], fit)).iloc[0] == 0.0
+    bad = pd.DataFrame([[-1e-6]], index=["A"], columns=["A"])
+    with pytest.raises(ValueError, match="negative variance"):
+        portfolio_risk(weights, _list([bad], fit))
+
+
+def test_infinite_weight_raises():
+    cov = _list([_cov(0.2, 0.1, 0.0)], [DATES[0] - pd.Timedelta(days=1)])
+    with pytest.raises(ValueError, match="infinite"):
+        portfolio_risk(_weights([np.inf] * 4, [0.5] * 4), cov)

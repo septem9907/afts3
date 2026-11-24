@@ -61,6 +61,11 @@ def _run_convert(args: argparse.Namespace) -> int:
     return 0
 
 
+def _chapter_label(chapter: int | None) -> str:
+    """AFTS chapter number, or ``-`` for a recipe that has none (tactic 4)."""
+    return "-" if chapter is None else str(chapter)
+
+
 def _run_chapters(args: argparse.Namespace) -> int:
     from afts3.chapters import RECIPES, recipe_ids
 
@@ -74,7 +79,7 @@ def _run_chapters(args: argparse.Namespace) -> int:
         if len(title) > title_width:
             title = title[: title_width - 3] + "..."
         print(
-            f"{rid:>{w}}  {title:<{title_width}} {r.afts_chapter!s:>7}  "
+            f"{rid:>{w}}  {title:<{title_width}} {_chapter_label(r.afts_chapter):>7}  "
             f"{', '.join(r.original_files)}"
         )
     return 0
@@ -98,7 +103,7 @@ def _run_chapter(args: argparse.Namespace) -> int:
     info = {
         "Recipe": recipe.id,
         "Title": recipe.title,
-        "AFTS chapter": str(recipe.afts_chapter),
+        "AFTS chapter": _chapter_label(recipe.afts_chapter),
         "Original files": ", ".join(recipe.original_files),
     }
     path = write_report(result, out, f"Chapter {recipe.id}: {recipe.title}", info)

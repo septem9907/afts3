@@ -15,6 +15,11 @@ from afts3.portfolio.correlation import CovarianceList
 from afts3.risk.sizing import weight_per_contract
 from afts3.timeseries import align_to_index
 
+# A variance this close below zero is rounding noise; below it is a bug (the same
+# rule as `afts3.trading.optimisation.VARIANCE_TOLERANCE`, which `portfolio` may not
+# import).
+VARIANCE_TOLERANCE = 1e-12
+
 
 def position_weights(
     positions: Mapping[str, pd.Series],
@@ -58,8 +63,13 @@ def portfolio_risk(weights: pd.DataFrame, covariances: CovarianceList) -> pd.Ser
     the covariance matrix fitted strictly before that date
     (``CovarianceList.most_recent_before``). Zero and NaN weights are left out. A
     non-zero weight whose covariance is unknown gives NaN that day; a day with no
-    non-zero weight gives 0.0. Every column of ``weights`` must be a label of the
-    covariance matrices (``ValueError`` otherwise).
+    non-zero weight gives 0.0. Before the first fit date (no matrix fitted strictly
+    before the date) ``most_recent_before`` would return the first, later matrix;
+    that would look ahead, so a held position gives NaN there instead. Raises
+    ``ValueError`` for an empty covariance list, a weights column that is not a
+    label of the matrices, an infinite weight (NaN means "left out", infinity is a
+    bug upstream) and a variance below ``-1e-12``; a variance between that and
+    zero counts as 0.
 
     This risk calculation is ours (NOTE-018): the original tactic 4 script stops
     before computing any risk, so this is built on the original's covariance
@@ -67,6 +77,10 @@ def portfolio_risk(weights: pd.DataFrame, covariances: CovarianceList) -> pd.Ser
 
     AFTS: new
     """
+    if not covariances.matrices:
+        raise ValueError("portfolio_risk: empty covariance list")
+    if np.isinf(weights.to_numpy(dtype=float)).any():
+        raise ValueError("portfolio_risk: infinite weight (a NaN is left out)")
     columns = list(weights.columns)
     available = covariances.matrices[0].columns
     missing = [c for c in columns if c not in available]
@@ -81,6 +95,9 @@ def portfolio_risk(weights: pd.DataFrame, covariances: CovarianceList) -> pd.Ser
         if held.size == 0:
             out[row] = 0.0
             continue
+        if not (covariances.fit_dates < date).any():
+            out[row] = np.nan  # only later matrices exist: no look-ahead
+            continue
         matrix = covariances.most_recent_before(date)
         if id(matrix) not in arrays:
             arrays[id(matrix)] = matrix.loc[columns, columns].to_numpy(dtype=float)
@@ -89,5 +106,7 @@ def portfolio_risk(weights: pd.DataFrame, covariances: CovarianceList) -> pd.Ser
             out[row] = np.nan
         else:
             variance = float(w[held] @ sub @ w[held])
+            if variance < -VARIANCE_TOLERANCE:
+                raise ValueError(f"negative variance {variance} on {date.date()}")
             out[row] = np.sqrt(max(variance, 0.0))
     return pd.Series(out, index=weights.index, name="portfolio_risk")
