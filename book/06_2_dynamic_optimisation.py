@@ -170,8 +170,8 @@ print("covariance matrix:\n", pd.DataFrame(toy.covariance, index=["A", "B"], col
 # 4. Repeat from 2.
 #
 # The library's `greedy_weights` does exactly this; the instruments keep the configuration's order and
-# the first one wins ties, which is what BUG-013's fix (the original's order depended on a hash) gives. With a `cost_multiplier` the quantity
-# being lowered also includes a cost penalty; that is 06.3.
+# the first one wins ties, which is what BUG-013's fix (the original's order depended on a hash)
+# gives. With a `cost_multiplier` the quantity being lowered also includes a cost penalty; that is 06.3.
 #
 # Why not search every combination? With many instruments the number of combinations explodes,
 # and this must run every day. The price of the shortcut: greedy is **not guaranteed** to find the
@@ -516,7 +516,7 @@ for name, returns, positions in [
         "rough standard error": float(np.sqrt((1 + stats["sharpe_ratio"] ** 2 / 2) / years)),
         "annual std": stats["ann_std"],
         "contracts traded": window.ffill().fillna(0).diff().abs().sum().sum(),
-        "average instruments held": (window.loc[window.index >= full[0]] != 0).sum(axis=1).mean(),
+        "average instruments held": (window.loc[window.index >= full[0]].fillna(0) != 0).sum(axis=1).mean(),
     }
 pd.DataFrame(table).T.round(3)
 
@@ -682,8 +682,9 @@ print("lowest price in the four instruments' data:", {c: float(inputs[c].current
 
 # %% [markdown]
 # With the original's direction all positions stay at zero (asset B too, whose price is fine) and
-# nothing says why; with the fixed direction asset A is held. The last print shows why the recipes were never affected: none of
-# the four instruments has a negative price.
+# nothing says why; with the fixed direction asset A is held, and asset B is zero under both rules,
+# because one contract of B overshoots its optimal weight. The last print shows why the recipes
+# were never affected: none of the four instruments has a negative price.
 #
 # The lessons are about silent failure rather than about optimisers:
 #

@@ -72,7 +72,7 @@ print(trade_cost_dollars, penalty)
 
 # %%
 _cand_weights = candidate * toy2.weight_per_contract
-_check_dollars = float(np.abs(candidate - np.array([1.0, 1.0])) @ np.array([8.0, 14.0]))
+_check_dollars = cost_penalty(_cand_weights, toy2, 50) * TOY_CAPITAL / 50  # via weights, then back to dollars
 _checks.check_close(trade_cost_dollars, _check_dollars, "trade_cost_dollars")
 _checks.check_close(penalty, cost_penalty(_cand_weights, toy2, 50), "penalty")
 

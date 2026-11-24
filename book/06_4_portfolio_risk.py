@@ -113,7 +113,7 @@ from afts3.config.models import load_config
 from afts3.data.parquet import ParquetRepository
 from afts3.portfolio.correlation import CovarianceList, covariance_matrices
 from afts3.portfolio.risk import portfolio_risk, position_weights
-from afts3.timeseries import align_to_index
+from afts3.timeseries import align_to_index, values_before
 from afts3.trading.costs import deflated_cost_per_contract
 
 
@@ -334,7 +334,7 @@ borrowed = covariances.most_recent_before(before_fit)
 print("most_recent_before(1999-06-01) is the first matrix:", borrowed is covariances.matrices[0])
 print("held position on that date:", backtest.traded_positions.loc[before_fit, CODES].to_dict())
 print("portfolio_risk on that date:", risk.loc[before_fit])
-print("days in the series:", len(risk), "| NaN days:", int(risk.isna().sum()), "| from", risk.dropna().index[0].date())
+print("days in the series:", len(risk), "| NaN days:", int(risk.isna().sum()), "| first covariance fit:", covariances.fit_dates[0].date(), "| first day with a risk above zero:", risk[risk > 0].index[0].date())
 print("days with zero risk (no position yet):", int((risk == 0).sum()), "| last such day:", risk[risk == 0].index[-1].date())
 print("the recipe's mean_portfolio_risk equals the mean of the series:", bool(np.isclose(recipe.stats["extra"]["mean_portfolio_risk"], risk.mean())))
 
@@ -388,7 +388,7 @@ pd.Series(
     {
         "days with an estimate": len(expected),
         "mean expected risk": expected.mean(),
-        "lowest": expected.min(),
+        "lowest (days with a position)": expected[expected > 0].min(),
         "highest": expected.max(),
         "share of days above the target": (expected > config.risk_target).mean(),
         "mean of the sum of stand-alone risks": upper.dropna().mean(),
@@ -406,24 +406,35 @@ pd.Series(
 # forecasts of average strength; the held risk is a daily number that follows the forecasts.
 
 # %% [markdown]
-# ### Exercise 2: the day of highest expected risk
+# ### Exercise 2: the day of highest expected risk, with opposite signs
 #
-# Find the day on which the expected portfolio risk was highest (`peak_date`) and recompute the
-# risk on that day yourself (`peak_risk`): take the day's weights from `weights`, the matrix from
-# `covariances.most_recent_before(peak_date)`, and apply $\sqrt{w^\top\Sigma w}$. Use only the two
-# instruments' columns, in the order of `CODES`. Look at the risk plot above before you answer.
+# The correlation shock below shows that a portfolio whose two weights have opposite signs behaves
+# differently. Restrict to the days on which the two weights have **opposite signs** (use `weights`).
+# Among them, find the day on which the expected portfolio risk was highest (`peak_date`), recompute the
+# risk on that day yourself (`peak_risk`): the day's weights from `weights`, the matrix from
+# `covariances.most_recent_before(peak_date)`, and $\sqrt{w^\top\Sigma w}$, with only the two
+# instruments' columns in the order of `CODES`; and set `peak_ratio` to that risk divided by the sum of
+# the stand-alone risks $\sum_i |w_i|\sigma_i$ on the same day (with $\sigma_i$ the square root of the
+# matrix's diagonal).
 
 # %%
-peak_date = None  # TODO: the date with the highest expected risk
+peak_date = None  # TODO: the opposite-sign day with the highest expected risk
 peak_risk = None  # TODO: sqrt(w' Sigma w) computed by hand on that date
+peak_ratio = None  # TODO: peak_risk / sum of stand-alone risks that day
 
 # %%
+_opposite = (weights[CODES[0]] * weights[CODES[1]] < 0).reindex(risk.index, fill_value=False)
+_candidates = risk[_opposite].dropna()
+_day = _candidates.idxmax()
+_matrix = covariances.most_recent_before(_day).loc[CODES, CODES].to_numpy()
+_ratio = float(_candidates.max() / (np.abs(weights.loc[_day, CODES].to_numpy()) @ np.sqrt(np.diag(_matrix))))
 _checks.check_true(
-    None if peak_date is None else bool(pd.Timestamp(peak_date) == risk.idxmax()),
+    None if peak_date is None else bool(pd.Timestamp(peak_date) == _day),
     "peak_date",
-    "look for the maximum of the expected-risk series, ignoring NaN days",
+    "keep only the days with opposite signs, then take the maximum of the expected-risk series",
 )
-_checks.check_close(peak_risk, float(risk.max()), "peak_risk")
+_checks.check_close(peak_risk, float(_candidates.max()), "peak_risk")
+_checks.check_close(peak_ratio, _ratio, "peak_ratio")
 
 # %% [markdown]
 # ### Expected risk against realised volatility
@@ -528,7 +539,10 @@ pd.DataFrame(rows).T
 # optimiser (06.2), and add the cost penalty and buffer (06.3). We put the four on **one sample**, the days on
 # which the optimised runs have a return (NOTE-017), and add what this notebook measures: the mean expected
 # risk of each run's held portfolio, and the average tracking error of the held portfolio against
-# the unrounded one (the same formula as the portfolio risk, applied to the gap: 06.2).
+# the wanted (unrounded) one that its decision could see (the same formula as the portfolio risk,
+# applied to the gap: 06.2). "Could see" matters: the optimised runs decide on data from before the
+# date (NOTE-013), so each is compared with the previous wanted position; comparing it with the same
+# day's would add a gap that comes from the lag and not from rounding.
 #
 # This runs four backtests and takes about ten seconds.
 
@@ -588,20 +602,30 @@ def cost_dollars(positions: pd.DataFrame) -> float:
     )
 
 
-wanted_weights = weights_of(wanted)
+# The wanted weights each run's decision could see. The optimised runs read their inputs strictly
+# before the date (NOTE-013), so they are compared with the last wanted row *before* each date; the
+# rounded run rounds the same day's wanted position, so it is compared with the same day.
+OPTIMISED = {"dynamic optimisation (06.2)", "with cost penalty and buffer (06.3)"}
+wanted_same_day = weights_of(wanted)
+wanted_seen = {}
 table = {}
 for name, (returns_, held) in runs.items():
     stats = calculate_stats(returns_.reindex(common))
     held_weights = weights_of(held)
     held_risk = portfolio_risk(held_weights, covariances4).reindex(common)
-    gap_risk = portfolio_risk(held_weights - wanted_weights, covariances4).reindex(common)
+    if name in OPTIMISED:
+        seen = pd.DataFrame({c: values_before(wanted[c].dropna(), held.index) for c in CODES4}, index=held.index)
+        reference = weights_of(seen)
+    else:
+        reference = wanted_same_day
+    gap_risk = portfolio_risk(held_weights - reference, covariances4).reindex(common)
     window = held.loc[START:]
     table[name] = {
         "Sharpe (common sample)": stats["sharpe_ratio"],
         "rough standard error": float(np.sqrt((1 + stats["sharpe_ratio"] ** 2 / 2) / years)),
         "annual std (realised)": stats["ann_std"],
         "mean expected risk": held_risk.mean(),
-        "mean tracking error vs unrounded": gap_risk.mean(),
+        "mean tracking error vs the wanted weights it could see": gap_risk.mean(),
         "contracts traded": traded_each_day(window).sum().sum(),
         "cost per year (share of capital)": cost_dollars(window) / plain_config.capital / years,
     }
@@ -616,9 +640,10 @@ pd.DataFrame(table).T.round(4)
 #   still cannot rank them. Do not read an order into that column.
 # - **The mechanical columns** are what the methods do: the unrounded run trades fractions of a contract (its
 #   count is in fractional contracts and is not comparable with the others; its cost uses the rounded trades,
-#   as the engine does, NOTE-004), and the tracking error against the unrounded positions is zero for
-#   it by definition. Compare the other three on contracts traded and cost per year (06.3's brakes show here) and on
-#   tracking error (what they pay for it).
+#   as the engine does, NOTE-004), and its tracking error is zero by definition. Compare the other three on
+#   contracts traded and cost per year (the brakes of 06.3 show here) and on the tracking-error column,
+#   which is the gap to the wanted weights each run could see, not a ranking of the methods: its three
+#   values are on a similar scale and the column is not tested for noise.
 # - **Risk.** The expected risk of each run's held portfolio and the realised standard deviation
 #   are both next to the 0.20 target. Rounding and optimising change the held risk, as 06.1 showed
 #   for single positions. The mean expected risk skips days before any covariance exists (above) and
@@ -632,7 +657,7 @@ pd.DataFrame(table).T.round(4)
 #
 # What Part VI does and does not establish. It shows, on one history, how far whole contracts
 # move a 50 000 portfolio from the one the strategy wants (06.1), a search that can reduce that gap
-# (06.2), two brakes that reduce trading at the price of a larger gap (06.3), and a way to measure the
+# (06.2; the column above shows a small difference and we have not tested it against noise), two brakes that reduce trading (06.3, where the toy shows a larger gap as the price), and a way to measure the
 # risk of what is held (06.4). It does not show that any of this earns more, and none of it is advice. If you
 # trade a small account, paper trade the whole chain first.
 

@@ -75,7 +75,7 @@ _checks.check_close(risk_rho1, _library_risk(1.0), "risk_rho1")
 # sides of a right-angled triangle, which is smaller than their sum.
 
 # %% [markdown]
-# ### Exercise 2: the day of highest expected risk
+# ### Exercise 2: the day of highest expected risk, with opposite signs
 
 # %%
 recipe = run_recipe("tactic4")
@@ -98,20 +98,31 @@ weights = position_weights(
 risk = portfolio_risk(weights, covariances)
 
 # %%
-peak_date = risk.idxmax()
+opposite = (weights[CODES[0]] * weights[CODES[1]] < 0).reindex(risk.index, fill_value=False)
+candidates = risk[opposite].dropna()
+peak_date = candidates.idxmax()
 w = weights.loc[peak_date, CODES].to_numpy()
 matrix = covariances.most_recent_before(peak_date).loc[CODES, CODES].to_numpy()
 peak_risk = float(np.sqrt(w @ matrix @ w))
-print(peak_date.date(), w, peak_risk)
+peak_ratio = peak_risk / float(np.abs(w) @ np.sqrt(np.diag(matrix)))
+print(peak_date.date(), w, peak_risk, peak_ratio)
 
 # %%
+_opposite = (weights[CODES[0]] * weights[CODES[1]] < 0).reindex(risk.index, fill_value=False)
+_candidates = risk[_opposite].dropna()
+_day = _candidates.idxmax()
+_matrix = covariances.most_recent_before(_day).loc[CODES, CODES].to_numpy()
+_ratio = float(_candidates.max() / (np.abs(weights.loc[_day, CODES].to_numpy()) @ np.sqrt(np.diag(_matrix))))
 _checks.check_true(
-    None if peak_date is None else bool(pd.Timestamp(peak_date) == risk.idxmax()),
+    None if peak_date is None else bool(pd.Timestamp(peak_date) == _day),
     "peak_date",
-    "look for the maximum of the expected-risk series, ignoring NaN days",
+    "keep only the days with opposite signs, then take the maximum of the expected-risk series",
 )
-_checks.check_close(peak_risk, float(risk.max()), "peak_risk")
+_checks.check_close(peak_risk, float(_candidates.max()), "peak_risk")
+_checks.check_close(peak_ratio, _ratio, "peak_ratio")
 
 # %% [markdown]
-# `idxmax` ignores the NaN days before the first covariance fit. The by-hand number agrees with the
-# library's, which is the point of the check: `portfolio_risk` is the same formula applied day by day.
+# The mask keeps the days on which the product of the two weights is negative; `idxmax` then
+# ignores the NaN days before the first covariance fit. The by-hand number agrees with the library's
+# (`portfolio_risk` is the same formula applied day by day). The ratio is below 1: with opposite signs
+# the positions partly offset each other, so the risk is under the sum of the stand-alone risks.

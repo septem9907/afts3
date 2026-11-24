@@ -58,7 +58,7 @@ _helpers.setup_plotting()
 #    position you want is often *less than one contract*, and the rounding error is the
 #    same size as the position.
 # 2. **Rounding changes the portfolio, not just the size.** Rounding to zero removes an
-#    instrument (and its diversification); rounding 0.6 up to 1 nearly doubles its risk. We
+#    instrument (and its diversification); rounding 0.6 up to 1 multiplies its risk by 1/0.6. We
 #    measure both.
 # 3. **Two traps in the comparison itself.** The original's P&L uses unrounded positions while
 #    its costs use rounded ones (NOTE-004), and its unrounded and optimised returns start

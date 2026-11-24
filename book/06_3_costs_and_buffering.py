@@ -43,9 +43,10 @@ _helpers.setup_plotting()
 # What the original does, read from the code: the search is the one of 06.2, except that the
 # number it tries to lower is the tracking error **plus** `50.0 * np.sum(cost_of_each_trade)`,
 # where each trade is measured from yesterday's weights. Afterwards
-# `calculate_optimised_weights_with_buffering` decides how much of the move to make. Both the
-# factor `50.0` and the buffer `0.01` are written straight into the functions, with no comment
-# and no name. In `afts3` they are the configuration settings `cost_multiplier` and
+# `calculate_optimised_weights_with_buffering` decides how much of the move to make. The factor
+# `50.0` is an unnamed literal inside `calculate_cost_penalty`; the buffer is a local variable,
+# `tracking_error_buffer = 0.01`, inside `calculate_adjustment_factor_given_tracking_error`. Neither
+# has a comment. In `afts3` they are the configuration settings `cost_multiplier` and
 # `tracking_error_buffer`, so that you can change them.
 
 # %% [markdown]
@@ -408,7 +409,7 @@ penalty = None  # TODO: 50 times that cost as a share of capital
 
 # %%
 _cand_weights = candidate * toy2.weight_per_contract
-_check_dollars = float(np.abs(candidate - np.array([1.0, 1.0])) @ np.array([8.0, 14.0]))
+_check_dollars = cost_penalty(_cand_weights, toy2, 50) * TOY_CAPITAL / 50  # via weights, then back to dollars
 _checks.check_close(trade_cost_dollars, _check_dollars, "trade_cost_dollars")
 _checks.check_close(penalty, cost_penalty(_cand_weights, toy2, 50), "penalty")
 
@@ -517,7 +518,7 @@ pd.DataFrame(rows).T
 # larger than the penalty it adds. For every instrument here the penalty per contract is much smaller than
 # the error of a one-contract gap, so the penalty does not stop a trade that closes a whole contract of
 # gap; it stops trades that close only a small part of it, such as a contract that overshoots the
-# target or a swap of one contract for another. The buffer, 0.01, is on the scale of the penalties.
+# target or a swap of one contract for another. The buffer, 0.01, is larger than the penalty of one contract of every instrument in the table.
 # (These are single-day values: costs follow volatility through time, and the covariance matrix
 # changes weekly.)
 #
@@ -563,7 +564,7 @@ def day_problem(date: pd.Timestamp):
     return problem, arguments
 
 
-dates_shown = held_costly.loc["2019-03-21":"2019-04-02"].index
+dates_shown = held_costly.loc["2019-03-26":"2019-04-01"].index.append(held_costly.loc["2020-11-03":"2020-11-11"].index)
 rows = {}
 for date in dates_shown:
     problem, arguments = day_problem(date)
@@ -587,18 +588,21 @@ for date in dates_shown:
 pd.DataFrame(rows).T
 
 # %% [markdown]
-# Each row is one date (consecutive rows of the engine's index, picked to include days on which
-# the plain search wants to trade). The first two columns are the contracts the two searches would
-# trade from yesterday's holdings; "trades made" is what remains after the buffer; the last column
-# checks our rebuild against the engine on that date. Compare the first two columns: on these
-# days the penalty alone turns trades the plain search wants into holding. Compare the second and
-# the fifth: where they differ the buffer acted, and where they agree it had nothing left to
-# remove. A factor of 0 means the portfolio from yesterday is kept whole.
+# Each row is one date. There are two stretches of consecutive rows of the engine's index, picked
+# by looking for days on which a brake acts: one in March-April 2019 and one in November 2020. The
+# first two columns are the contracts the two searches would trade from yesterday's holdings;
+# "trades made" is what remains after the buffer; the last column checks our rebuild against the
+# engine on that date. Compare the first two columns: in the 2019 rows the plain search wants trades
+# that the search with costs does not make, in the 2020 rows the two agree, so the penalty does not
+# always turn a trade into holding. Compare the second and the fifth: where they differ the buffer
+# acted (several 2020 rows), and where they agree it had nothing left to remove. A factor of 0
+# means the portfolio from yesterday is kept whole.
 #
 # ### Trades saved, on one sample
 #
-# Now the whole history, the plain optimiser against the cost-aware one. Both start in 2000
-# (NOTE-017 is not a problem *between these two*: they share their dates), and we compute their
+# Now the whole history, the plain optimiser against the cost-aware one. Both start on the first
+# date of the common sample printed below (NOTE-017 is not a problem *between these two*: they share
+# their dates), and we compute their
 # Sharpe ratios on the days both have a return. We print the rough standard error of a
 # Sharpe ratio, as in 06.1, and count contracts and costs.
 
@@ -685,32 +689,33 @@ END = "2018-12-31"
 short_repo = Window(repo, end=END)
 
 
-def compare_with_cut(variant: dict, full_positions: pd.DataFrame | None = None) -> pd.Series:
-    """Days on which the cut-data run differs from the full run, per instrument."""
+def compare_with_cut(variant: dict, full_positions: pd.DataFrame | None = None):
+    """Days on which the cut-data run differs from the full run, per instrument, and days compared."""
     cfg = config.with_updates(position_management=variant)
     if full_positions is None:
         full_positions = run_backtest(cfg, repo).traded_positions
     short_positions = run_backtest(cfg, short_repo).traded_positions
     full_part = full_positions.loc[short_positions.index].ffill().fillna(0)
     short_part = short_positions.ffill().fillna(0)
-    return (full_part != short_part).sum()
+    return (full_part != short_part).sum(), len(short_part)
 
 
-results = {
+outcomes = {
     "plain optimiser (0, 0)": compare_with_cut({"cost_multiplier": 0, "tracking_error_buffer": 0}, held_plain),
     "penalty only (50, 0)": compare_with_cut({"cost_multiplier": 50, "tracking_error_buffer": 0}),
-    "buffer only (0, 0.01)": compare_with_cut({"cost_multiplier": 0, "tracking_error_buffer": 0.01}),
     "penalty and buffer (50, 0.01)": compare_with_cut({"cost_multiplier": 50, "tracking_error_buffer": 0.01}, held_costly),
 }
-days_compared = len(run_backtest(config, short_repo).traded_positions)
+results = {name: counts for name, (counts, _) in outcomes.items()}
+days_compared = {n for _, n in outcomes.values()}.pop()
 print("days compared:", days_compared, "| the cut-data run ends", END)
 pd.DataFrame(results).T
 
 # %% [markdown]
 # Each cell counts the days on which an instrument's position in the cut-data run differs from the
 # same day in the full run. The plain optimiser shows no change at all: it is causal, as the
-# bug log says. The rows with a cost penalty change; the row with only the buffer does not, because
-# the buffer takes no cost input. So the look-ahead enters through the penalty and nowhere else.
+# bug log says. The rows with a cost penalty change. The buffer function takes no cost input (its
+# arguments are the optimised weights, the day's inputs and the buffer), so the penalty is where the look-ahead enters; we did not
+# run a buffer-only cut.
 #
 # What differs between the two runs' cost inputs? Volatility itself is computed from the past, so
 # it is the same on every date up to the cut; the divisor is not:
@@ -769,10 +774,10 @@ pd.DataFrame(rows).T.round(4)
 # ## Experiment: sensitivity to the two settings on a short sample
 #
 # How much do `cost_multiplier` and `tracking_error_buffer` matter? We run a grid on a short
-# window of the data (prices from 2013 to 2018, a second or so per run), so the numbers
+# window of the data (prices from 2013 to 2018), so the numbers
 # differ from the full-history table above (the volatility estimates, the covariance fits and
-# the cost deflation all use only this window), and EUROSTX only has prices from the second half of
-# the window, so the common sample is shorter than the window. To compare runs we use the days on
+# the cost deflation all use only this window), and EUROSTX has prices only from the date printed
+# below, so the common sample is shorter than the window. To compare runs we use the days on
 # which all nine runs have a return, starting from the first date at which every instrument has a
 # covariance estimate.
 
@@ -796,6 +801,7 @@ for result in runs.values():
     days_with_return = days_with_return[days_with_return > first_full]
     window_common = days_with_return if window_common is None else window_common.intersection(days_with_return)
 window_years = len(window_common) / 256
+print("EUROSTX first price in the window:", window_inputs["EUROSTX"].adjusted.index[0].date())
 print("window sample:", window_common[0].date(), "to", window_common[-1].date(), "|", len(window_common), "days")
 
 window_unit = {
@@ -889,4 +895,4 @@ print(grid["Sharpe"].unstack().round(3))
 #
 # - Robert Carver, *Advanced Futures Trading Strategies*, Chapter 25.
 # - Previous: 06.2, *Dynamic optimisation*.
-# - Next: 06.4, *Portfolio risk with covariances*.
+# - Next: [06.4](06_4_portfolio_risk.ipynb), *Portfolio risk with covariances, and Part VI wrap-up*.
