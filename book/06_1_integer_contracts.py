@@ -23,8 +23,8 @@ _helpers.setup_plotting()
 #
 # ## Where this comes from
 #
-# Everything so far computed positions as fractions of a contract: 0.58 contracts of US 10-year
-# bonds, 1.59 of the S&P 500 micro. A real account cannot do that. A futures contract is
+# Everything so far computed positions as fractions of a contract (a wanted position of 0.6
+# contracts, say, or 1.6). A real account cannot do that. A futures contract is
 # indivisible, so every position is a whole number, and when the account is small the
 # difference between the fraction you want and the whole number you can hold is not a
 # rounding detail. Chapter 25 starts from this problem. In the original script a comment says
@@ -498,7 +498,9 @@ print("round_positions equals rounding the unrounded positions:", same)
 # original does the same in `chapter5.calculate_costs_deflated_for_vol`; NOTE-004). The two runs
 # differ only in what the P&L sees: the unrounded run earns the return of the fractional position,
 # the rounded run that of the whole contracts. Their costs are the same, which we can check
-# directly with the cost function `historic_costs`:
+# directly: we feed both runs' held positions to the cost function `historic_costs` (which rounds
+# its input before differencing, so it shows that the costs of the two position sets agree; the
+# engine's returns use the same function):
 
 # %%
 cost_rows = {}
@@ -590,12 +592,14 @@ print("change of the unrounded run's Sharpe ratio from its own sample to the com
 
 # %%
 traded = {
-    "naively rounded": rounded.traded_positions.loc[START:].diff().abs().sum().sum(),
-    "dynamic optimisation (recipe 25)": recipe.backtest.traded_positions.diff().abs().sum().sum(),
+    "naively rounded": rounded.traded_positions.loc[START:].ffill().fillna(0).diff().abs().sum().sum(),
+    "dynamic optimisation (recipe 25)": recipe.backtest.traded_positions.ffill().fillna(0).diff().abs().sum().sum(),
 }
 print({k: int(v) for k, v in traded.items()})
 
 # %% [markdown]
+# (Rows with no position, such as before an instrument starts, count as holding 0, and an
+# unpriced row keeps the last position, so no entry trade is missed and no round trip is invented.)
 # Compare the two counts: they are the contracts bought and sold, and each trade costs money
 # (03.2). 06.2 looks at how the optimiser trades.
 

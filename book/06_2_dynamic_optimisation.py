@@ -48,8 +48,8 @@ _helpers.setup_plotting()
 # ## Why this matters
 #
 # 1. **It is the book's answer to small accounts.** If you trade with a few tens of thousands,
-#    this is the kind of method you need, so you should understand what it does and where it
-#    can quietly go wrong.
+#    this is the book's method for that situation, so it is worth understanding what it does and
+#    where it can quietly go wrong.
 # 2. **The toy shows an effect that rounding cannot produce:** holding an instrument whose wanted
 #    position rounds to zero, because it makes up for another instrument's missing size.
 # 3. **Two bugs in the original did nothing visible.** No error, no warning, just all positions
@@ -169,8 +169,8 @@ print("covariance matrix:\n", pd.DataFrame(toy.covariance, index=["A", "B"], col
 # 3. Keep the single step that lowers the tracking error the most. If none lowers it, stop.
 # 4. Repeat from 2.
 #
-# The library's `greedy_weights` does exactly this; the first instrument wins ties, which is how
-# BUG-013 (the original's hash-dependent order) was fixed. With a `cost_multiplier` the quantity
+# The library's `greedy_weights` does exactly this; the instruments keep the configuration's order and
+# the first one wins ties, which is what BUG-013's fix (the original's order depended on a hash) gives. With a `cost_multiplier` the quantity
 # being lowered also includes a cost penalty; that is 06.3.
 #
 # Why not search every combination? With many instruments the number of combinations explodes,
@@ -217,9 +217,11 @@ def brute_force(inputs: OptimisationInputs, top: int = GRID_MAX):
 traced = greedy_trace(toy)
 
 # %% [markdown]
-# Every round prints what each candidate step would give, and the step kept. The second
-# round is the interesting one: a second contract of A and a first contract of B are compared, and
-# the table shows which wins.
+# Every round prints what each candidate step would give, and the step kept. In plain English: the
+# first round adds a contract of the asset that brings the portfolio closest to the target; the
+# second round compares a second contract of A with a first contract of B, and keeps whichever
+# gives the lower tracking error; the search stops when neither candidate improves on the
+# current portfolio.
 
 # %%
 rounded_toy = np.round(toy.optimal_weights / toy.weight_per_contract)
@@ -270,8 +272,8 @@ weights
 # %% [markdown]
 # ## Build it yourself
 #
-# The next three exercises use a second toy, `toy2`, with a fact to discover: greedy is not always
-# best.
+# The next three exercises use a second toy, `toy2`. Greedy and brute force may or may not agree
+# on it: finding out is part of the exercises.
 
 # %%
 toy2 = make_toy((2.9, 1.2), (0.16, 0.52), (0.24, 0.18), 0.9)
@@ -513,7 +515,7 @@ for name, returns, positions in [
         "Sharpe (common sample)": stats["sharpe_ratio"],
         "rough standard error": float(np.sqrt((1 + stats["sharpe_ratio"] ** 2 / 2) / years)),
         "annual std": stats["ann_std"],
-        "contracts traded": window.diff().abs().sum().sum(),
+        "contracts traded": window.ffill().fillna(0).diff().abs().sum().sum(),
         "average instruments held": (window.loc[window.index >= full[0]] != 0).sum(axis=1).mean(),
     }
 pd.DataFrame(table).T.round(3)
@@ -555,7 +557,7 @@ print("rough standard error          :", round(float(np.sqrt((1 + sharpe_engine*
 # %%
 rows = {}
 for c in CODES:
-    trades = held[c].diff().abs()
+    trades = held[c].ffill().fillna(0).diff().abs()
     unpriced = ~held.index.isin(inputs[c].current.index)
     cost = historic_costs(held[c], inputs[c].vol, inputs[c].cost_per_contract).fillna(0)
     fx = inputs[c].fx.dropna().reindex(held.index).ffill()
@@ -650,7 +652,7 @@ pd.DataFrame({"US10 optimal missing": without_us10, "all data present": rebuilt}
 # weight per contract times that direction. With a negative price (crude oil, April 2020) the
 # weight per contract is negative; the optimal weight of a long position is then negative too, so
 # the direction is $-1$ and the step becomes positive: the search moves *away* from the optimum.
-# The tracking error never improves and the position stays at zero. We rebuild both rules on a
+# The tracking error never improves and all positions stay at zero. We rebuild both rules on a
 # two-asset toy in which asset A has a negative price:
 
 # %%
@@ -679,8 +681,8 @@ print("fixed rule, contracts   :", np.round(greedy_weights(fixed_inputs) / per_c
 print("lowest price in the four instruments' data:", {c: float(inputs[c].current.min()) for c in CODES})
 
 # %% [markdown]
-# With the original's direction, asset A stays at zero and nothing says why; with the fixed
-# direction it is held. The last print shows why the recipes were never affected: none of
+# With the original's direction all positions stay at zero (asset B too, whose price is fine) and
+# nothing says why; with the fixed direction asset A is held. The last print shows why the recipes were never affected: none of
 # the four instruments has a negative price.
 #
 # The lessons are about silent failure rather than about optimisers:

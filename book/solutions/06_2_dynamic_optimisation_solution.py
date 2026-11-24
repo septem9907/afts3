@@ -135,6 +135,6 @@ _checks.check_close(te_ratio, te_of(_library, toy2) / _grid[_best], "te_ratio")
 
 # %% [markdown]
 # The ratio is above 1: on this toy greedy ends at a portfolio with a larger tracking error than
-# the best one on the grid. Its first step adds B (the lower of the two candidates), and greedy
-# never takes a contract back, so it cannot reach the grid's best combination from there. One toy,
-# so it shows that greedy can lose, not how often.
+# the best one on the grid. The best combination is still reachable after B is added first; greedy
+# misses it because its second step adds B again (the bigger immediate gain), which overshoots,
+# and it never takes a contract back. One toy, so it shows that greedy can lose, not how often.
