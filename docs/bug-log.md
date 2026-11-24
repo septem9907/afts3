@@ -37,16 +37,16 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-001 | chapter1.py:88 | `quant_ratio_lower` computed with the upper-ratio function | fixed |
 | BUG-002 | chapter1.py:190 | `demeaned_remove_zeros` mutates its input | fixed |
 | BUG-003 | chapter12.py:182, 195, 212 | `current_prices=` / `current_prices_dict=` passed to functions that have no such parameter | fixed |
-| BUG-004 | chapter10.py:166 (used by chapter13.py:33 import, :147 call; chapter16 through chapter11; chapter20 through `calculate_forecast_for_carry`), chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10, ch13, ch15, ch16, ch20) |
+| BUG-004 | chapter10.py:166 (used by chapter13.py:33 import, :147 call; chapter16 through chapter11; chapter20 through `calculate_forecast_for_carry`; tactic4.py through chapter11), chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10, ch13, ch15, ch16, ch20, tactic 4) |
 | BUG-005 | chapter16.py:150 | `ewm(30)` passes 30 as `com`, not span | fixed |
 | BUG-006 | chapter15.py:62, chapter26.py:471 | `ewm(5)` passes 5 as `com`, not span | open (ch15: `com=5` kept) |
 | BUG-007 | chapter15.py:53-64, 99-112 | seasonal adjustment uses full-sample (forward-looking) average | kept (causal option `lookahead=False`) |
 | BUG-008 | chapter30.py:48 | multipliers dict has key `edollar3` but instruments are `vix1/2/3` | candidate |
 | BUG-009 | chapter3.py:222 | `instrument_risk_ann_perc` is never defined (`NameError`) | fixed |
-| BUG-010 | eur_fx.csv, chapter4.py:87, chapter1.py `pd_readcsv` | EUR FX stamped 23:00 from 2019-10-24 freezes EURUSD under exact reindex | fixed |
+| BUG-010 | eur_fx.csv, chapter4.py:87, chapter1.py `pd_readcsv` (chapter25.py and chapter25_with_costs_and_buffering.py `__main__` through `get_data_dict_with_carry`) | EUR FX stamped 23:00 from 2019-10-24 freezes EURUSD under exact reindex | fixed |
 | BUG-011 | chapter1.py:206 | recipe 1 divides day-t P&L by day-t notional instead of day t-1 | open |
 | BUG-012 | chapter4_static_instrument_selection.py:255 | portfolio SR divides by variance, not standard deviation | fixed |
-| BUG-013 | chapter4_static_instrument_selection.py:294, chapter4_handcrafting.py, correlation_estimate.py | `list(set(...))` ordering depends on the string hash seed | fixed |
+| BUG-013 | chapter4_static_instrument_selection.py:294, chapter4_handcrafting.py, correlation_estimate.py, chapter25objects_and_functions.py:383-395, 398-404 | `list(set(...))` ordering depends on the string hash seed | fixed |
 | BUG-014 | chapter4_handcrafting.py:76-94 | `sch.distance.pdist` fails on modern scipy, bare `except` returns equal weights | fixed |
 | BUG-015 | chapter4_static_instrument_selection.py:21-45, 268-290, 349 | selection crashes with opaque errors when no instrument passes minimum capital or every instrument is chosen | fixed |
 | BUG-016 | chapter13.py:193 | `get_attenuation(scaled_forecast)`: the vol regime is measured on the forecast, not on volatility | fixed |
@@ -56,7 +56,9 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-020 | chapter16.py:143-155 | allocation weight of day t is applied to day t's returns (same-day look-ahead) | fixed |
 | BUG-021 | chapter17.py:58-65 (-> chapter18, chapter19) | EWMAC of a normalised price (units of 100 x daily vol) divided by the instrument's price-point vol: forecast size depends on the price level | open |
 | BUG-022 | chapter23.py:127-128 | two acceleration rules with `fast_span=16` (scalars 1.87 and 1.90; 8 was probably meant) | open (original kept) |
-| NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate) | kept |
+| BUG-023 | chapter25objects_and_functions.py:383-395 (`which_assets_have_data`) | a missing optimal position is not checked: one NaN makes the objective NaN and every instrument goes to zero that day | confirmed (fix planned: `afts3.trading.optimisation.optimise_positions`) |
+| BUG-024 | chapter25objects_and_functions.py:246 (`direction_as_np`), chapter25.py:239-245 (`find_best_proposed_solution`), chapter25_with_costs_and_buffering.py:194-200 | direction is the sign of the optimal weight and is multiplied by the weight per contract: with a negative price each step moves away from the optimum | confirmed (fix planned: `afts3.trading.optimisation.optimise_positions`) |
+| NOTE-001 | chapter5.py:177-178 | costs deflated by final vol (look-ahead, deliberate; reaches trading decisions in chapter 25, NOTE-015) | kept |
 | NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
 | NOTE-003 | `instrument_config.csv` | ETHANOL `SR_cost` = 14.38 is an outlier | kept |
 | NOTE-004 | chapter1.py:51, chapter5.py (costs) | P&L uses unrounded positions, costs use rounded trades | kept |
@@ -68,6 +70,12 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | NOTE-010 | chapter12.py:97 | chapter 12's local FDM table equals the book's trend table (6 rules give 1.26, not the combined 1.27) | kept |
 | NOTE-011 | chapter8.py:58-100 via chapter18/19 `__main__` | buffering runs over the union of the class price's and the average position's dates, holding a position (0 before the first price) where the instrument has no price | deviation (port design) |
 | NOTE-012 | chapter14.py:56 (`calculate_synthetic_spot`) | elapsed time is measured between neighbouring carry rows: an interval ending on a NaN-carry row is dropped from the cumulative carry, a row absent from the carry table is spanned by the next row | kept |
+| NOTE-013 | correlation_estimate.py:320-332 (`get_row_of_series_before_date`) via `get_data_for_relevant_date`; chapter5.py:119-120 | the position labelled day t uses only data before t and P&L lags positions one more day, so a decision waits one day longer than in every other recipe | kept |
+| NOTE-014 | chapter25.py:62-65 (`common_index`), chapter25objects_and_functions.py:281; chapter5.py (`calculate_perc_returns_with_costs`) | positions live on the union of all calendars: some trades fall on dates with no price for that instrument, and their costs are never charged | kept |
+| NOTE-015 | chapter25objects_and_functions.py:307-341 (`calculate_deflated_costs_dict`), chapter5.py:177-178 | the cost penalty uses costs deflated by the final vol, so in the cost variant the look-ahead (NOTE-001) reaches trading decisions | kept |
+| NOTE-016 | correlation_estimate.py:82-84 (`assets_with_missing_data`) | an asset needs two correlations to count as having data, so a one-instrument portfolio never holds anything | kept |
+| NOTE-017 | chapter25.py `__main__`, correlation_estimate.py:8 (`DATA_START`) | unrounded returns start in 1982, optimised ones in 2000: the printed Sharpe ratios are not comparable | kept |
+| NOTE-018 | tactic4.py:33-36 (imports) | imports the covariance functions and never calls them: the intended risk calculation is not in the code | deviation (port design) |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
 ## Entries
@@ -118,8 +126,8 @@ other two are hit once that is removed).
 reference.
 
 ### BUG-004 - ewm(span) treated as centre of mass
-**Location:** `chapter10.py:166` (`smooth_carry = risk_adj_carry.ewm(span).mean()`; chapter13 imports it at `chapter13.py:33` and calls it at `:147`), `chapter15.py:221`
-(`ewm(span)`, span = 20); AFTS chapters 10 and 15.
+**Location:** `chapter10.py:166` (`smooth_carry = risk_adj_carry.ewm(span).mean()`; chapter13 imports it at `chapter13.py:33` and calls it at `:147`; `tactic4.py` reaches it through `chapter11.calculate_position_dict_with_forecast_applied` with carry spans 5, 20, 60, 120), `chapter15.py:221`
+(`ewm(span)`, span = 20); AFTS chapters 10 and 15, tactic 4.
 **Symptom:** The first positional argument of `Series.ewm` is `com`, so the effective span is `2*span + 1`.
 **Intended behaviour:** Smooth carry with the span given (the variable is named `span`).
 **Root cause:** Missing `span=` keyword.
@@ -131,7 +139,7 @@ reference.
 (`10@BUG-004`): recipe 10 (carry) 0.1774 vs 0.1671; recipe 11 (trend and carry) 0.3699 vs 0.3707.
 Annualised mean 4.05% vs 3.82% (recipe 10) and 8.06% vs 8.08% (recipe 11). Aggregate maximum
 drawdown for recipe 10: 1.595 vs 1.241. The port matches the `@BUG-004` fixtures. Recipe 13 inherits the same effect inside
-its carry rule; its combined effect with BUG-016 is given under BUG-016. Recipe 16's carry leg (SP500 and GAS, rules carry 5/20/60/120, aggregate) with the fix, original (`tests/fixtures/golden/16`) vs fixed (`16@BUG-004+BUG-005+BUG-020`): Sharpe ratio 0.1696 vs 0.1704, maximum drawdown 1.776 vs 1.299; the trend leg is unaffected. Recipe 15 has no backtest, so no Sharpe ratio: the effect is on the forecast. EUROSTX `capped_carry`, original (`tests/fixtures/golden/15`) vs fixed (`15@BUG-004`): mean absolute forecast 6.464 vs 6.521, correlation of the two series 0.9636. Recipe 20 (cross-sectional carry, aggregate of SP500, EUROSTX, US10, US2), original (`tests/fixtures/golden/20`) vs fixed (`20@BUG-004`, BUG-018 left open): Sharpe ratio -0.2558 vs -0.2277 (US10 0.1183 vs 0.0576, US2 -0.3695 vs -0.2440, EUROSTX 0.2676 vs 0.2040, SP500 -0.2258 vs -0.2027); the port matches `20@BUG-004`.
+its carry rule; its combined effect with BUG-016 is given under BUG-016. Recipe 16's carry leg (SP500 and GAS, rules carry 5/20/60/120, aggregate) with the fix, original (`tests/fixtures/golden/16`) vs fixed (`16@BUG-004+BUG-005+BUG-020`): Sharpe ratio 0.1696 vs 0.1704, maximum drawdown 1.776 vs 1.299; the trend leg is unaffected. Recipe 15 has no backtest, so no Sharpe ratio: the effect is on the forecast. EUROSTX `capped_carry`, original (`tests/fixtures/golden/15`) vs fixed (`15@BUG-004`): mean absolute forecast 6.464 vs 6.521, correlation of the two series 0.9636. Recipe 20 (cross-sectional carry, aggregate of SP500, EUROSTX, US10, US2), original (`tests/fixtures/golden/20`) vs fixed (`20@BUG-004`, BUG-018 left open): Sharpe ratio -0.2558 vs -0.2277 (US10 0.1183 vs 0.0576, US2 -0.3695 vs -0.2440, EUROSTX 0.2676 vs 0.2040, SP500 -0.2258 vs -0.2027); the port matches `20@BUG-004`. Tactic 4 (SP500 and US10, carry 5/20/60/120 plus EWMAC 16/32/64, buffering 0.1, capital 2 000 000), original (`tests/fixtures/golden/tactic4`) vs fixed (`tactic4@BUG-004`, applied with `_with_bug_004_fix`): aggregate Sharpe ratio 0.5681 vs 0.5579 (SP500 0.0970 vs 0.0961, US10 0.5837 vs 0.5719). The port's `carry` rule uses `span=`, so the tactic 4 recipe (Task 5, `tests/regression/test_recipes_ch25.py`) matches `tactic4@BUG-004`.
 
 ### BUG-005 - ewm(30) in weighting smoothing
 **Location:** `chapter16.py:150` (`clipped_weighting.ewm(30).mean()`); AFTS chapter 16.
@@ -193,7 +201,7 @@ golden-master harness uses the same workaround (recorded in `tests/fixtures/gold
 **Root cause:** Late same-day snapshot stamps in the source file (Mon-Fri only) combined with an exact-match reindex.
 **Resolution:** fixed
 **Fix location:** `afts3.data.convert` (normalises `date` stamps to midnight, keeping the last row per day), `afts3.data.schemas.validate` (rejects non-midnight `date` values), `afts3.timeseries.align_to_index` (forward-fill from the last known value). Tests: `test_fx_late_stamps_floored_to_date_keep_last`, `test_stored_eur_fx_dates_are_all_midnight`, `test_validate_rejects_non_midnight_date_column`, `test_eur_fx_aligned_to_eurostx_dates`.
-**Effect on results:** EUR-denominated results (EUROSTX; chapter 25 recipes) differ from any frozen-FX run of the original; future EUR golden masters need a harness workaround citing BUG-010 (first used by goldens 18 and 19: `tools/golden/harnesses.py::_apply_bug_010_workaround`, shared by every recipe holding EUROSTX).
+**Effect on results:** EUR-denominated results (EUROSTX; chapter 25 recipes) differ from any frozen-FX run of the original; future EUR golden masters need a harness workaround citing BUG-010 (first used by goldens 18 and 19: `tools/golden/harnesses.py::_apply_bug_010_workaround`, shared by every recipe holding EUROSTX). The chapter 25 `__main__` blocks (`chapter25.py` and `chapter25_with_costs_and_buffering.py`, four instruments including EUROSTX through `get_data_dict_with_carry` and `create_fx_series_given_adjusted_prices_dict`) are affected in the same way: goldens `25` and `25-costs-buffering` use the workaround and cite it in `meta.workarounds`.
 
 ### BUG-011 - recipe 1 return uses same-day notional as capital
 **Location:** `chapter1.py:206` (`__main__`: `capital_required = multiplier * current_price`, then
@@ -231,7 +239,8 @@ uses this capital definition.
 **Root cause:** Iterating a `set` of strings.
 **Resolution:** fixed
 **Fix location:** Input (catalogue / column) order is kept and ties go to the first position. The only set ordering in the selection script is `get_remaining_instruments` (`select_first_static_instrument` and `get_max_index` are deterministic): `afts3.portfolio.selection.choose_next_instrument`, `afts3.portfolio.correlation.covariance_from_correlation`, `afts3.portfolio.handcrafting.handcraft_weights`. The golden masters were generated with `PYTHONHASHSEED=0`. Covered by the golden-master regression tests in `tests/regression/test_recipes_portfolio.py`.
-**Effect on results:** None observed with `PYTHONHASHSEED=0` (no SR ties on the real data; weights and covariances are compared by label, so column order does not matter).
+**Chapter 25 extension:** `chapter25objects_and_functions.py:383-395` (`which_assets_have_data`, `list(set(has_fx).intersection(...))`) and `:398-404` (`which_assets_without_data`, `list(set(assets).difference(...))`) return the instruments in set order, and the optimiser's arrays take that order. `afts3.trading.optimisation` keeps config (catalogue) order throughout, with the first asset winning ties in the greedy search. Covered by the chapter 25 recipe regression tests (`tests/regression/test_recipes_ch25.py`); the summary status stays `fixed` and the chapter 25 part lands with Task 2 (M4).
+**Effect on results:** None observed with `PYTHONHASHSEED=0` (no SR ties on the real data; weights and covariances are compared by label, so column order does not matter). Chapter 25, measured on the original: seeds 0 and 1 give identical optimised positions (0 differences in every instrument, plain and with costs and buffering), so the set order has no effect on the recipes.
 
 ### BUG-014 - handcrafting clustering silently falls back to equal weights
 **Location:** `chapter4_handcrafting.py:76-86` (bare `except:` at line 84 in `get_list_of_clusters_for_correlation_matrix`) and line 94 (`sch.distance.pdist` in `get_list_of_clusters_for_correlation_matrix_as_np`); AFTS chapter 4.
@@ -341,6 +350,24 @@ Share of days the final combined forecast sits at +-20 (non-NaN days): recipe 17
 **Fix location:** none.
 **Effect on results:** none (kept). The duplicate gives the (16) acceleration twice the weight of the others in the equal-weight average.
 
+### BUG-023 - a missing optimal position makes every instrument go to zero
+**Location:** `chapter25objects_and_functions.py:383-395` (`which_assets_have_data`); used by `chapter25.optimisation_for_single_period`; AFTS chapter 25.
+**Symptom:** The function checks covariance, price, FX and cost, but not the instrument's unrounded optimal position. If one instrument has a NaN optimal position while the others are fine, the NaN enters the weight vector, the tracking error and so the objective is NaN, every comparison `new < current` is False, the greedy search stops at its zero starting weights and **all** instruments are set to zero that day.
+**Intended behaviour:** An instrument without the data to be optimised is treated as without data (position 0) while the others are still optimised, as the original does for a missing price, FX, cost or covariance.
+**Root cause:** The optimal position is missing from the list of data checks.
+**Resolution:** confirmed (fix planned in M4 Task 2)
+**Fix location:** `afts3.trading.optimisation.optimise_positions` counts an instrument with a NaN optimal position as without data; test `test_nan_optimal_only_affects_its_instrument` in `tests/unit/test_optimisation.py`. Task 2 switches the status to `fixed`.
+**Effect on results:** None on the recipes: NaN optimal positions occur only in the warm-up, before a covariance exists, when no instrument has data anyway.
+
+### BUG-024 - the search direction is the sign of the weight, then multiplied by the weight per contract
+**Location:** `chapter25objects_and_functions.py:246` (`direction_as_np = np.sign(unrounded_optimal_position_weights_as_np)`), `chapter25.py:239-245` and `chapter25_with_costs_and_buffering.py:194-200` (`incremented_solution[i] + per_contract_value[i] * direction[i]`); weight per contract at `chapter25objects_and_functions.py:85-111` (multiplier x FX x price / capital); AFTS chapter 25.
+**Symptom:** The direction is the sign of the optimal *weight* and the step is `weight_per_contract * direction`. With a negative price (crude oil, April 2020) both the weight and the weight per contract are negative, so the signs cancel and each one-contract step moves away from the optimum: the search never improves and the position is always 0.
+**Intended behaviour:** Step one contract towards the optimal position: direction is the sign of the optimal *position* (contracts), and the step in weight terms is its weight per contract.
+**Root cause:** The sign is taken from the weight, which already carries the sign of the price.
+**Resolution:** confirmed (fix planned in M4 Task 2)
+**Fix location:** `afts3.trading.optimisation.OptimisationInputs.direction` (sign of the optimal position) and `greedy_weights`; test `test_negative_price_keeps_direction` in `tests/unit/test_optimisation.py`. Task 2 switches the status to `fixed`.
+**Effect on results:** None: the data holds no negative prices, so both signs agree.
+
 ### NOTE-001 - costs deflated by final volatility
 **Location:** `chapter5.py:177-178` (`final_stdev = stdev_daily_price[-1]`, `cost_deflator = stdev_daily_price / final_stdev`); AFTS chapter 5.
 **Symptom:** Historical costs are scaled by `vol_t / vol_last`, using the final value (future information).
@@ -348,7 +375,7 @@ Share of days the final combined forecast sits at +-20 (non-NaN days): recipe 17
 **Root cause:** Method choice. See spec section 13, C2.
 **Resolution:** kept
 **Fix location:** `afts3.trading.costs.deflated_cost_per_contract`, behaviour kept; covered by `tests/unit/test_costs.py::test_deflated_costs_scale_with_vol`.
-**Effect on results:** None by default.
+**Effect on results:** None by default. In chapter 25 the same deflation feeds the optimiser's cost penalty and so changes trading decisions, not only reported costs: see NOTE-015.
 
 ### NOTE-002 - carry calendar differs from price calendar
 **Location:** `*_carry.csv` vs `*.csv` data; `chapter10.py:173-180` (`ann_carry.ffill() / ann_price_vol.ffill()`); AFTS chapter 10.
@@ -473,6 +500,60 @@ on gives 1.27 for six rules.
 **Resolution:** kept
 **Fix location:** n/a. `afts3.forecasts.rules.prices.synthetic_spot` reproduces it.
 **Effect on results:** None versus the original.
+
+### NOTE-013 - the optimiser reads data strictly before each date
+**Location:** `correlation_estimate.get_row_of_series_before_date` (lines 320-332) via `get_values_for_date_as_dict` and `chapter25objects_and_functions.get_data_for_relevant_date`; P&L lag at `chapter5.py:119-120`; AFTS chapter 25.
+**Symptom:** The position labelled day t is computed from prices, FX, costs and optimal positions of the last row strictly before t, and `calculate_perc_returns_with_costs` then earns it from t+1 (`position_contracts_held.shift(1)`). A decision therefore waits one day longer than in every other recipe.
+**Intended behaviour:** No look-ahead; the extra day is a conservative side effect.
+**Root cause:** Strict "before" lookup combined with the usual one-day P&L lag.
+**Resolution:** kept (conservative, no look-ahead)
+**Fix location:** n/a. `afts3.timeseries.values_before` and `afts3.trading.optimisation.optimise_position_path` reproduce it (tests `test_values_before_is_strict_and_keeps_nan`, `test_path_uses_only_earlier_data`).
+**Effect on results:** Measured on the original (2000-2022): undoing the lag (positions of day t earn from day t) raises the aggregate Sharpe ratio from 0.5688 to 0.5839 (plain) and from 0.5840 to 0.5954 (costs and buffering).
+
+### NOTE-014 - positions on the union of all calendars
+**Location:** `chapter25.dynamically_optimise_positions` (`common_index`, `chapter25objects_and_functions.py:281`, `correlation_estimate.get_common_index`); `chapter5.calculate_perc_returns_with_costs` (costs aligned to the price index); AFTS chapter 25.
+**Symptom:** The optimised positions live on the union of all instruments' calendars from `DATA_START`, so some trades fall on dates when that instrument has no price. P&L there is NaN, so the cost of those trades is never charged.
+**Intended behaviour:** Not stated; a side effect of the common index.
+**Root cause:** Index mismatch between the optimiser's dates and each instrument's prices.
+**Resolution:** kept
+**Fix location:** n/a. `manage_positions` returns the optimised positions on the common index (M4 Task 3).
+**Effect on results:** Measured on the original: 43 of 2 717 contracts traded (plain; SP500 32, US10 11) and 34 of 1 939 (costs and buffering; SP500 27, US10 7) fall on unpriced dates; the costs never charged are about $86 and $46 over the sample.
+
+### NOTE-015 - the cost penalty uses costs deflated by the final volatility
+**Location:** `chapter25objects_and_functions.py:307-341` (`calculate_deflated_costs_dict`, `calculated_deflated_costs_base_currency`) through `chapter5.calculate_deflated_costs` (`chapter5.py:177-178`, NOTE-001); AFTS chapter 25.
+**Symptom:** The cost per contract on date t is `cost x vol_t / vol_final`, so the optimiser's cost penalty, and hence the trades it decides, depend on volatility after t. In the cost variant the look-ahead of NOTE-001 reaches trading decisions. The plain optimiser has no cost term and is causal.
+**Intended behaviour:** The book's method of costs proportional to volatility; the look-ahead is deliberate.
+**Root cause:** See NOTE-001.
+**Resolution:** kept (book method; tested and taught)
+**Fix location:** n/a. `test_cost_penalty_sees_final_vol` and `test_plain_optimiser_is_causal` in `tests/unit/test_engine.py` pin it (M4 Task 3).
+**Effect on results:** Measured on the original, ending the data at 2012-12-31: with costs and buffering earlier positions change on 463 (SP500), 124 (US10) and 380 (US2) of 3 389 days; the plain optimiser changes on 0.
+
+### NOTE-016 - an asset needs two correlations to count as having data
+**Location:** `correlation_estimate.genericMatrixEstimate.assets_with_missing_data` (lines 82-84); AFTS chapter 25.
+**Symptom:** An asset counts as missing unless its covariance row has at least two non-NaN entries (itself and another asset), so a one-instrument portfolio would never hold anything.
+**Intended behaviour:** Not stated; a side effect of counting the diagonal.
+**Root cause:** The test `(~isna).sum() < 2` includes the diagonal.
+**Resolution:** kept
+**Fix location:** n/a. `StrategyConfig` validation requires at least two instruments for `dynamic_optimisation` (M4 Task 3, `test_dynamic_optimisation_config_errors`).
+**Effect on results:** None on the recipes (four instruments; two for tactic 4, which does not optimise).
+
+### NOTE-017 - unrounded and optimised returns cover different samples
+**Location:** `chapter25.py` `__main__`, `correlation_estimate.DATA_START` (line 8, 2000-01-01); AFTS chapter 25.
+**Symptom:** The unrounded positions' returns start in 1982 while the optimised ones start in 2000 (the common index begins at `DATA_START`), so the Sharpe ratios the script computes are not comparable.
+**Intended behaviour:** The book compares the two on the common sample.
+**Root cause:** Different start dates.
+**Resolution:** kept
+**Fix location:** n/a. The `25` golden stores both series (`perc_return_unrounded_agg` and `perc_return_agg`); the book compares them from 2000.
+**Effect on results:** Measured on the original: unrounded 0.5205 (1982-2022) and 0.5527 (2000-2022); naive rounding 0.5085 and 0.5639; dynamic optimisation 0.5688 and, with costs and buffering, 0.5840 (both 2000-2022).
+
+### NOTE-018 - tactic 4 stops before the risk calculation
+**Location:** `tactic4.py:33-36` (imports `calculate_covariance_matrices`, `calculate_covariance_matrix_at_date`); AFTS tactic 4.
+**Symptom:** The covariance functions are imported and never called: the script ends after the chapter 11 backtest (buffered positions and returns), so the portfolio risk calculation the imports suggest is not in the code.
+**Intended behaviour:** Tactic 4 calls for monitoring portfolio risk with the covariance matrix; the code does not do it.
+**Root cause:** Unfinished example.
+**Resolution:** deviation (port design)
+**Fix location:** `afts3.portfolio.risk` (`position_weights`, `portfolio_risk`; M4 Task 5), marked `AFTS: new` and described as ours, not as the book's method.
+**Effect on results:** None on the original's outputs (the golden `tactic4` is the chapter 11 backtest).
 
 ### MIG-001 - pandas-3 migrations (group)
 **Location:** throughout `legacy/afts_original/`.

@@ -51,5 +51,9 @@ def test_all_recipes_cover_m2_and_variants():
         "10@BUG-004",
         "11@BUG-004",
         "4-selection@BUG-012",
+        "25",
+        "25-costs-buffering",
+        "tactic4",
+        "tactic4@BUG-004",
     ]:
         assert rid in make_golden.ALL_RECIPES

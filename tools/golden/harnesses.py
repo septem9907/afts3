@@ -34,6 +34,11 @@ BUG_010_FX = (
     "`create_fx_series_given_adjusted_prices` is unchanged"
 )
 
+IGNORE_NA = (
+    "pandas rejects `ewm(...).corr(..., ignore_na=True)`; harness drops the "
+    "`ignore_na` kwarg from `.corr` (ewm itself still gets ignore_na=True)"
+)
+
 CH20_GLOBAL = (
     "module global chapter20 reads but defines only in its `__main__` is set on the "
     "module: `asset_class_groupings = dict(bonds=['us2', 'us10'], "
@@ -125,6 +130,10 @@ WORKAROUNDS: dict[str, list[str]] = {
     ],
     "10@BUG-004": ["BUG-004 fix applied"],
     "11@BUG-004": ["BUG-004 fix applied"],
+    "25": [BUG_010_FX, IGNORE_NA],
+    "25-costs-buffering": [BUG_010_FX, IGNORE_NA],
+    "tactic4": [],
+    "tactic4@BUG-004": ["BUG-004 fix applied"],
     "correlation": [
         "pandas rejects `ewm(...).corr(..., ignore_na=True)`; harness drops the "
         "`ignore_na` kwarg from `.corr` (ewm itself still gets ignore_na=True)"
@@ -531,11 +540,12 @@ def harness_10():
     )
 
 
-def harness_11():
+def _buffered_carry_recipe(cfg: dict, codes=None):
+    """Chapter 11 ``__main__`` (carry + EWMAC, buffering, costs); 11 and tactic 4."""
     import chapter8
     import chapter11
 
-    s = _Setup(CARRY, with_carry=True)
+    s = _Setup(cfg, with_carry=True, codes=codes)
     rule_spec = [
         dict(function="carry", span=5),
         dict(function="carry", span=20),
@@ -571,6 +581,23 @@ def harness_11():
         buffered=buffered,
         forecast=forecast,
     )
+
+
+def harness_11():
+    return _buffered_carry_recipe(CARRY)
+
+
+TACTIC4 = dict(
+    multipliers=dict(sp500=5, us10=1000),
+    capital=2000000,
+    weights=dict(sp500=0.5, us10=0.5),
+    costs=dict(sp500=0.875, us10=5),
+)
+
+
+def harness_tactic4():
+    """`tactic4.py` `__main__`: chapter 11 recipe on sp500 and us10 (us10 cost 5)."""
+    return _buffered_carry_recipe(TACTIC4, codes=["sp500", "us10"])
 
 
 def harness_12():
@@ -1341,6 +1368,83 @@ def _with_bug_012_fix(harness: Callable[[], tuple[dict, dict]]):
     return run
 
 
+# ------------------------------------------------------------ chapter 25 (M4)
+
+DYNAMIC_CODE = dict(FOUR_CODE, capital=50000)
+
+
+def _dynamic_recipe(algo: str):
+    """Chapter 25 ``__main__`` (plain and costs-and-buffering variants).
+
+    ``algo`` is ``"plain"`` (`chapter25.greedy_algo_across_integer_values`) or
+    ``"costs-buffering"`` (the `chapter25_with_costs_and_buffering` algorithm).
+    """
+    import chapter4
+    import chapter11
+    import chapter25
+
+    _apply_ignore_na_workaround()
+    _apply_bug_010_workaround()
+    cfg = DYNAMIC_CODE
+    s = _Setup(cfg, with_carry=True, idm=2, codes=["sp500", "eurostx", "us10", "us2"])
+    rule_spec = [dict(function="ewmac", fast_span=f) for f in (16, 32, 64)]
+    unrounded = chapter11.calculate_position_dict_with_forecast_applied(
+        adjusted_prices_dict=s.adjusted,
+        carry_prices_dict=s.carry,
+        std_dev_dict=s.std_dev,
+        average_position_contracts_dict=s.average_position,
+        rule_spec=rule_spec,
+    )
+    forecast = {
+        code: chapter11.calculate_combined_forecast(
+            adjusted_price=s.adjusted[code],
+            stdev_ann_perc=s.std_dev[code],
+            carry_price=s.carry[code],
+            rule_spec=rule_spec,
+        )
+        for code in s.codes
+    }
+    unrounded_returns = s.returns_with_costs(unrounded)
+    if algo == "plain":
+        algo_to_use = chapter25.greedy_algo_across_integer_values
+    else:
+        import chapter25_with_costs_and_buffering as with_costs
+
+        algo_to_use = (
+            with_costs.greedy_algo_across_integer_values_with_costs_and_buffering
+        )
+    optimised = chapter25.dynamically_optimise_positions(
+        capital=cfg["capital"],
+        current_prices_dict=s.current,
+        cost_per_contract_dict=cfg["costs"],
+        adjusted_prices_dict=s.adjusted,
+        fx_series_dict=s.fx,
+        multipliers=cfg["multipliers"],
+        unrounded_position_contracts_dict=unrounded,
+        std_dev_dict=s.std_dev,
+        algo_to_use=algo_to_use,
+    )
+    optimised_returns = s.returns_with_costs(optimised)
+    outputs, stats = s.collect(
+        position=unrounded, returns=optimised_returns, forecast=forecast
+    )
+    unrounded_agg = chapter4.aggregate_returns(unrounded_returns)
+    for code in s.codes:
+        outputs[f"optimised_position__{code}"] = optimised[code].copy()
+        outputs[f"perc_return_unrounded__{code}"] = unrounded_returns[code].copy()
+    outputs["perc_return_unrounded_agg"] = unrounded_agg.copy()
+    stats["unrounded"] = _stats(unrounded_agg)
+    return outputs, stats
+
+
+def harness_25():
+    return _dynamic_recipe("plain")
+
+
+def harness_25_costs_buffering():
+    return _dynamic_recipe("costs-buffering")
+
+
 HARNESSES: dict[str, Callable[[], tuple[dict, dict]]] = {
     str(i): globals()[f"harness_{i}"] for i in range(1, 12)
 }
@@ -1373,3 +1477,7 @@ HARNESSES["23@BUG-017"] = _with_bug_017_fix(harness_23)
 HARNESSES["24@BUG-017"] = _with_bug_017_fix(harness_24)
 HARNESSES["22"] = harness_22
 HARNESSES["22@BUG-017+BUG-019"] = harness_22_fixed
+HARNESSES["25"] = harness_25
+HARNESSES["25-costs-buffering"] = harness_25_costs_buffering
+HARNESSES["tactic4"] = harness_tactic4
+HARNESSES["tactic4@BUG-004"] = _with_bug_004_fix(harness_tactic4)

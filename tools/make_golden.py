@@ -31,6 +31,9 @@ ALL_RECIPES = [
     "22",
     "23",
     "24",
+    "25",
+    "25-costs-buffering",
+    "tactic4",
     "correlation",
     "4-handcrafting",
     "4-selection",
@@ -45,6 +48,7 @@ ALL_RECIPES = [
     "23@BUG-017",
     "24@BUG-017",
     "4-selection@BUG-012",
+    "tactic4@BUG-004",
 ]
 
 
