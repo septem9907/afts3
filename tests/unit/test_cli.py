@@ -51,7 +51,7 @@ def test_chapters_id_column_fits_longest_id(capsys):
     header, rows = lines[0], lines[1:]
     col = header.index("title")
     assert all(r[col - 2 : col] == "  " and r[col] != " " for r in rows)
-    assert any(r.startswith("4-handcrafting") for r in rows)
+    assert any(r.split()[0] == "4-handcrafting" for r in rows)
 
 
 def test_chapters_long_titles_do_not_overflow(capsys, monkeypatch):

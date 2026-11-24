@@ -1,6 +1,6 @@
 """Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.
 
-Recipes: each original chapter script (chapters 1 to 24) as a runnable recipe.
+Recipes: each original chapter script (chapters 1 to 25) as a runnable recipe.
 Chapters 1 to 3, 15, 16 and the portfolio recipes are small Python runners replicating
 the ``__main__`` blocks of the originals; chapters 4 to 14 and 17 to 24 are YAML
 strategy configurations run through the backtest engine. Outputs carry the names of the golden masters under
@@ -315,6 +315,7 @@ def _chapter_result(result: BacktestResult) -> ChapterResult:
     """Name the outputs of a backtest as in the golden masters."""
     config = result.config
     buffered = config.position_management.method == "buffering"
+    optimised = config.position_management.method == "dynamic_optimisation"
     outputs: dict[str, pd.Series | pd.DataFrame] = {}
     stats: dict[str, dict[str, float]] = {}
     for code in config.instruments:
@@ -324,6 +325,8 @@ def _chapter_result(result: BacktestResult) -> ChapterResult:
         outputs[f"position__{short}"] = result.positions[code]
         if buffered:
             outputs[f"buffered_position__{short}"] = result.traded_positions[code]
+        if optimised:
+            outputs[f"optimised_position__{short}"] = result.traded_positions[code]
         if result.forecasts is not None:
             outputs[f"forecast__{short}"] = result.forecasts[code]
         outputs[f"perc_return__{short}"] = result.instrument_returns[code]
@@ -331,6 +334,46 @@ def _chapter_result(result: BacktestResult) -> ChapterResult:
     outputs["perc_return_agg"] = result.portfolio_returns
     stats["aggregate"] = result.stats["aggregate"]
     return ChapterResult(outputs=outputs, stats=stats, backtest=result)
+
+
+def _run_dynamic(config_name: str, repo: MarketDataRepository) -> ChapterResult:
+    """Dynamically optimised positions and the unrounded comparison run.
+
+    The second run uses the same config with ``position_management`` ``none``
+    (the original's unrounded positions, from 1982; NOTE-017: the optimised
+    returns start in 2000, so the two are not comparable as printed).
+
+    AFTS: ch25 · original: chapter25 (``__main__``)
+    """
+    config = load_config(CONFIG_DIR / config_name)
+    optimised = _chapter_result(run_backtest(config, repo))
+    unrounded = run_backtest(
+        config.with_updates(position_management={"method": "none"}), repo
+    )
+    outputs = dict(optimised.outputs)
+    for code in config.instruments:
+        short = ORIGINAL_CODES.get(code, code)
+        outputs[f"perc_return_unrounded__{short}"] = unrounded.instrument_returns[code]
+    outputs["perc_return_unrounded_agg"] = unrounded.portfolio_returns
+    stats = dict(optimised.stats)
+    stats["unrounded"] = unrounded.stats["aggregate"]
+    return ChapterResult(outputs=outputs, stats=stats, backtest=optimised.backtest)
+
+
+def _run_chapter25(repo: MarketDataRepository) -> ChapterResult:
+    """Dynamic optimisation of the four-instrument trend portfolio.
+
+    AFTS: ch25 · original: chapter25 (``__main__``)
+    """
+    return _run_dynamic("ch25_dynamic_optimisation.yaml", repo)
+
+
+def _run_chapter25_costs(repo: MarketDataRepository) -> ChapterResult:
+    """Dynamic optimisation with a cost penalty and a tracking-error buffer.
+
+    AFTS: ch25 · original: chapter25_with_costs_and_buffering (``__main__``)
+    """
+    return _run_dynamic("ch25_costs_and_buffering.yaml", repo)
 
 
 def _config_recipe(
@@ -420,6 +463,22 @@ RECIPES["16"] = Recipe(
     ("chapter16.py",),
     None,
     _run_chapter16,
+)
+RECIPES["25"] = Recipe(
+    "25",
+    "Dynamic optimisation",
+    25,
+    ("chapter25.py", "chapter25objects_and_functions.py"),
+    None,
+    _run_chapter25,
+)
+RECIPES["25-costs-buffering"] = Recipe(
+    "25-costs-buffering",
+    "Dynamic optimisation with costs and buffering",
+    25,
+    ("chapter25_with_costs_and_buffering.py",),
+    None,
+    _run_chapter25_costs,
 )
 RECIPES.update(
     {

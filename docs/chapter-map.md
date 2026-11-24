@@ -401,7 +401,7 @@ First used by chapter 25 (recipe `correlation`).
 | `get_values_for_date_as_dict` | `afts3.portfolio.correlation.covariance_matrices` | merged | Volatility row before the date is read with `values_before`. |
 | `get_row_of_series_before_date` | `afts3.timeseries.values_before` | replaced | Shared helper for a whole date index; NaN when nothing precedes the date. |
 | `get_max_index_before_datetime` | `afts3.timeseries.values_before` | replaced | Index count before the date (`index < date`) instead of a hand-written max search. |
-| `get_common_index` | — | dropped | Un-resampled common index used only by `chapter25objects_and_functions` (dynamic optimisation); reintroduced when chapter 25 is ported in M4. |
+| `get_common_index` | `afts3.portfolio.correlation.common_index` | renamed | Union of the instruments' dates from `DATA_START`, used by the dynamic optimisation (NOTE-014). |
 | `get_common_weekly_index` | `afts3.portfolio.correlation.weekly_index` | renamed |  |
 | `calculate_covariance_given_correlation_and_stdev` | `afts3.portfolio.correlation.covariance_from_correlation` | renamed | BUG-013: no `list(set(...))`; matrix order follows the correlation columns. |
 | `sigma_from_corr_and_std` | `afts3.portfolio.correlation.covariance_from_correlation` | merged | `diag(sigma) * corr * diag(sigma)`. |
@@ -542,6 +542,70 @@ Recipe `24` (BUG-010 FX workaround in the golden harness; compared with the `24@
 | `skew` | `afts3.forecasts.rules.skew.skew` | renamed | Registered rule; `scalar` is a parameter (BUG-017). |
 | `calculate_forecast_for_skew` | `afts3.forecasts.rules.skew.skew_raw` | split | `skew_raw` is the smoothed negative skew; the rule scales and caps. |
 
+## chapter25.py
+
+Recipe `25` (BUG-010 FX workaround and the `ignore_na` workaround in the golden harness). Config `examples/configs/ch25_dynamic_optimisation.yaml`; the recipe also runs the unrounded positions (`position_management: none`) for comparison (NOTE-017). The `__main__` block is `afts3.chapters._run_chapter25`.
+
+| original | new | change | notes |
+|---|---|---|---|
+| `dynamically_optimise_positions` | `afts3.trading.optimisation.optimise_position_path` | replaced | Takes labelled series instead of dicts and no `algo_to_use` function: cost multiplier and buffer are arguments. NOTE-013 (data strictly before each date), NOTE-014 (common index). The engine wires it in `afts3.backtest.engine.manage_positions`. |
+| `optimisation_for_single_period` | `afts3.trading.optimisation.optimise_positions` | merged | One date's optimisation; the three single-period wrappers are one function. |
+| `optimisation_for_single_period_with_valid_assets_only` | `afts3.trading.optimisation.optimise_positions` | merged | Assets without data are dropped inside `optimise_positions`; BUG-023, BUG-025. |
+| `optimisation_of_weight_for_single_period_with_valid_assets_only` | `afts3.trading.optimisation.optimise_positions` | merged | See above. |
+| `greedy_algo_across_integer_values` | `afts3.trading.optimisation.greedy_weights` | renamed | Starts from zero weights, steps one contract at a time towards the optimum; first asset wins ties. |
+| `evaluate_tracking_error` | `afts3.trading.optimisation.tracking_error` | merged | Weights and covariance as numpy arrays. |
+| `evaluate_tracking_error_for_weights` | `afts3.trading.optimisation.tracking_error` | merged | Rounding-noise tolerance on the variance. |
+| `find_best_proposed_solution` | `afts3.trading.optimisation.greedy_weights` | merged | One-contract step per asset in the direction of the optimal position (BUG-024). |
+
+## chapter25objects_and_functions.py
+
+Used by recipes `25` and `25-costs-buffering`. The dict classes become labelled pandas Series and numpy arrays.
+
+| original | new | change | notes |
+|---|---|---|---|
+| `genericValuesPerContract` | `afts3.trading.optimisation.optimise_positions` | replaced | Dict subclass replaced by a `pd.Series` labelled by instrument code (its `allzeros`, `all_one_value` and `from_weights_and_keys` constructors are `pd.Series(0.0, index=...)`). BUG-013: no `list(set(...))`. |
+| `positionContracts` | `afts3.trading.optimisation.OptimisationInputs` | replaced | A `pd.Series` of contracts; `with_selected_assets_only` and `with_fill_for_missing_assets` are label selection and `reindex` inside `optimise_positions`. |
+| `dict_with_selected_assets_only` | `afts3.trading.optimisation.optimise_positions` | replaced | Label selection on Series and arrays. |
+| `dataForOptimisation` | `afts3.trading.optimisation.optimise_position_path` | replaced | The function's arguments (`optimal`, `prices`, `fx`, `unit_costs`, `multipliers`, `covariance_before`, `capital`). |
+| `dataForSinglePeriod` | `afts3.trading.optimisation.optimise_positions` | replaced | The arguments of one date's optimisation. |
+| `weightPerContract` | `afts3.risk.sizing.weight_per_contract` | renamed | `multiplier x price x fx / capital`; negative for a negative price (BUG-024). |
+| `notionalExposurePerContract` | `afts3.risk.sizing.weight_per_contract` | merged | Same quantity before dividing by capital. |
+| `positionWeights` | `afts3.trading.optimisation.optimise_positions` | replaced | Positions times weight per contract, as arrays. |
+| `costsAsWeights` | `afts3.trading.optimisation.OptimisationInputs` | replaced | Field `cost_per_weight`. |
+| `position_contracts_from_position_weights` | `afts3.trading.optimisation.optimise_positions` | replaced | Weights divided by weight per contract. |
+| `multiplied_dict` | `afts3.trading.optimisation.optimise_positions` | replaced | numpy/pandas arithmetic replaces the key-matched dict helpers. |
+| `divided_dict` | `afts3.trading.optimisation.optimise_positions` | replaced | See `multiplied_dict`. |
+| `divide_dict_by_float_dict` | `afts3.trading.optimisation.optimise_positions` | replaced | See `multiplied_dict`. |
+| `dataForSinglePeriodWithWeights` | `afts3.trading.optimisation.OptimisationInputs` | replaced | Weights of one date, as arrays. |
+| `dataForSinglePeriodWithWeightsAsNp` | `afts3.trading.optimisation.OptimisationInputs` | renamed | Frozen dataclass of arrays in one fixed order (config order, BUG-013); BUG-024: `direction` is the sign of the optimal position. |
+| `zero_np_weights_given_direction_as_np` | `afts3.trading.optimisation.greedy_weights` | replaced | The search starts from `np.zeros_like`. |
+| `get_data_for_dynamic_optimisation` | `afts3.backtest.engine.manage_positions` | replaced | The engine gathers prices, FX, costs and covariances (`afts3.portfolio.correlation.covariance_matrices`, `common_index`) for `dynamic_optimisation`. |
+| `calculate_deflated_costs_dict` | `afts3.backtest.engine.manage_positions` | replaced | Per-instrument unit costs deflated by the final vol, as in chapter 5; NOTE-001, NOTE-015 (the look-ahead reaches trading decisions). |
+| `calculated_deflated_costs_base_currency` | `afts3.backtest.engine.manage_positions` | replaced | FX aligned with `align_to_index` (BUG-010) instead of `reindex(...).ffill()`. |
+| `get_data_for_relevant_date` | `afts3.timeseries.values_before` | replaced | Each input read as the last known value strictly before the date; NOTE-013, BUG-025 (NaNs dropped first). |
+| `which_assets_have_data` | `afts3.trading.optimisation.optimise_positions` | merged | Data check on covariance, price, FX, cost and optimal position (BUG-023), in config order (BUG-013); BUG-025. NOTE-016. |
+| `which_assets_without_data` | `afts3.trading.optimisation.optimise_positions` | merged | Complement of the above, in config order (BUG-013). |
+| `keys_with_data_in_dict` | `afts3.trading.optimisation.optimise_positions` | merged | Finite-value check on arrays; BUG-025. |
+| `data_for_single_period_with_valid_assets_only` | `afts3.trading.optimisation.optimise_positions` | merged | Selecting the assets with data. |
+| `get_initial_positions` | `afts3.trading.optimisation.optimise_position_path` | replaced | The path starts from zero positions. |
+| `from_df_to_dict_of_series` | `afts3.backtest.engine.manage_positions` | replaced | The engine returns a dict of series from the path's frame. |
+
+## chapter25_with_costs_and_buffering.py
+
+Recipe `25-costs-buffering`: `position_management` `cost_multiplier: 50`, `tracking_error_buffer: 0.01` (`examples/configs/ch25_costs_and_buffering.yaml`).
+
+| original | new | change | notes |
+|---|---|---|---|
+| `greedy_algo_across_integer_values_with_costs_and_buffering` | `afts3.trading.optimisation.buffered_weights` | merged | Greedy search with cost penalty, then buffering. |
+| `calculate_optimised_weights_with_buffering` | `afts3.trading.optimisation.buffered_weights` | renamed | Keeps the previous portfolio when its tracking error is within the buffer. |
+| `calculate_adjustment_factor_given_tracking_error` | `afts3.trading.optimisation.buffer_adjustment_factor` | renamed |  |
+| `adjust_weights_with_factor` | `afts3.trading.optimisation.buffered_weights` | merged | Moves the previous weights towards the optimum by the factor. |
+| `calculate_adjusting_trades_rounding_in_contract_space` | `afts3.trading.optimisation.buffered_weights` | merged | Rounds the adjusting trades to whole contracts. |
+| `greedy_algo_across_integer_values_with_costs` | `afts3.trading.optimisation.greedy_weights` | generalised | `cost_multiplier` adds the cost penalty. |
+| `evaluate_with_costs_and_buffering` | `afts3.trading.optimisation.greedy_weights` | merged | Tracking error plus cost penalty. |
+| `calculate_cost_penalty` | `afts3.trading.optimisation.cost_penalty` | renamed | Sum of absolute trades from the previous portfolio times unit costs. |
+| `find_best_proposed_solution_with_costs_and_buffering` | `afts3.trading.optimisation.greedy_weights` | merged | BUG-024. |
+
 ## Reverse index (new module to chapters)
 
 Which original files each new module serves, for going from the new code back to the book. Not a per-file section; `tests/traceability/test_chapter_map.py` checks it against the per-file sections.
@@ -550,7 +614,7 @@ Which original files each new module serves, for going from the new code back to
 |---|---|
 | `afts3.analytics.returns` | chapter1, chapter4 |
 | `afts3.analytics.stats` | chapter1 |
-| `afts3.backtest.engine` | chapter4, chapter5, chapter6, chapter7, chapter8, chapter9, chapter10, chapter11, chapter12, chapter13, chapter14, chapter17, chapter18, chapter20 |
+| `afts3.backtest.engine` | chapter4, chapter5, chapter6, chapter7, chapter8, chapter9, chapter10, chapter11, chapter12, chapter13, chapter14, chapter17, chapter18, chapter20, chapter25objects_and_functions |
 | `afts3.backtest.pnl` | chapter5 |
 | `afts3.config.models` | chapter4, chapter10, chapter13 |
 | `afts3.constants` | chapter1 |
@@ -571,18 +635,16 @@ Which original files each new module serves, for going from the new code back to
 | `afts3.portfolio.correlation` | chapter4_static_instrument_selection, correlation_estimate |
 | `afts3.portfolio.handcrafting` | chapter4_handcrafting |
 | `afts3.portfolio.selection` | chapter4_static_instrument_selection |
-| `afts3.risk.sizing` | chapter2, chapter3, chapter4, chapter7, chapter9, chapter10, chapter11, chapter12, chapter13 |
+| `afts3.risk.sizing` | chapter2, chapter3, chapter4, chapter7, chapter9, chapter10, chapter11, chapter12, chapter13, chapter25objects_and_functions |
 | `afts3.risk.turnover` | chapter3 |
 | `afts3.risk.volatility` | chapter2, chapter3 |
-| `afts3.timeseries` | chapter4, correlation_estimate |
+| `afts3.timeseries` | chapter4, chapter25objects_and_functions, correlation_estimate |
 | `afts3.trading.buffering` | chapter8 |
 | `afts3.trading.costs` | chapter5 |
+| `afts3.trading.optimisation` | chapter25, chapter25_with_costs_and_buffering, chapter25objects_and_functions |
 
 ## Not yet ported
 
-- chapter25.py
-- chapter25_with_costs_and_buffering.py
-- chapter25objects_and_functions.py
 - chapter26.py
 - chapter27.py
 - chapter28.py
