@@ -95,8 +95,6 @@ def test_greedy_first_asset_wins_ties():
     cov = 0.04 * np.array([[1.0, 0.95], [0.95, 1.0]])
     inputs = _inputs([0.05, 0.05], [0.1, 0.1], cov)
     assert greedy_weights(inputs) == pytest.approx([0.1, 0.0])
-    swapped = _inputs([0.05, 0.05], [0.1, 0.1], cov)
-    assert greedy_weights(swapped).argmax() == 0
 
 
 def test_cost_penalty_hand_value():
@@ -105,10 +103,31 @@ def test_cost_penalty_hand_value():
     assert cost_penalty(np.array([0.1]), inputs, 0.0) == 0.0
 
 
+def test_cost_penalty_sums_absolute_trades_from_previous():
+    inputs = _inputs(
+        [0.3, -0.3],
+        [0.1, 0.1],
+        np.eye(2),
+        previous=[0.3, -0.1],
+        cost_per_weight=[0.001, -0.002],
+    )
+    # trades -0.2 and -0.1; |trade x cost| = 0.0002 + 0.0002; times 50
+    weights = np.array([0.1, -0.2])
+    assert cost_penalty(weights, inputs, 50.0) == pytest.approx(0.02)
+
+
 def test_costs_prevent_marginal_trade():
     inputs = _one(0.26, previous=[0.2], cost_per_weight=[0.001])
     assert greedy_weights(inputs, cost_multiplier=0.0) == pytest.approx([0.3])
     assert greedy_weights(inputs, cost_multiplier=50.0) == pytest.approx([0.2])
+
+
+def test_costs_prevent_marginal_sale():
+    # selling from 0.4 to 0.3 gains tracking error 0.012 - 0.008 but costs 0.005;
+    # the cost is measured from the previous holding, not from zero
+    inputs = _one(0.34, previous=[0.4], cost_per_weight=[0.001])
+    assert greedy_weights(inputs, cost_multiplier=0.0) == pytest.approx([0.3])
+    assert greedy_weights(inputs, cost_multiplier=50.0) == pytest.approx([0.4])
 
 
 def test_buffer_adjustment_factor():
@@ -116,6 +135,7 @@ def test_buffer_adjustment_factor():
     assert buffer_adjustment_factor(0.01, 0.01) == 0.0
     assert buffer_adjustment_factor(0.0, 0.01) == 0.0
     assert buffer_adjustment_factor(0.02, 0.0) == 1.0
+    assert buffer_adjustment_factor(0.005, 0.01) == 0.0
 
 
 def test_buffered_weights_hand_value():
@@ -123,6 +143,9 @@ def test_buffered_weights_hand_value():
     # tracking error 0.03, factor 2/3: trade 0.2 = two contracts
     out = buffered_weights(np.array([0.3]), inputs, buffer=0.01)
     assert out == pytest.approx([0.2])
+    # buffer 0.0075: factor 0.75, trade 2.25 contracts, rounded to 2
+    rounded = buffered_weights(np.array([0.3]), inputs, buffer=0.0075)
+    assert rounded == pytest.approx([0.2])
 
 
 def test_small_tracking_error_keeps_previous():
@@ -139,7 +162,9 @@ def test_zero_buffer_is_no_buffering():
     assert out == pytest.approx(optimised)
 
 
-def _day(optimal, price=10.0, fx=1.0, unit_cost=1.0, previous=None, **kwargs):
+def _day(
+    optimal, price=10.0, fx=1.0, unit_cost=1.0, previous=None, multiplier=1.0, **kwargs
+):
     """Two-instrument day: weight per contract 0.1 each (capital 100)."""
     names = ["A", "B", "C"][: len(optimal)]
     n = len(names)
@@ -155,11 +180,10 @@ def _day(optimal, price=10.0, fx=1.0, unit_cost=1.0, previous=None, **kwargs):
         previous=column(0.0 if previous is None else previous),
         price=column(price),
         fx=column(fx),
-        multiplier=column(1.0),
+        multiplier=column(multiplier),
         unit_cost=column(unit_cost),
         covariance=pd.DataFrame(cov, index=names, columns=names),
-        capital=100.0,
-        **kwargs,
+        **{"capital": 100.0, **kwargs},
     )
 
 
@@ -209,46 +233,215 @@ def test_missing_covariance_gives_zero():
     assert out.tolist() == [2.0, 0.0]
 
 
+def test_zero_fx_and_nan_cost_are_without_data():
+    out = _day([2.4, 2.4, 2.4], fx=[1.0, 0.0, 1.0], unit_cost=[1.0, 1.0, float("nan")])
+    assert out["B"] == 0.0 and out["C"] == 0.0 and out["A"] != 0.0
+
+
+def test_infinite_price_is_without_data_others_still_optimised():
+    out = _day([2.4, 2.4], price=[10.0, float("inf")])
+    assert out["B"] == 0.0 and out["A"] == 2.0
+
+
+def test_costs_drive_the_outcome_hand_value():
+    # capital 1000, price 10, fx 2: weight per contract 0.02; unit cost 5 in base
+    # currency: cost per weight 5 / 1000 / 0.02 = 0.25. Holding 3, optimum 3.6:
+    # tracking error 0.004 |3.6 - c|, penalty m x 0.005 |c - 3|. m = 0 buys a
+    # fourth contract (0.0016 < 0.0024); m = 1 does not (0.0016 + 0.005 > 0.0024).
+    names = ["A"]
+    kwargs = dict(
+        optimal=pd.Series([3.6], index=names),
+        previous=pd.Series([3.0], index=names),
+        price=pd.Series([10.0], index=names),
+        fx=pd.Series([2.0], index=names),
+        multiplier=pd.Series([1.0], index=names),
+        unit_cost=pd.Series([5.0], index=names),
+        covariance=pd.DataFrame([[0.04]], index=names, columns=names),
+        capital=1000.0,
+    )
+    assert optimise_positions(**kwargs)["A"] == 4.0
+    assert optimise_positions(**kwargs, cost_multiplier=1.0)["A"] == 3.0
+
+
+def test_result_is_whole_contracts_without_float_dust():
+    # three contracts of weight 0.1 sum to 0.30000000000000004; /0.1 is not 3.0
+    out = _day([3.0])
+    assert out["A"] == 3.0
+    assert out["A"] == int(out["A"])
+
+
+def test_result_is_never_negative_zero():
+    # price < 0: weight per contract -0.1, no step helps, 0.0 / -0.1 is -0.0
+    out = _day([0.2], price=[-10.0])
+    assert out["A"] == 0.0 and not np.signbit(out["A"])
+
+
+def test_nan_off_diagonal_covariance_is_an_error():
+    names = ["A", "B"]
+    cov = pd.DataFrame([[0.04, np.nan], [np.nan, 0.04]], index=names, columns=names)
+    ones = pd.Series([1.0, 1.0], index=names)
+    with pytest.raises(ValueError, match="not finite"):
+        optimise_positions(
+            pd.Series([2.4, 2.4], index=names),
+            ones * 0,
+            ones * 10,
+            ones,
+            ones,
+            ones,
+            cov,
+            100.0,
+        )
+
+
+def test_settings_that_cannot_work_raise():
+    with pytest.raises(ValueError, match="previous"):
+        _day([2.4, 2.4], previous=[float("nan"), 0.0])
+    with pytest.raises(ValueError, match="multiplier"):
+        _day([2.4, 2.4], multiplier=[0.0, 1.0])
+    with pytest.raises(ValueError, match="multiplier"):
+        _day([2.4, 2.4], multiplier=[float("nan"), 1.0])
+    with pytest.raises(ValueError, match="cost_multiplier"):
+        _day([2.4], cost_multiplier=-1.0)
+    with pytest.raises(ValueError, match="tracking_error_buffer"):
+        _day([2.4], tracking_error_buffer=-0.01)
+    with pytest.raises(ValueError, match="capital"):
+        _day([2.4], capital=0.0)
+
+
+def test_missing_label_raises():
+    names = ["A", "B"]
+    full = pd.Series([1.0, 1.0], index=names)
+    cov = pd.DataFrame(np.eye(2), index=names, columns=names)
+    short = full.iloc[:1]
+    for argument in ("previous", "price", "fx", "multiplier", "unit_cost"):
+        args = dict(
+            optimal=full,
+            previous=full * 0,
+            price=full * 10,
+            fx=full,
+            multiplier=full,
+            unit_cost=full,
+            covariance=cov,
+            capital=100.0,
+        )
+        args[argument] = short
+        with pytest.raises(ValueError, match=argument):
+            optimise_positions(**args)
+    with pytest.raises(ValueError, match="covariance"):
+        optimise_positions(
+            full, full * 0, full * 10, full, full, full, cov.iloc[:1, :1], 100.0
+        )
+
+
 # ---- the path over dates ----------------------------------------------------
 
 DATES = pd.bdate_range("2024-01-01", periods=12)
 
 
-def _path(optimal_values, buffer=0.0, cost_multiplier=0.0, dates=DATES):
+def _path(
+    optimal_values,
+    buffer=0.0,
+    cost_multiplier=0.0,
+    price_values=10.0,
+    fx_values=1.0,
+    cost_values=1.0,
+    covariance_before=None,
+):
     names = ["A", "B"]
     cov = pd.DataFrame([[0.04, 0.012], [0.012, 0.04]], index=names, columns=names)
 
     def series(values):
         return pd.Series(values, index=DATES, dtype=float)
 
-    optimal = {n: series(optimal_values) for n in names}
-    constant = {n: series(10.0) for n in names}
     return optimise_position_path(
-        optimal=optimal,
-        prices=constant,
-        fx={n: series(1.0) for n in names},
-        unit_costs={n: series(1.0) for n in names},
+        optimal={n: series(optimal_values) for n in names},
+        prices={n: series(price_values) for n in names},
+        fx={n: series(fx_values) for n in names},
+        unit_costs={n: series(cost_values) for n in names},
         multipliers={n: 1.0 for n in names},
-        dates=dates,
-        covariance_before=lambda date: cov,
+        dates=DATES,
+        covariance_before=covariance_before or (lambda date: cov),
         capital=100.0,
         cost_multiplier=cost_multiplier,
         tracking_error_buffer=buffer,
     )
 
 
+def _jump(before, after):
+    """A series that changes on index 6 (the jump date)."""
+    return [before] * 6 + [after] * 6
+
+
 def test_path_uses_only_earlier_data():
-    flat = [0.0] * 6 + [4.0] * 6
-    base = _path(flat)
+    base = _path(_jump(0.0, 4.0))
     assert base.index.equals(DATES)
     assert list(base.columns) == ["A", "B"]
     # the jump is on index 6: it first shows on the next date
     assert (base.iloc[:7] == 0).all().all()
     assert (base.iloc[7:] != 0).all().all()
-    # changing values on or after the jump date leaves earlier positions alone
-    changed = _path([0.0] * 6 + [-3.0] * 6)
+
+
+NAN = float("nan")
+# 4 contracts wanted, then 6 from index 5, then 2 from index 8
+WANTED = [4.0] * 5 + [6.0] * 3 + [2.0] * 4
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        dict(optimal_values=WANTED[:6] + [-3.0] * 6),
+        dict(price_values=_jump(10.0, 0.0)),
+        dict(price_values=_jump(10.0, NAN)),
+        dict(fx_values=_jump(1.0, 0.0)),
+        dict(fx_values=_jump(1.0, NAN)),
+        dict(cost_values=_jump(1.0, NAN)),
+    ],
+    ids=["optimal", "price 0", "price nan", "fx 0", "fx nan", "cost nan"],
+)
+def test_path_input_changes_on_a_date_act_from_the_next_date(change):
+    # every input is read strictly before the date. The changed input starts on
+    # index 6; the wanted position changes on index 5, so index 6 already trades
+    # on the old data and later dates hold (no data) or follow the new optimum.
+    base = _path(WANTED)
+    changed = _path(**{"optimal_values": WANTED, **change})
+    assert base["A"].iloc[6] == 6.0 and base["A"].iloc[5] == 4.0
     assert changed.iloc[:7].equals(base.iloc[:7])
     assert not changed.iloc[7:].equals(base.iloc[7:])
+
+
+def test_path_asks_for_the_covariance_before_each_date():
+    names = ["A", "B"]
+    good = pd.DataFrame(np.eye(2) * 0.04, index=names, columns=names)
+    bad = good * np.nan
+    asked = []
+
+    def covariance_before(date):
+        asked.append(date)
+        return good if date < DATES[6] else bad
+
+    out = _path([4.0] * 12, covariance_before=covariance_before)
+    assert asked == list(DATES)
+    # without a covariance nobody has data: positions are held
+    assert (out.iloc[6:] == out.iloc[5]).all().all()
+    assert (out.iloc[5] != 0).all()
+
+
+def test_path_rejects_missing_instrument_and_bad_settings():
+    with pytest.raises(ValueError, match="multipliers"):
+        optimise_position_path(
+            optimal={"A": pd.Series(1.0, index=DATES)},
+            prices={"A": pd.Series(1.0, index=DATES)},
+            fx={"A": pd.Series(1.0, index=DATES)},
+            unit_costs={"A": pd.Series(1.0, index=DATES)},
+            multipliers={},
+            dates=DATES,
+            covariance_before=lambda date: pd.DataFrame(),
+            capital=100.0,
+        )
+    with pytest.raises(ValueError, match="covariance"):
+        _path([4.0] * 12, covariance_before=lambda date: pd.DataFrame())
+    with pytest.raises(ValueError, match="tracking_error_buffer"):
+        _path([4.0] * 12, buffer=-1.0)
 
 
 def test_path_positions_are_whole_contracts():
@@ -257,6 +450,16 @@ def test_path_positions_are_whole_contracts():
     values = out.to_numpy()
     assert (values == np.round(values)).all()
     assert not (np.signbit(values) & (values == 0)).any()
+
+
+def test_path_has_no_float_dust_and_no_negative_zero():
+    # 3 contracts at weight per contract 0.1 would be 3.0000000000000004
+    out = _path([3.0] * 12)
+    assert out["A"].iloc[-1] == 3.0
+    # negative price: weight per contract -0.1, held weight 0.0 / -0.1 is -0.0
+    negative = _path([0.2] * 12, price_values=-10.0)
+    assert (negative == 0).all().all()
+    assert not np.signbit(negative.to_numpy()).any()
 
 
 def test_path_feeds_previous_positions():

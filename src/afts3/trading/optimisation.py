@@ -54,12 +54,18 @@ def tracking_error(
     """Standard deviation of the gap between two weight vectors.
 
     ``sqrt(gap' Σ gap)``. A variance between ``-1e-12`` and zero is rounding
-    noise and counts as zero; a more negative one raises ``ValueError``.
+    noise and counts as zero; a more negative one raises ``ValueError``, and so
+    does a variance that is not finite (a covariance or weight is missing), which
+    must never end as a silent all-zero portfolio.
 
     AFTS: ch25 · original: chapter25.evaluate_tracking_error_for_weights
     """
     gap = weights - other
     variance = float(gap.dot(covariance).dot(gap))
+    if not np.isfinite(variance):
+        raise ValueError(
+            "tracking-error variance is not finite: a covariance or weight is missing"
+        )
     if variance < -VARIANCE_TOLERANCE:
         raise ValueError(f"negative tracking-error variance {variance:.3g}")
     if variance < 0:
@@ -150,6 +156,32 @@ def buffered_weights(
     return previous + trades * per_contract
 
 
+def _check_settings(
+    capital: float,
+    multipliers: np.ndarray,
+    cost_multiplier: float,
+    tracking_error_buffer: float,
+) -> None:
+    """Raise ``ValueError`` naming the setting that cannot work."""
+    if not (np.isfinite(capital) and capital > 0):
+        raise ValueError(f"capital must be finite and positive, got {capital}")
+    if not (np.isfinite(multipliers).all() and (multipliers > 0).all()):
+        raise ValueError("multiplier must be finite and positive for every instrument")
+    for name, value in (
+        ("cost_multiplier", cost_multiplier),
+        ("tracking_error_buffer", tracking_error_buffer),
+    ):
+        if not (np.isfinite(value) and value >= 0):
+            raise ValueError(f"{name} must be finite and not negative, got {value}")
+
+
+def _check_labels(argument: str, labels: pd.Index, names: list[str]) -> None:
+    """Raise ``ValueError`` if an instrument is missing from ``labels``."""
+    missing = [name for name in names if name not in labels]
+    if missing:
+        raise ValueError(f"{argument}: missing instruments {missing}")
+
+
 def _optimise_arrays(
     optimal: np.ndarray,
     previous: np.ndarray,
@@ -164,13 +196,13 @@ def _optimise_arrays(
 ) -> np.ndarray:
     """One date on plain arrays (one entry per instrument); see optimise_positions."""
     has_data = (
-        ~np.isnan(optimal)
-        & ~np.isnan(price)
+        np.isfinite(optimal)
+        & np.isfinite(price)
         & (price != 0)
-        & ~np.isnan(fx)
+        & np.isfinite(fx)
         & (fx != 0)
-        & ~np.isnan(unit_cost)
-        & ~np.isnan(np.diagonal(covariance))
+        & np.isfinite(unit_cost)
+        & np.isfinite(np.diagonal(covariance))
     )
     chosen = np.flatnonzero(has_data)
     if len(chosen) == 0:
@@ -214,17 +246,40 @@ def optimise_positions(
 
     Every argument is indexed by instrument in configuration order;
     ``unit_cost`` is the cost per contract in base currency. An instrument has
-    data when its optimal position, price (non-zero), FX rate and unit cost
-    exist and its covariance diagonal is not NaN. Instruments without data get
-    0 (BUG-023: this includes a missing optimal position); if none has data
+    data when its optimal position, price (non-zero), FX rate (non-zero) and
+    unit cost are finite and its covariance diagonal is finite. Instruments without
+    data get 0 (BUG-023: this includes a missing optimal position); if none has data
     the previous positions are returned unchanged. Parameters 0 give the
     plain chapter 25 algorithm; ``cost_multiplier`` 50 and
     ``tracking_error_buffer`` 0.01 give the chapter 25 variant with costs and
     buffering.
 
+    Raises ``ValueError`` for a setting that cannot work (capital, a multiplier,
+    ``cost_multiplier`` or ``tracking_error_buffer``), a non-finite ``previous``,
+    an instrument missing from any argument, or a covariance that is missing
+    between two instruments with data.
+
     AFTS: ch25 · original: chapter25.optimisation_for_single_period
     """
     names = list(optimal.index)
+    for argument, series in (
+        ("previous", previous),
+        ("price", price),
+        ("fx", fx),
+        ("multiplier", multiplier),
+        ("unit_cost", unit_cost),
+    ):
+        _check_labels(argument, series.index, names)
+    _check_labels("covariance (rows)", covariance.index, names)
+    _check_labels("covariance (columns)", covariance.columns, names)
+    _check_settings(
+        capital,
+        multiplier.reindex(names).to_numpy(dtype=float),
+        cost_multiplier,
+        tracking_error_buffer,
+    )
+    if not np.isfinite(previous.reindex(names).to_numpy(dtype=float)).all():
+        raise ValueError("previous positions must be finite")
     result = _optimise_arrays(
         optimal.to_numpy(dtype=float),
         previous.reindex(names).to_numpy(dtype=float),
@@ -259,11 +314,21 @@ def optimise_position_path(
     input is read as the last value strictly before the date (NOTE-013), so
     the position labelled ``t`` uses only data before ``t``. The series are
     read once up front; ``covariance_before(date)`` gives that date's
-    covariance matrix.
+    covariance matrix. ``ValueError`` as for ``optimise_positions``: a setting
+    that cannot work, or an instrument missing from a mapping or a matrix.
 
     AFTS: ch25 · original: chapter25.dynamically_optimise_positions
     """
     names = list(optimal)
+    for argument, mapping in (
+        ("prices", prices),
+        ("fx", fx),
+        ("unit_costs", unit_costs),
+        ("multipliers", multipliers),
+    ):
+        _check_labels(argument, pd.Index(list(mapping)), names)
+    multiplier = np.array([multipliers[name] for name in names], dtype=float)
+    _check_settings(capital, multiplier, cost_multiplier, tracking_error_buffer)
 
     def read(series: Mapping[str, pd.Series]) -> np.ndarray:
         columns = [values_before(series[name], dates).to_numpy() for name in names]
@@ -271,7 +336,6 @@ def optimise_position_path(
 
     optimal_grid, price_grid = read(optimal), read(prices)
     fx_grid, cost_grid = read(fx), read(unit_costs)
-    multiplier = np.array([multipliers[name] for name in names], dtype=float)
 
     positions = np.zeros((len(dates), len(names)))
     previous = np.zeros(len(names))
@@ -280,6 +344,8 @@ def optimise_position_path(
     for t, date in enumerate(dates):
         matrix = covariance_before(date)
         if matrix is not last_matrix:  # matrices change weekly: convert once
+            _check_labels("covariance (rows)", matrix.index, names)
+            _check_labels("covariance (columns)", matrix.columns, names)
             covariance = matrix.reindex(index=names, columns=names).to_numpy(float)
             last_matrix = matrix
         previous = _optimise_arrays(

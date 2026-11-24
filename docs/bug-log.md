@@ -76,6 +76,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | NOTE-016 | correlation_estimate.py:82-84 (`assets_with_missing_data`) | an asset needs two correlations to count as having data, so a one-instrument portfolio never holds anything | kept |
 | NOTE-017 | chapter25.py `__main__`, correlation_estimate.py:8 (`DATA_START`) | unrounded returns start in 1982, optimised ones in 2000: the printed Sharpe ratios are not comparable | kept |
 | NOTE-018 | tactic4.py:33-36 (imports) | imports the covariance functions and never calls them: the intended risk calculation is not in the code | deviation (port design) |
+| NOTE-019 | chapter25.py:176-190 (`evaluate_tracking_error_for_weights`), chapter25objects_and_functions.py:383-395 | the port tolerates a rounding-size negative variance, rounds the original's float dust to whole contracts and rejects non-finite inputs instead of silently returning zero positions | deviation (port design) |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
 ## Entries
@@ -554,6 +555,15 @@ on gives 1.27 for six rules.
 **Resolution:** deviation (port design)
 **Fix location:** `afts3.portfolio.risk` (`position_weights`, `portfolio_risk`; M4 Task 5), marked `AFTS: new` and described as ours, not as the book's method.
 **Effect on results:** None on the original's outputs (the golden `tactic4` is the chapter 11 backtest).
+
+### NOTE-019 - input checks, variance tolerance and whole-contract rounding in the optimiser
+**Location:** `chapter25.py` (`evaluate_tracking_error_for_weights`: `if track_error_var < 0: raise Exception`), `chapter25objects_and_functions.py:383-395` (`which_assets_have_data`, `keys_with_data_in_dict` checks only `np.isnan`), `dynamically_optimise_positions` (contracts are `weights / weight_per_contract`); AFTS chapter 25.
+**Symptom:** (1) A variance of -1e-17 from rounding raises; (2) the contracts are weights divided by the weight per contract, so the original returns 3.0000000000000004 (golden dust up to 2.3e-14) and feeds it to the next day; (3) an infinite price or a NaN off-diagonal covariance makes the objective NaN, every comparison False, and the instruments silently go to zero.
+**Intended behaviour:** Whole contracts; rounding noise is not an error; a missing or non-finite input is either "no data" for that instrument or an error naming it, never a silent liquidation.
+**Root cause:** Method and robustness choices of the example code.
+**Resolution:** deviation (port design)
+**Fix location:** `afts3.trading.optimisation`: `tracking_error` (tolerance -1e-12, `ValueError` below it or when not finite), `_optimise_arrays` (finite checks, `np.round(...) + 0.0`), `_check_settings` and `_check_labels` (`ValueError` naming capital, multiplier, `cost_multiplier`, `tracking_error_buffer`, a missing instrument). Tests: `test_tracking_error_rounding_tolerance`, `test_result_is_whole_contracts_without_float_dust`, `test_path_has_no_float_dust_and_no_negative_zero`, `test_nan_off_diagonal_covariance_is_an_error`, `test_infinite_price_is_without_data_others_still_optimised`, `test_settings_that_cannot_work_raise`, `test_missing_label_raises`.
+**Effect on results:** None on the recipes: after rounding the golden dust, 0 days differ from golden `25` and `25-costs-buffering`.
 
 ### MIG-001 - pandas-3 migrations (group)
 **Location:** throughout `legacy/afts_original/`.
