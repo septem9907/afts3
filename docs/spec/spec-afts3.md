@@ -311,6 +311,10 @@ rules:                       # equal forecast weights when `weight` omitted
   - {rule: ewmac, fast_span: 64}
 fdm: auto                    # interpolated from table by rule count, or a number
 position_management: {method: buffering, buffer_fraction: 0.1}
+# other methods: {method: none}; {method: dynamic_optimisation, cost_multiplier: 50,
+#   tracking_error_buffer: 0.01} (ch25; needs >= 2 instruments and the default vol: annualised,
+#   percentage returns; positions live on the common index from 2000-01-01)
+round_positions: false       # true: round every method's held positions to whole contracts (C3)
 vol: {use_perc_returns: true, span: 32, long_run_weight: 0.3}
 ```
 
@@ -513,7 +517,7 @@ notebooks) green — run locally with `uv run` until a GitHub remote exists.
 |---|---|---|
 | C1 | **Data licence/provenance.** The CSVs came from the AFTS code site. The code is GPL-3.0 but the data's terms are not stated. Committing Parquet copies is fine for a private repo; publishing could be an issue. | Keep the repo private until confirmed; note in README. |
 | C2 | **Look-ahead in cost deflation.** Historical costs are scaled by `vol_t / vol_last` (uses the final value). This is the book's deliberate method (costs assumed proportional to vol), not a bug, but it is future information. | Keep as default, explain in notebook 03.2, offer a non-look-ahead option; log as *kept as-is* entry. |
-| C3 | **Fractional vs. rounded positions.** Before buffering is introduced (ch2–7), P&L uses unrounded positions while costs use rounded trades; from ch8 the buffer rounds positions to whole contracts. Faithful to the original, but inconsistent for a small-capital learner. | Keep for regression parity; add `round_positions: bool` (default false) and discuss in 06.1. |
+| C3 | **Fractional vs. rounded positions.** Before buffering is introduced (ch2–7), P&L uses unrounded positions while costs use rounded trades; from ch8 the buffer rounds positions to whole contracts. Faithful to the original, but inconsistent for a small-capital learner. | Keep for regression parity; add `round_positions: bool` (default false) and discuss in 06.1. **Status: done (M4):** `round_positions` rounds every method's held positions after management; the default keeps the original's behaviour. |
 | C4 | **pysystemtrade incompatibility.** It pins pandas 2.1.3. | Out of scope; only data/code alignment (§4.2) now. |
 | C5 | **VIX series.** `vix1/2/3` are first/second/third contract series of one instrument, not separate instruments. | Model as instrument `VIX` with series `C1..C3` in file names (`vix_c1.parquet` …); confirm. |
 | C6 | **Golden masters depend on an older pandas.** Numerics can differ slightly between pandas 2.x and 3.x. | Tolerances per test, documented; fixtures generated once and committed. |

@@ -175,3 +175,55 @@ def test_asset_classes_override_unknown_instrument():
             forecast_mode="none",
             asset_classes={"ZZZ": "Equity"},
         )
+
+
+TWO = {"US10": {"weight": 0.5}, "US2": {"weight": 0.5}}
+OPTIMISED = dict(RULES_CFG, instruments=TWO)
+
+
+def test_dynamic_optimisation_defaults_and_fields():
+    cfg = StrategyConfig(
+        **OPTIMISED,
+        position_management={
+            "method": "dynamic_optimisation",
+            "cost_multiplier": 50,
+            "tracking_error_buffer": 0.01,
+        },
+        round_positions=True,
+    )
+    pm = cfg.position_management
+    assert (pm.cost_multiplier, pm.tracking_error_buffer) == (50, 0.01)
+    plain = StrategyConfig(**OPTIMISED)
+    assert plain.position_management.cost_multiplier == 0
+    assert plain.position_management.tracking_error_buffer == 0
+    assert plain.round_positions is False
+
+
+@pytest.mark.parametrize(
+    "changes, match",
+    [
+        ({"instruments": {"US10": {"weight": 1}}}, "position_management.*two"),
+        ({"vol": {"use_perc_returns": False}}, "vol.use_perc_returns"),
+        ({"vol": {"annualise": False}}, "vol.annualise"),
+        ({"position_management": {"cost_multiplier": -1}}, "cost_multiplier"),
+        (
+            {"position_management": {"tracking_error_buffer": -0.01}},
+            "tracking_error_buffer",
+        ),
+    ],
+)
+def test_dynamic_optimisation_config_errors(changes, match):
+    position_management = {"method": "dynamic_optimisation"}
+    position_management.update(changes.pop("position_management", {}))
+    with pytest.raises(ValidationError, match=match):
+        StrategyConfig(
+            **{**OPTIMISED, **changes, "position_management": position_management}
+        )
+
+
+def test_optimiser_settings_are_free_for_other_methods():
+    cfg = StrategyConfig(
+        **{**RULES_CFG, "vol": {"annualise": False}},
+        position_management={"method": "buffering"},
+    )
+    assert cfg.position_management.method == "buffering"

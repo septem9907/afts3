@@ -57,6 +57,8 @@ are excluded from linting. The original `chapterN.py` scripts live in
   `forecasts/rules/__init__.py`. `RuleSpec` validates config parameters against the
   signature, hints and choices. The engine is staged (`prepare_inputs`, `build_universe`,
   `compute_forecasts`, `compute_positions`, `manage_positions`, `compute_returns`).
+  Position management is `none`, `buffering` (per instrument, working index) or
+  `dynamic_optimisation` (whole portfolio, common index); `round_positions` rounds any.
 - Configs: change a `StrategyConfig` with `config.with_updates(...)` (deep merge plus
   re-validation), never `model_copy(update=...)`, which skips validation.
 - Work on `develop`; never commit to `main`.

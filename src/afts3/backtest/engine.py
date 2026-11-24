@@ -19,10 +19,13 @@ from afts3.forecasts.registry import RuleInputs, Universe, get_rule
 from afts3.forecasts.rules.trend import trend_filter_position
 from afts3.forecasts.scaling import get_fdm
 from afts3.instruments import Instrument
+from afts3.portfolio.correlation import common_index, covariance_matrices
 from afts3.risk.sizing import average_position, position_from_forecast
 from afts3.risk.volatility import VolEstimate, blended_vol
 from afts3.timeseries import align_to_index
 from afts3.trading.buffering import buffer_position
+from afts3.trading.costs import deflated_cost_per_contract
+from afts3.trading.optimisation import optimise_position_path
 
 
 @dataclass
@@ -33,7 +36,9 @@ class BacktestResult:
     carry and price dates for carry rules); frames are their union. ``forecasts``
     is the exception: it keeps each rule's own index (for universe rules, for
     example, the union of the class members' dates); the other frames live on the
-    working index.
+    working index. Under ``dynamic_optimisation`` the traded positions live on the
+    common index instead: the union of all instruments' working indexes from
+    2000-01-01 (NOTE-014), on which every instrument has a position.
     """
 
     config: StrategyConfig
@@ -276,6 +281,56 @@ def _frame(columns: dict[str, pd.Series]) -> pd.DataFrame:
     return pd.concat(columns, axis=1, sort=True)
 
 
+def _optimise(
+    config: StrategyConfig,
+    inputs: dict[str, InstrumentInputs],
+    positions: dict[str, pd.Series],
+) -> dict[str, pd.Series]:
+    """Chapter 25 dynamic optimisation of whole-number positions, all at once."""
+    management = config.position_management
+    optimal = {
+        code: _hold_over_unpriced_rows(positions[code], item.adjusted.index)
+        for code, item in inputs.items()
+    }
+    unit_costs: dict[str, pd.Series] = {}
+    for code, item in inputs.items():
+        if item.cost_per_contract is not None:
+            deflated = deflated_cost_per_contract(item.vol, item.cost_per_contract)
+            unit_costs[code] = deflated * item.fx
+        elif management.cost_multiplier == 0:
+            unit_costs[code] = pd.Series(0.0, index=item.current.index)
+        else:
+            raise ValueError(
+                f"No cost_per_contract for {code!r}: position_management."
+                f"cost_multiplier is {management.cost_multiplier}, so the "
+                f"optimiser needs a cost; set it in the config instrument"
+            )
+    covariances = covariance_matrices(
+        {code: item.adjusted for code, item in inputs.items()},
+        {code: item.current for code, item in inputs.items()},
+        {code: item.vol for code, item in inputs.items()},
+    )
+    dates = common_index(optimal)
+    if dates.empty:
+        raise ValueError(
+            "dynamic_optimisation has no dates: it starts on 2000-01-01 and no "
+            "instrument has data from then on"
+        )
+    path = optimise_position_path(
+        optimal=optimal,
+        prices={code: item.current for code, item in inputs.items()},
+        fx={code: item.fx for code, item in inputs.items()},
+        unit_costs=unit_costs,
+        multipliers={code: item.multiplier for code, item in inputs.items()},
+        dates=dates,
+        covariance_before=covariances.most_recent_before,
+        capital=config.capital,
+        cost_multiplier=management.cost_multiplier,
+        tracking_error_buffer=management.tracking_error_buffer,
+    )
+    return {code: path[code] for code in inputs}
+
+
 def manage_positions(
     config: StrategyConfig,
     inputs: dict[str, InstrumentInputs],
@@ -283,22 +338,30 @@ def manage_positions(
 ) -> dict[str, pd.Series]:
     """Positions actually held, given all instruments' positions at once.
 
-    Today each instrument is managed on its own (buffering, or holding over
-    unpriced rows); a whole-portfolio optimiser plugs in here.
+    ``buffering`` and ``none`` manage each instrument on its own (buffering, or
+    holding over unpriced rows), on its working index. ``dynamic_optimisation``
+    optimises whole-number positions for all instruments together and returns
+    them on the common index (NOTE-014). With ``round_positions`` every method's
+    positions are then rounded to whole contracts.
 
     AFTS: new
     """
-    held: dict[str, pd.Series] = {}
-    for code, item in inputs.items():
-        position = positions[code]
-        if config.position_management.method == "buffering":
-            held[code] = buffer_position(
-                position,
-                item.average_position,
-                config.position_management.buffer_fraction,
-            )
-        else:
-            held[code] = _hold_over_unpriced_rows(position, item.adjusted.index)
+    if config.position_management.method == "dynamic_optimisation":
+        held = _optimise(config, inputs, positions)
+    else:
+        held = {}
+        for code, item in inputs.items():
+            position = positions[code]
+            if config.position_management.method == "buffering":
+                held[code] = buffer_position(
+                    position,
+                    item.average_position,
+                    config.position_management.buffer_fraction,
+                )
+            else:
+                held[code] = _hold_over_unpriced_rows(position, item.adjusted.index)
+    if config.round_positions:
+        held = {code: position.round() for code, position in held.items()}
     return held
 
 
@@ -339,7 +402,8 @@ def run_backtest(config: StrategyConfig, repo: MarketDataRepository) -> Backtest
     ``manage_positions`` and ``compute_returns``. Every per-instrument
     calculation runs on that instrument's own working index (its price dates,
     or the union of price and carry dates when a carry rule is used); result
-    frames are assembled on the union of those indexes.
+    frames are assembled on the union of those indexes (``dynamic_optimisation``
+    holds all instruments on the common index).
 
     AFTS: ch11 · original: chapter11.calculate_position_dict_with_forecast_applied
     (and the chapter4, chapter5, chapter8, chapter10 __main__ wiring)

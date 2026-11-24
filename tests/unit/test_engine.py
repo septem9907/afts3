@@ -14,6 +14,7 @@ from afts3.backtest.engine import (
 from afts3.config.models import StrategyConfig
 from afts3.forecasts import registry
 from afts3.timeseries import align_to_index
+from tests.fakes import FakeRepository
 
 
 def test_unknown_instrument(fake_repo):
@@ -225,11 +226,15 @@ def test_no_universe_unless_a_rule_needs_it(fake_repo):
     assert build_universe(cfg, prepare_inputs(cfg, fake_repo)) is None
 
 
-def test_stages_compose_to_run_backtest(fake_repo):
+@pytest.mark.parametrize(
+    "management",
+    [{"method": "buffering"}, {"method": "dynamic_optimisation"}],
+)
+def test_stages_compose_to_run_backtest(fake_repo, management):
     cfg = StrategyConfig(
         **{**NONE_CFG, "forecast_mode": "rules"},
         rules=[{"rule": "ewmac", "fast_span": 16}, {"rule": "carry", "span": 5}],
-        position_management={"method": "buffering"},
+        position_management=management,
     )
     inputs = prepare_inputs(cfg, fake_repo)
     universe = build_universe(cfg, inputs)
@@ -277,3 +282,166 @@ def test_forecast_on_foreign_index_is_aligned(fake_repo, temp_rule):
         assert positions[code].index.equals(prices)
         assert r.instrument_returns[code].dropna().index.isin(prices).all()
     assert not r.portfolio_returns.isna().any()
+
+
+def _rules_cfg(**changes):
+    return StrategyConfig(
+        **{**NONE_CFG, "forecast_mode": "rules", "fdm": 1.0, **changes},
+        rules=[{"rule": "ewmac", "fast_span": 16}, {"rule": "ewmac", "fast_span": 32}],
+    )
+
+
+def _optimised(**management):
+    return _rules_cfg(
+        capital=1e5,
+        position_management={"method": "dynamic_optimisation", **management},
+    )
+
+
+@pytest.mark.parametrize("method", ["none", "buffering"])
+def test_round_positions_rounds_every_method(fake_repo, method):
+    base = _rules_cfg(position_management={"method": method})
+    plain = run_backtest(base, fake_repo)
+    rounded = run_backtest(base.with_updates(round_positions=True), fake_repo)
+    if method == "none":  # buffering already returns whole contracts
+        assert (plain.traded_positions.dropna() % 1 != 0).any().any()
+        assert not rounded.portfolio_returns.equals(plain.portfolio_returns)
+    pd.testing.assert_frame_equal(
+        rounded.traded_positions, plain.traded_positions.round()
+    )
+    pd.testing.assert_frame_equal(rounded.positions, plain.positions)
+
+
+def test_round_positions_default_keeps_results(fake_repo):
+    base = _rules_cfg(position_management={"method": "buffering"})
+    assert base.round_positions is False
+    pd.testing.assert_frame_equal(
+        run_backtest(base, fake_repo).traded_positions,
+        run_backtest(
+            base.with_updates(round_positions=False), fake_repo
+        ).traded_positions,
+    )
+
+
+def test_dynamic_optimisation_positions_are_whole_and_on_union(fake_repo):
+    r = run_backtest(_optimised(), fake_repo)
+    held = r.traded_positions
+    union = fake_repo.daily_prices("AAA").index.union(
+        fake_repo.daily_prices("BBB").index
+    )
+    assert held.index.equals(union)
+    assert held.notna().all().all()
+    assert (held == held.round()).all().all()
+    assert (held.iloc[0] == 0).all()
+    assert (held != 0).any().all()
+
+
+def test_optimiser_with_carry_rule_holds_over_carry_only_dates():
+    from tests.fakes import CarryCalendarRepository
+
+    repo = CarryCalendarRepository()
+    cfg = _optimised().with_updates(rules=[{"rule": "carry", "span": 5}])
+    held = run_backtest(cfg, repo).traded_positions
+    prices = repo.daily_prices("AAA").index.union(repo.daily_prices("BBB").index)
+    carry_only = held.index.difference(prices)
+    assert len(carry_only) > 0
+    checked = 0
+    for date in carry_only:
+        later = held.index[held.index > date]
+        if len(later) == 0 or date < held.index[100]:
+            continue
+        # no liquidation: the next row carries on from the carry-only row
+        assert (held.loc[later[0]] == held.loc[date]).all()
+        assert (held.loc[date] != 0).any()
+        checked += 1
+    assert checked > 3
+
+
+class _Truncated:
+    """A repository whose price, FX and carry data stop after ``end``."""
+
+    def __init__(self, repo, end):
+        self._repo, self._end = repo, pd.Timestamp(end)
+
+    def __getattr__(self, name):
+        return getattr(self._repo, name)
+
+    def daily_prices(self, code):
+        frame = self._repo.daily_prices(code)
+        return frame[frame.index <= self._end]
+
+
+def test_plain_optimiser_is_causal(fake_repo):
+    cfg = _optimised()
+    full = run_backtest(cfg, fake_repo).traded_positions
+    end = full.index[200]
+    short = run_backtest(cfg, _Truncated(fake_repo, end)).traded_positions
+    assert len(short) > 150
+    pd.testing.assert_frame_equal(short, full.loc[short.index], check_freq=False)
+
+
+class _LateVolJump(FakeRepository):
+    """Prices swing violently after day 250, so the final vol is huge."""
+
+    def daily_prices(self, code):
+        frame = super().daily_prices(code)
+        step = frame["adjusted"].diff().fillna(0.0)
+        step[250:] *= 20
+        price = 100 + step.cumsum()
+        return pd.DataFrame({"adjusted": price, "current": price}, index=frame.index)
+
+
+def test_cost_penalty_sees_final_vol():
+    """NOTE-015: costs are deflated by the final vol, so the penalty looks ahead."""
+    cfg = _optimised(cost_multiplier=10).with_updates(
+        instruments={"AAA": {"cost_per_contract": 5}, "BBB": {"cost_per_contract": 5}}
+    )
+    repo = _LateVolJump()
+    full = run_backtest(cfg, repo).traded_positions
+    end = full.index[240]
+    short = run_backtest(cfg, _Truncated(repo, end)).traded_positions
+    before = full.loc[short.index]
+    assert (before != short).any().any()
+    plain = cfg.with_updates(position_management={"cost_multiplier": 0})
+    full0 = run_backtest(plain, repo).traded_positions
+    short0 = run_backtest(plain, _Truncated(repo, end)).traded_positions
+    pd.testing.assert_frame_equal(short0, full0.loc[short0.index], check_freq=False)
+
+
+def test_missing_cost_with_penalty(fake_repo):
+    fake_repo._catalogue["cost_per_contract"] = None
+    cfg = _optimised(cost_multiplier=1)
+    with pytest.raises(ValueError, match="cost_per_contract"):
+        run_backtest(cfg.with_updates(costs_enabled=False), fake_repo)
+    free = _optimised().with_updates(costs_enabled=False)
+    assert run_backtest(free, fake_repo).traded_positions.notna().all().all()
+
+
+def test_costs_disabled_keeps_the_penalty(fake_repo):
+    cfg = _optimised(cost_multiplier=10).with_updates(
+        instruments={"AAA": {"cost_per_contract": 5}, "BBB": {"cost_per_contract": 5}}
+    )
+    on = run_backtest(cfg, fake_repo).traded_positions
+    off = run_backtest(cfg.with_updates(costs_enabled=False), fake_repo)
+    pd.testing.assert_frame_equal(off.traded_positions, on)
+    free = run_backtest(
+        cfg.with_updates(position_management={"cost_multiplier": 0}), fake_repo
+    ).traded_positions
+    assert (on != 0).any().all() and not free.equals(on)
+
+
+class _Early(FakeRepository):
+    """All data before the optimiser's 2000-01-01 start."""
+
+    def daily_prices(self, code):
+        frame = super().daily_prices(code)
+        return frame.set_axis(frame.index - pd.DateOffset(years=30))
+
+    def fx_rate(self, currency):
+        rate = super().fx_rate(currency)
+        return rate.set_axis(rate.index - pd.DateOffset(years=30))
+
+
+def test_no_dates_after_start():
+    with pytest.raises(ValueError, match="2000-01-01"):
+        run_backtest(_optimised(), _Early())

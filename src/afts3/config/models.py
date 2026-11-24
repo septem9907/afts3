@@ -104,12 +104,18 @@ class VolSpec(BaseModel):
 
 
 class PositionManagement(BaseModel):
-    """Position management after forecasts: none or buffering (chapter 8)."""
+    """Position management after forecasts.
+
+    ``buffering`` is chapter 8 (``buffer_fraction``); ``dynamic_optimisation`` is
+    chapter 25 (``cost_multiplier`` and ``tracking_error_buffer``).
+    """
 
     model_config = ConfigDict(extra="forbid")
 
-    method: Literal["none", "buffering"] = "none"
+    method: Literal["none", "buffering", "dynamic_optimisation"] = "none"
     buffer_fraction: float = Field(default=0.10, ge=0)
+    cost_multiplier: float = Field(default=0.0, ge=0)
+    tracking_error_buffer: float = Field(default=0.0, ge=0)
 
 
 class StrategyConfig(BaseModel):
@@ -132,6 +138,7 @@ class StrategyConfig(BaseModel):
     fdm_table: Literal["trend", "carry", "combined"] = "combined"
     position_management: PositionManagement = Field(default_factory=PositionManagement)
     costs_enabled: bool = True
+    round_positions: bool = False
     asset_classes: dict[str, str] = Field(default_factory=dict)
     vol: VolSpec = Field(default_factory=VolSpec)
 
@@ -171,7 +178,24 @@ class StrategyConfig(BaseModel):
                     f"{', '.join(map(str, counts))}); use fdm_table: combined "
                     f"or set an explicit fdm"
                 )
+        if self.position_management.method == "dynamic_optimisation":
+            self._check_optimiser()
         return self
+
+    def _check_optimiser(self) -> None:
+        if len(self.instruments) < 2:
+            raise ValueError(
+                "position_management.method 'dynamic_optimisation' needs at least "
+                "two instruments: an instrument needs two correlations to count "
+                "as having data (NOTE-016)"
+            )
+        for name in ("use_perc_returns", "annualise"):
+            if not getattr(self.vol, name):
+                raise ValueError(
+                    f"position_management.method 'dynamic_optimisation' needs "
+                    f"vol.{name}: true (the covariance is of annualised "
+                    f"percentage returns)"
+                )
 
     def with_updates(self, **changes: Any) -> "StrategyConfig":
         """Return a validated copy of this config with ``changes`` applied.
