@@ -740,4 +740,4 @@ print("lowest price in the four instruments' data:", {c: float(inputs[c].current
 #
 # - Robert Carver, *Advanced Futures Trading Strategies*, Chapter 25.
 # - Previous: 06.1, *Why integer contracts break small portfolios*.
-# - Next: 06.3, *Dynamic optimisation with costs and buffering* (coming later).
+# - Next: [06.3](06_3_costs_and_buffering.ipynb), *Dynamic optimisation with costs and buffering*.

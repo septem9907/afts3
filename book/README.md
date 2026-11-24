@@ -94,5 +94,7 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | **Part VI** | **Trading with small capital** | | |
 | 06.1 | [Why integer contracts break small portfolios](06_1_integer_contracts.ipynb) | 25 | `chapter25.py` (`__main__`), `chapter25objects_and_functions.py` (`weightPerContract`) |
 | 06.2 | [Dynamic optimisation](06_2_dynamic_optimisation.ipynb) | 25 | `chapter25.py`, `chapter25objects_and_functions.py`, `correlation_estimate.py` |
+| 06.3 | [Dynamic optimisation with costs and buffering](06_3_costs_and_buffering.ipynb) | 25 | `chapter25_with_costs_and_buffering.py`, `chapter25objects_and_functions.py` (`calculate_deflated_costs_dict`) |
+| 06.4 | [Portfolio risk with covariances, and Part VI wrap-up](06_4_portfolio_risk.ipynb) | tactic 4 | `tactic4.py` (the risk calculation is ours, NOTE-018), `correlation_estimate.py` |
 
 _Rows are added here as notebooks are written._
