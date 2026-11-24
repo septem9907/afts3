@@ -564,7 +564,7 @@ Used by recipes `25` and `25-costs-buffering`. The dict classes become labelled 
 | original | new | change | notes |
 |---|---|---|---|
 | `genericValuesPerContract` | `afts3.trading.optimisation.optimise_positions` | replaced | Dict subclass replaced by a `pd.Series` labelled by instrument code (its `allzeros`, `all_one_value` and `from_weights_and_keys` constructors are `pd.Series(0.0, index=...)`). BUG-013: no `list(set(...))`. |
-| `positionContracts` | `afts3.trading.optimisation.OptimisationInputs` | replaced | A `pd.Series` of contracts; `with_selected_assets_only` and `with_fill_for_missing_assets` are label selection and `reindex` inside `optimise_positions`. |
+| `positionContracts` | `afts3.trading.optimisation.optimise_positions` | replaced | A `pd.Series` of contracts: the `previous` argument and the returned positions; `with_selected_assets_only` and `with_fill_for_missing_assets` are label selection and `reindex` inside it. |
 | `dict_with_selected_assets_only` | `afts3.trading.optimisation.optimise_positions` | replaced | Label selection on Series and arrays. |
 | `dataForOptimisation` | `afts3.trading.optimisation.optimise_position_path` | replaced | The function's arguments (`optimal`, `prices`, `fx`, `unit_costs`, `multipliers`, `covariance_before`, `capital`). |
 | `dataForSinglePeriod` | `afts3.trading.optimisation.optimise_positions` | replaced | The arguments of one date's optimisation. |
@@ -580,10 +580,10 @@ Used by recipes `25` and `25-costs-buffering`. The dict classes become labelled 
 | `dataForSinglePeriodWithWeightsAsNp` | `afts3.trading.optimisation.OptimisationInputs` | renamed | Frozen dataclass of arrays in one fixed order (config order, BUG-013); BUG-024: `direction` is the sign of the optimal position. |
 | `zero_np_weights_given_direction_as_np` | `afts3.trading.optimisation.greedy_weights` | replaced | The search starts from `np.zeros_like`. |
 | `get_data_for_dynamic_optimisation` | `afts3.backtest.engine.manage_positions` | replaced | The engine gathers prices, FX, costs and covariances (`afts3.portfolio.correlation.covariance_matrices`, `common_index`) for `dynamic_optimisation`. |
-| `calculate_deflated_costs_dict` | `afts3.backtest.engine.manage_positions` | replaced | Per-instrument unit costs deflated by the final vol, as in chapter 5; NOTE-001, NOTE-015 (the look-ahead reaches trading decisions). |
-| `calculated_deflated_costs_base_currency` | `afts3.backtest.engine.manage_positions` | replaced | FX aligned with `align_to_index` (BUG-010) instead of `reindex(...).ffill()`. |
+| `calculate_deflated_costs_dict` | `afts3.backtest.engine.manage_positions` | replaced | The private `_unit_cost` and `_optimise` build each instrument's cost per contract deflated by the final vol, times FX; zero when `cost_multiplier` is 0. NOTE-001, NOTE-015 (the look-ahead reaches trading decisions). |
+| `calculated_deflated_costs_base_currency` | `afts3.backtest.engine.manage_positions` | replaced | Private `_unit_cost`: deflated cost times FX, with FX aligned by `align_to_index` (BUG-010) instead of `reindex(...).ffill()`; zero when `cost_multiplier` is 0. |
 | `get_data_for_relevant_date` | `afts3.timeseries.values_before` | replaced | Each input read as the last known value strictly before the date; NOTE-013, BUG-025 (NaNs dropped first). |
-| `which_assets_have_data` | `afts3.trading.optimisation.optimise_positions` | merged | Data check on covariance, price, FX, cost and optimal position (BUG-023), in config order (BUG-013); BUG-025. NOTE-016. |
+| `which_assets_have_data` | `afts3.trading.optimisation.optimise_positions` | merged | An asset has data when its optimal position (BUG-023), price and FX (finite and non-zero) and unit cost are finite and its covariance diagonal exists; config order (BUG-013); BUG-025. NOTE-016. |
 | `which_assets_without_data` | `afts3.trading.optimisation.optimise_positions` | merged | Complement of the above, in config order (BUG-013). |
 | `keys_with_data_in_dict` | `afts3.trading.optimisation.optimise_positions` | merged | Finite-value check on arrays; BUG-025. |
 | `data_for_single_period_with_valid_assets_only` | `afts3.trading.optimisation.optimise_positions` | merged | Selecting the assets with data. |
@@ -596,14 +596,14 @@ Recipe `25-costs-buffering`: `position_management` `cost_multiplier: 50`, `track
 
 | original | new | change | notes |
 |---|---|---|---|
-| `greedy_algo_across_integer_values_with_costs_and_buffering` | `afts3.trading.optimisation.buffered_weights` | merged | Greedy search with cost penalty, then buffering. |
+| `greedy_algo_across_integer_values_with_costs_and_buffering` | `afts3.trading.optimisation.buffered_weights` | merged | Greedy search with cost penalty, then buffering; the composition (greedy, then buffer) lives in the private `_optimise_arrays`. |
 | `calculate_optimised_weights_with_buffering` | `afts3.trading.optimisation.buffered_weights` | renamed | Keeps the previous portfolio when its tracking error is within the buffer. |
-| `calculate_adjustment_factor_given_tracking_error` | `afts3.trading.optimisation.buffer_adjustment_factor` | renamed |  |
+| `calculate_adjustment_factor_given_tracking_error` | `afts3.trading.optimisation.buffer_adjustment_factor` | generalised | The hard-coded buffer 0.01 became the `buffer` argument (`tracking_error_buffer`). |
 | `adjust_weights_with_factor` | `afts3.trading.optimisation.buffered_weights` | merged | Moves the previous weights towards the optimum by the factor. |
 | `calculate_adjusting_trades_rounding_in_contract_space` | `afts3.trading.optimisation.buffered_weights` | merged | Rounds the adjusting trades to whole contracts. |
 | `greedy_algo_across_integer_values_with_costs` | `afts3.trading.optimisation.greedy_weights` | generalised | `cost_multiplier` adds the cost penalty. |
-| `evaluate_with_costs_and_buffering` | `afts3.trading.optimisation.greedy_weights` | merged | Tracking error plus cost penalty. |
-| `calculate_cost_penalty` | `afts3.trading.optimisation.cost_penalty` | renamed | Sum of absolute trades from the previous portfolio times unit costs. |
+| `evaluate_with_costs_and_buffering` | `afts3.trading.optimisation.greedy_weights` | merged | Tracking error plus cost penalty is the private `_objective`. |
+| `calculate_cost_penalty` | `afts3.trading.optimisation.cost_penalty` | generalised | The hard-coded multiplier 50.0 became `cost_multiplier`. Sum of absolute trades from the previous portfolio times unit costs. |
 | `find_best_proposed_solution_with_costs_and_buffering` | `afts3.trading.optimisation.greedy_weights` | merged | BUG-024. |
 
 ## Reverse index (new module to chapters)

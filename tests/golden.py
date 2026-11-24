@@ -1,6 +1,6 @@
 """Helper for regression tests: load a golden-master fixture by recipe number."""
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from pathlib import Path
 
 import pandas as pd
@@ -16,7 +16,7 @@ def load_golden(recipe: str) -> GoldenFixture:
 def assert_matches_golden(
     result,
     golden: GoldenFixture,
-    skip_stats: set[str] = frozenset(),
+    skip_stats: Collection[str | tuple[str, str]] = frozenset(),
     unpriced_rows_ok: Mapping[str, pd.Index] | None = None,
     rtol: float = 1e-9,
     atol: float = 1e-12,
@@ -84,7 +84,7 @@ def assert_matches_golden(
     for group, stats in golden.stats.items():
         assert group in result.stats, f"missing stats group {group!r}"
         for key, expected_value in stats.items():
-            if key in skip_stats:
+            if key in skip_stats or (group, key) in skip_stats:
                 continue
             actual_value = result.stats[group][key]
             assert np.isclose(

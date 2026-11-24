@@ -76,3 +76,23 @@ def test_single_column_output_with_other_column_name_compares(tmp_path):
     frame.iloc[0, 0] = 99.0
     with pytest.raises(AssertionError):
         assert_matches_golden(result, golden)
+
+
+def test_skip_stats_by_name_and_by_group_pair(tmp_path):
+    series = pd.Series([1.0, 2.0], index=DAYS[:2])
+    stats = {"g": {"a": 1.0}, "h": {"a": 1.0}}
+    write_fixture(tmp_path, "r", {"x": series}, stats, {})
+    golden = read_fixture(tmp_path, "r")
+
+    def result(g_a, h_a):
+        return SimpleNamespace(
+            outputs={"x": series}, stats={"g": {"a": g_a}, "h": {"a": h_a}}
+        )
+
+    with pytest.raises(AssertionError, match="g.a"):
+        assert_matches_golden(result(9.0, 1.0), golden)
+    assert_matches_golden(result(9.0, 9.0), golden, skip_stats={"a"})
+    assert_matches_golden(result(9.0, 1.0), golden, skip_stats={("g", "a")})
+    # a pair skips only its own group
+    with pytest.raises(AssertionError, match="h.a"):
+        assert_matches_golden(result(9.0, 9.0), golden, skip_stats={("g", "a")})

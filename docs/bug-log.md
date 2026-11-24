@@ -77,7 +77,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | NOTE-016 | correlation_estimate.py:82-84 (`assets_with_missing_data`) | an asset needs two correlations to count as having data, so a one-instrument portfolio never holds anything | kept |
 | NOTE-017 | chapter25.py `__main__`, correlation_estimate.py:8 (`DATA_START`) | unrounded returns start in 1982, optimised ones in 2000: the printed Sharpe ratios are not comparable | kept |
 | NOTE-018 | tactic4.py:33-36 (imports) | imports the covariance functions and never calls them: the intended risk calculation is not in the code | deviation (port design) |
-| NOTE-019 | chapter25.py:176-190 (`evaluate_tracking_error_for_weights`), chapter25objects_and_functions.py:383-395 | the port tolerates a rounding-size negative variance, rounds the original's float dust to whole contracts and rejects non-finite inputs instead of silently returning zero positions | deviation (port design) |
+| NOTE-019 | chapter25.py:176-190 (`evaluate_tracking_error_for_weights`), chapter25objects_and_functions.py:383-395 | the port tolerates a rounding-size negative variance, rounds the original's float dust to whole contracts (which changes `quant_ratio_upper` of aggregate, sp500 and us2 in 25-costs-buffering: the original's ~1e-19 dust returns are not exact zeros) and rejects non-finite inputs instead of silently returning zero positions | deviation (port design) |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
 ## Entries
