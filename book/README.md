@@ -91,5 +91,8 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | 05.9 | [Value](05_9_value.ipynb) | 22 | `chapter22.py` (with `chapter19.py`'s relative price, `chapter20.py`'s runner) |
 | 05.10 | [Acceleration](05_10_acceleration.ipynb) | 23 | `chapter23.py` (with `chapter7.py`'s scaled EWMAC, `chapter20.py`'s runner) |
 | 05.11 | [Skew, and Part V wrap-up](05_11_skew.ipynb) | 24 | `chapter24.py` (with `chapter20.py`'s runner); the wrap-up runs recipes 12–24 |
+| **Part VI** | **Trading with small capital** | | |
+| 06.1 | [Why integer contracts break small portfolios](06_1_integer_contracts.ipynb) | 25 | `chapter25.py` (`__main__`), `chapter25objects_and_functions.py` (`weightPerContract`) |
+| 06.2 | [Dynamic optimisation](06_2_dynamic_optimisation.ipynb) | 25 | `chapter25.py`, `chapter25objects_and_functions.py`, `correlation_estimate.py` |
 
 _Rows are added here as notebooks are written._

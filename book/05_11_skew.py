@@ -740,4 +740,4 @@ plt.show()
 #
 # - Robert Carver, *Advanced Futures Trading Strategies*, Chapter 24 (Strategy 24).
 # - Previous: 05.10, *Acceleration*.
-# - Next: Part VI, 06.1 *Why integer contracts break small portfolios* (coming later).
+# - Next: Part VI, 06.1 *Why integer contracts break small portfolios*.
