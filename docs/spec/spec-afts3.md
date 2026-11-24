@@ -46,7 +46,7 @@ environment, new strategies.
 | FR-12 | Dynamic allocation between strategies based on relative performance. | ch16 |
 | FR-13 | Hourly event-driven simulation: market/limit orders, tick-size rounding, fills, P&L from trades; mean-reversion strategy and its overlay variant (trend sign, vol attenuation). | ch26–27 |
 | FR-14 | Relative value: synthesise spread/triplet instruments from component instruments with ratios; calendar spreads. | ch28–30 |
-| FR-15 | `tactic4` portfolio-risk example using the covariance estimates. | tactic4 |
+| FR-15 | `tactic4` portfolio-risk example using the covariance estimates. The original script stops before any risk calculation (NOTE-018): the backtest matches it, the risk calculation (`afts3.portfolio.risk`) is ours and built on the original's covariance functions, not the book's published method. | tactic4 |
 | FR-16 | A strategy config format (§6) and `afts3 backtest <config>`; `afts3 chapter <id>` runs the recipe for an original chapter/script; `afts3 data convert`; `afts3 chapters` lists recipes. | I§2.1, I§2.4 |
 | FR-17 | Reports: stats table and equity/drawdown plots, available from Python and saved by the CLI to an output folder. | I§2.1 |
 | FR-18 | Instrument catalogue with room for IB identifiers. | C11 |

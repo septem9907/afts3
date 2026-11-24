@@ -2,12 +2,15 @@
 
 Dynamic optimisation (``25``, ``25-costs-buffering``) matches the original exactly:
 every golden output (positions are whole contracts, so ``atol`` can stay default)
-and statistics group, including the unrounded comparison run. Task 5 extends
-``RECIPES_MATCHING_ORIGINAL`` / adds the tactic 4 tests.
+and statistics group, including the unrounded comparison run. ``tactic4`` matches the
+golden with only BUG-004 fixed and differs from the original; its ``portfolio_risk``
+output is ours (NOTE-018) and has no golden.
 """
 
 from functools import cache
 
+import numpy as np
+import pandas as pd
 import pytest
 
 from afts3.analytics.stats import quant_ratio_upper
@@ -101,3 +104,44 @@ def test_costs_and_buffering_trade_less():
 def test_recipe_ids_include_m4():
     ids = recipe_ids()
     assert "25" in ids and "25-costs-buffering" in ids
+
+
+TACTIC4_FIXED = "tactic4@BUG-004"
+# the output whose difference from the unfixed original proves the fix matters
+TACTIC4_FIX_OUTPUT = "forecast__sp500"
+
+
+@pytest.mark.regression
+def test_tactic4_matches_fixed_original():
+    # BUG-004 (ewm span passed as com in the carry smoothing, through chapter 11)
+    result = _run("tactic4")
+    assert_matches_golden(result, load_golden(TACTIC4_FIXED), skip_stats=SKIP)
+    # the fix changes results: the unfixed original output differs
+    original = load_golden("tactic4").series(TACTIC4_FIX_OUTPUT)
+    ported = result.outputs[TACTIC4_FIX_OUTPUT].reindex(original.index)
+    both = ported.notna() & original.notna()
+    assert not np.allclose(ported[both], original[both])
+
+
+@pytest.mark.regression
+def test_tactic4_portfolio_risk_is_plausible():
+    # NOTE-018: ours, no golden. Covariances start in 2000 (DATA_START), so before
+    # that the risk is NaN once a position is held (0.0 while flat); afterwards it
+    # is finite and near the 20% target
+    result = _run("tactic4")
+    risk = result.outputs["portfolio_risk"]
+    assert isinstance(risk, pd.Series)
+    early = risk[risk.index < "2000-01-02"]
+    assert early.isna().sum() > 4000 and (early.dropna() == 0).all()
+    later = risk[risk.index >= "2001-01-01"]
+    assert later.notna().all() and (later >= 0).all()
+    assert 0.1 < later.mean() < 0.3
+    extra = result.stats["extra"]
+    assert extra["mean_portfolio_risk"] == pytest.approx(risk.mean())
+    assert extra["max_portfolio_risk"] == pytest.approx(risk.max())
+    assert extra["max_portfolio_risk"] < 1.0
+
+
+@pytest.mark.regression
+def test_recipe_ids_include_tactic4():
+    assert "tactic4" in recipe_ids()

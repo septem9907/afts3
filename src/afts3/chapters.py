@@ -18,7 +18,7 @@ import pandas as pd
 
 from afts3.analytics.returns import perc_returns
 from afts3.analytics.stats import Frequency, calculate_stats
-from afts3.backtest.engine import BacktestResult, run_backtest
+from afts3.backtest.engine import BacktestResult, prepare_inputs, run_backtest
 from afts3.config.models import load_config
 from afts3.data.parquet import ParquetRepository
 from afts3.data.repository import MarketDataRepository
@@ -35,6 +35,7 @@ from afts3.portfolio.correlation import (
     weekly_percentage_returns,
 )
 from afts3.portfolio.handcrafting import handcraft_weights
+from afts3.portfolio.risk import portfolio_risk, position_weights
 from afts3.portfolio.selection import selection_universe, static_selection
 from afts3.risk.sizing import (
     minimum_capital,
@@ -260,6 +261,44 @@ def _run_chapter16(repo: MarketDataRepository) -> ChapterResult:
     )
 
 
+def _run_tactic4(repo: MarketDataRepository) -> ChapterResult:
+    """The chapter 11 trend and carry backtest of SP500 and US10, plus portfolio risk.
+
+    The original script stops after the backtest (NOTE-018); the added output
+    ``portfolio_risk`` is ours (``AFTS: new``): the annualised expected standard
+    deviation of the buffered positions' return, as a fraction of capital, from the
+    covariances of the chapter 25 estimator. The carry smoothing uses ``span=``
+    (BUG-004 fixed).
+
+    AFTS: tactic4 · original: tactic4 (``__main__``)
+    """
+    config = load_config(CONFIG_DIR / "tactic4.yaml")
+    result = run_backtest(config, repo)
+    inputs = prepare_inputs(config, repo)
+    covariances = covariance_matrices(
+        {code: item.adjusted for code, item in inputs.items()},
+        {code: item.current for code, item in inputs.items()},
+        {code: item.vol for code, item in inputs.items()},
+    )
+    weights = position_weights(
+        {code: result.traded_positions[code] for code in inputs},
+        {code: item.current for code, item in inputs.items()},
+        {code: item.fx for code, item in inputs.items()},
+        {code: item.multiplier for code, item in inputs.items()},
+        config.capital,
+    )
+    risk = portfolio_risk(weights, covariances)
+    chapter = _chapter_result(result)
+    outputs = dict(chapter.outputs)
+    outputs["portfolio_risk"] = risk
+    stats = dict(chapter.stats)
+    stats["extra"] = {
+        "mean_portfolio_risk": float(risk.mean()),
+        "max_portfolio_risk": float(risk.max()),
+    }
+    return ChapterResult(outputs=outputs, stats=stats, backtest=result)
+
+
 def _code(short: str) -> str:
     return next(c for c, s in _CORRELATION_CODES.items() if s == short)
 
@@ -482,6 +521,14 @@ RECIPES["25-costs-buffering"] = Recipe(
     ("chapter25_with_costs_and_buffering.py",),
     None,
     _run_chapter25_costs,
+)
+RECIPES["tactic4"] = Recipe(
+    "tactic4",
+    "Portfolio risk from covariances",
+    None,
+    ("tactic4.py",),
+    None,
+    _run_tactic4,
 )
 RECIPES.update(
     {

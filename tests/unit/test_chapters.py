@@ -14,6 +14,7 @@ def test_recipe_ids_numeric_then_named():
         "4-handcrafting",
         "4-selection",
         "correlation",
+        "tactic4",
     }
 
 

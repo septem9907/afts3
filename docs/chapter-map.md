@@ -606,6 +606,13 @@ Recipe `25-costs-buffering`: `position_management` `cost_multiplier: 50`, `track
 | `calculate_cost_penalty` | `afts3.trading.optimisation.cost_penalty` | generalised | The hard-coded multiplier 50.0 became `cost_multiplier`. Sum of absolute trades from the previous portfolio times unit costs. |
 | `find_best_proposed_solution_with_costs_and_buffering` | `afts3.trading.optimisation.greedy_weights` | merged | BUG-024. |
 
+## tactic4.py
+
+Recipe `tactic4` (a runner: the chapter 11 backtest of SP500 and US10, plus portfolio risk). The script has no top-level function, class or constant: its `__main__` is the recipe runner `afts3.chapters._run_tactic4`, with the backtest configured in `examples/configs/tactic4.yaml` (BUG-004 fixed) and the added risk calculation in `afts3.portfolio.risk` (`position_weights`, `portfolio_risk`), hence the empty table. NOTE-018: the original imports the covariance functions and stops before any risk calculation; the risk calculation is ours (`AFTS: new`), built on those covariance functions, not the book's published method.
+
+| original | new | change | notes |
+|---|---|---|---|
+
 ## Reverse index (new module to chapters)
 
 Which original files each new module serves, for going from the new code back to the book. Not a per-file section; `tests/traceability/test_chapter_map.py` checks it against the per-file sections.
@@ -650,4 +657,3 @@ Which original files each new module serves, for going from the new code back to
 - chapter28.py
 - chapter29.py
 - chapter30.py
-- tactic4.py
