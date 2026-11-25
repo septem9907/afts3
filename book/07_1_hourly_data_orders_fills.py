@@ -133,9 +133,9 @@ pd.DataFrame(
 ).T
 
 # %% [markdown]
-# The hourly series start in 2013 while the daily ones start much earlier, so a strategy that
+# The hourly series start much later than the daily ones (compare the first-stamp columns), so a strategy that
 # needs both (07.2 does) can only run on the hourly history. For two of the three instruments
-# the daily file also ends earlier than the hourly one: the last two columns say by how much
+# the daily file also ends earlier than the hourly one: compare the "last daily date" and "last hourly stamp" columns
 # (NOTE-024; we measure its effect in 07.2).
 #
 # How many hourly prices per day are there? The next table takes, for each calendar year, the
@@ -549,6 +549,8 @@ toy_table
 #   The last pending order is dropped with the end of the data. This is NOTE-020: an order is decided on one price and tested on the next,
 #   so the last price is unused.
 #
+# Note the plot: a fill is booked on the bar after the price that triggered it (NOTE-020), so each fill point sits one bar to the right of that price.
+#
 # The fills as the library returns them (the stamp is that of the bar at which the fill happens),
 # next to a picture of the five prices and the two fills:
 
@@ -558,7 +560,7 @@ print(trades_toy)
 fig, ax = plt.subplots()
 toy_index = pd.date_range("2024-01-02 09:00", periods=len(TOY_PRICES), freq="h")
 ax.step(toy_index, TOY_PRICES, where="post", label="hourly price")
-ax.scatter(trades_toy.index, trades_toy["price"], color="C3", zorder=3, label="fills (at the limit)")
+ax.scatter(trades_toy.index, trades_toy["price"], color="C3", zorder=3, label="fills (at the limit, drawn one bar after the price that triggered them)")
 ax.set_title("The toy: two fills on five prices")
 ax.legend()
 plt.show()

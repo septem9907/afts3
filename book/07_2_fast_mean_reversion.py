@@ -196,7 +196,7 @@ def weights(com: float, days: int = 6) -> list[float]:
 pd.DataFrame({"c = 5 (the original)": weights(5), "c = 2 (a span of five)": weights(2)}, index=[f"{k} days back" for k in range(6)])
 
 # %% [markdown]
-# With $c=5$ today's price has a weight a little over a sixth and the weights fade slowly; with $c=2$ the newest
+# With $c=5$ today's price has a weight a sixth and the weights fade slowly; with $c=2$ the newest
 # day counts for a third and the average forgets faster. (The table shows the first six weights; the rest
 # of the weight, which is the missing part of the column, is on older days.)
 #
@@ -559,7 +559,7 @@ else:
     print("golden master not found in this checkout; skipping the comparison")
 
 # %% [markdown]
-# So the "unlagged" column is the original script's result, and the lagged column removes only the look-ahead. A picture of the
+# So the "unlagged" column is the original script's result, and the lagged column removes the look-ahead (and some information that was already known, see below). A picture of the
 # two cumulative returns on fixed capital (returns exist only on trade dates, NOTE-021, see below):
 
 # %%
@@ -620,9 +620,14 @@ per_year.round(3)
 
 # %% [markdown]
 # **What is measured.** Read the gain column against the line printed above it. The unlagged run does better in the
-# years counted there, and the gain is largest in the year named. The "median equilibrium shift" column is about the same size
-# in every year: moving the daily value one day changes the forecast by a similar amount whatever the year, as you would expect
-# of a moving average of daily prices.
+# years counted there, and the gain is largest in the year named. The "median equilibrium shift" column varies little from year to
+# year (compare its smallest and largest entries): moving the daily value one day changes the forecast by a similar amount whatever
+# the year, as you would expect of a moving average of daily prices.
+#
+# **What the gain is.** The unlagged run reads the daily value on its own date; the lagged run reads it one calendar day later. So the gap
+# is the look-ahead **plus** extra staleness of the lagged run: where the daily price is an early-morning price, the lagged run does not
+# use that day's later hours until the next day, although they were already known (the bug log's remark on BUG-028: the fix is more
+# conservative than necessary there). The gap is therefore an upper bound on the look-ahead, not a measurement of it.
 #
 # **What NOTE-026 would lead us to expect, and what we see.** The look-ahead should be the largest when the daily price is the last hourly
 # price of its date, because then a bar early in the day reads a price from late the same day. In the years where the best-matching hour is early
@@ -631,8 +636,8 @@ per_year.round(3)
 # one of the smallest gains and the other one of the largest, and of the two early-morning years (2019 and 2020) one has a large gain
 # and the other a middling one.
 #
-# **One plausible reason, not tested here.** The gain of a year is the difference of two sums over a few hundred to two thousand
-# trades, each trade a small loss or gain, so a year's number is noisy; the years with the most trades (see the trade columns, which follow the
+# **One plausible reason, not tested here.** The gain of a year is the difference of two sums over the trades of the trade columns,
+# each trade a small loss or gain, so a year's number is noisy; the years with the most trades (see the trade columns, which follow the
 # hourly price counts of 07.1) have the most room for a difference. The best hour is also only an estimate from a match
 # (a gap that is zero in the last years and not in the early ones). The honest summary: the look-ahead helps the original in
 # every year of the table, by a margin that varies, and this table cannot say why it varies.
@@ -677,7 +682,7 @@ simulate_trades(hourly, values, counting, settings.spread)
 print("market orders posted:", posted_market, "| fills of more than one contract:", int(is_market.sum()))
 
 # %% [markdown]
-# Every market order posted but one was filled; the one that was not is the order left pending after the last bar (07.1). Now the three costs, in dollars and as a share of
+# The two counts are equal: every market order posted was filled (a market order always fills at the next price, 07.1). Now the three costs, in dollars and as a share of
 # capital (the contract multiplier turns price points into dollars; the future is in dollars so no currency conversion is needed).
 
 # %%
@@ -738,15 +743,32 @@ split.round(4)
 # once all three costs are removed.
 #
 # **What is measured:** each of the three costs is only part of the loss; compare the last row with the net return. Even
-# if no cost existed, the trades of this strategy on this data would not have made money.
-# So the loss is mostly *not* a cost problem. It is in the trades themselves.
+# if these three costs did not exist, the trades of this strategy on this data would not have made money.
+# So these three costs are a minority of the loss; the rest is in the trades themselves, under the simulator's fill prices.
 #
 # The marketable limits are those whose limit was already beyond the price they were decided on (a buy limit at or above it, a
 # sell limit at or below it). There are far more limit fills than these: most limit orders fill because the price moved **through**
 # the limit between two hourly prices, and the simulator fills them at the limit, not at the (further) price tested. We do not count that as a cost:
 # the simulator fills at the limit rather than at the further price, which is what a price that crossed your limit would give you in a continuous market, so the choice
-# is neither better nor worse than a plausible real fill. (The hourly rule of 07.1 omissions applies: we cannot see touches between hours.)
+# may be close to a plausible real fill; whether it is, we cannot tell from hourly data, and it is an open question that moves the result. (The hourly rule of 07.1 omissions applies: we cannot see touches between hours.)
 #
+# The bug log (NOTE-023) gives other figures for this effect because they are for the original's **unlagged** run. The next cell
+# applies the same measurement to the trades of the unlagged run and prints them.
+
+# %%
+def marketable_effect(trades_used: pd.DataFrame) -> tuple[int, float]:
+    """Count and cost (share of capital) of limit fills beyond the decision price, against the price tested."""
+    rows_ = index.get_indexer(trades_used.index)
+    q_, f_ = trades_used["qty"].to_numpy(), trades_used["price"].to_numpy()
+    tested_ = hourly.iloc[rows_ - 1].to_numpy()
+    decided_ = hourly.iloc[rows_ - 2].to_numpy()
+    beyond_ = (np.abs(q_) == 1) & (((q_ > 0) & (f_ >= decided_)) | ((q_ < 0) & (f_ <= decided_)))
+    return int(beyond_.sum()), float((q_ * (f_ - tested_) * mult / capital)[beyond_].sum())
+
+
+print("unlagged run (the original's reading): fills, cost =", marketable_effect(trades_unlagged), "| lagged run:", marketable_effect(trades_lagged))
+
+# %% [markdown]
 # Is it a Sharpe ratio effect too? The monthly Sharpe ratio of the lagged run, and if the marketable limits had filled at the price tested instead:
 
 # %%
@@ -912,7 +934,8 @@ pd.DataFrame(rows).T.round(3)
 # Every row loses. The size of the loss varies with `com`, none is close to zero, and a longer memory trades less (fewer
 # trades, a smaller loss) while its mean forecast drifts further from the target of ten. Fewer trades and a smaller loss is what one would
 # expect of a strategy that loses on average on each trade: trading less loses less. This is a reading
-# of four runs of one instrument and one history; it is not a finding about the best `com`.
+# of four runs of one instrument and one history. Do not read the table as a ranking of `com`: the last row has the best Sharpe
+# ratio of the four and still loses, and nothing here says that setting is better.
 #
 # More to try, in your own copy:
 #
@@ -944,7 +967,7 @@ pd.DataFrame(rows).T.round(3)
 # - The strategy solves for the **limit price** at which the wanted position is one contract more or less and posts the **two-limit ladder**; a
 #   **market order** is used when the wanted position is more than one contract away.
 # - **Look-ahead (BUG-028):** reading a daily value on its own date lets a bar use a later price; the same simulator, run both ways, shows
-#   it flatters the original in every year, by a margin we cannot explain from the daily price's time of day.
+#   the unlagged run is better in every year of the table (an upper bound on the look-ahead), by a margin we cannot explain from the daily price's time of day.
 # - On this data the strategy **loses** in every version, and by more than the capital. Commission, spread and the marketable-limit rule explain
 #   a minority of the loss.
 # - **Fixed capital (NOTE-021):** returns are on the starting capital, so a loss above 100 per cent is possible; a real account would have been closed.
