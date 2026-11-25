@@ -1,8 +1,8 @@
-# Rules for every M3 implementer (read with your brief)
+# Rules for every M4 implementer (read with your brief)
 
 Repo: `/Users/septem9907/Documents/Projects/quantdev/afts3`, branch `develop`. Read `AGENTS.md` (commands, rules)
-and `/Users/septem9907/Documents/Projects/quantdev/afts3/.superpowers/sdd/plan-m3-forecasts/m3-context.md`
-(the plan's binding decision, Global Constraints with the recipe table and bug-log decisions, Review Focus).
+and `/Users/septem9907/Documents/Projects/quantdev/afts3/.superpowers/sdd/plan-m4-optimisation/m4-context.md`
+(measured facts about the originals, Global Constraints with the recipe table and bug-log decisions, Review Focus).
 
 ## Commits — do NOT commit
 A separate agent makes commits. Do not `git add`, `git commit`, `git stash`, reset or checkout. Leave changes in
@@ -15,29 +15,23 @@ the working tree and list every created/modified file in your report (golden fix
    a pandas-2 env from a worktree of `main`; slow — run in the foreground with a long timeout). Never edit fixtures by
    hand; never regenerate existing fixtures. Workarounds go in `WORKAROUNDS` / `meta.workarounds`.
 2. Read the original; add/extend bug-log entries in `docs/bug-log.md` (summary table at the top AND a detailed
-   entry, same format as existing ones) BEFORE writing the fix. Use the IDs and resolutions in m3-context.md.
+   entry, same format as existing ones) BEFORE writing the fix. Use the IDs and resolutions in m4-context.md (Task 1 writes all entries; later tasks update them).
 3. TDD: failing tests → run (capture RED output) → implement → run (GREEN). Every public function: type hints +
    docstring line `AFTS: chNN · original: chapterNN.<function>` (or `AFTS: new`). Modules derived from original
    code start with the exact GPL notice (see AGENTS.md).
 4. Recipe: YAML in `examples/configs/` + entry in `afts3.chapters` `_CONFIGS` (or a runner); regression test in
-   `tests/regression/test_recipes_ch12_24.py` (pattern of `test_recipes_ch01_11.py`).
+   `tests/regression/test_recipes_ch25.py` (pattern of `test_recipes_ch12_24.py`).
 5. Chapter map `docs/chapter-map.md`: a row for every top-level `def`/`class` of the original (vocabulary in the
    file); remove the file from "Not yet ported". `tests/traceability` enforces it.
 
-## Engine / registry contract (Task 1, committed)
-- `register(name, needs=("carry", "universe"), choices={...})`; `RuleEntry.needs: frozenset`.
-- `RuleInputs(adjusted_price, current_price, vol, carry=None, instrument=None, code=None, universe=None)`;
-  `Universe(members: Mapping[str, RuleInputs], asset_classes: Mapping[str, str])`, `peers(code)` (incl. code,
-  members order). Universe members have `universe=None`.
-- A rule returns its scaled per-rule forecast (capped where the original caps at rule level); forecast scalars are
-  `scalar: float | None = None` parameters unless the brief says otherwise.
-- Engine stages in `afts3.backtest.engine`: `prepare_inputs`, `build_universe`, `compute_forecasts`,
-  `compute_positions`, `manage_positions`, `compute_returns`; `run_backtest` composes them. A forecast whose index
-  differs from the instrument's working index (price dates, or price ∪ carry dates when carry is loaded) is aligned
-  with `align_to_index` (forward-fills interior NaNs too); a forecast on the working index is used as is. If a
-  golden proves the original aligns differently, adjust minimally and say so in the report (it is an engine
-  contract change — flag it as a concern).
+## Engine contract (M3, committed; details in the code)
+- Stages in `afts3.backtest.engine`: `prepare_inputs` (only repository read), `build_universe`, `compute_forecasts`,
+  `compute_positions`, `manage_positions(config, inputs, positions)`, `compute_returns`; `run_backtest` composes them.
+- Positions live on each instrument's own working index (price dates, or price ∪ carry dates when carry is loaded);
+  `dynamic_optimisation` positions live on the common index (plan Task 3).
 - Configs: `config.with_updates(...)`, never `model_copy(update=...)`.
+- The plan's numbers and interfaces may contain slips. The spec and the original code win over the plan: if you find a
+  contradiction, report it (DONE_WITH_CONCERNS / NEEDS_CONTEXT) instead of silently following either.
 
 ## Verification before reporting
 `uv run pytest -q`, `uv run pytest -m regression -q`, `uv run ruff check src tests tools`,
@@ -48,7 +42,7 @@ Do all the work yourself; never spawn subagents or reviewers.
 
 ## When stuck
 If the original cannot be reproduced, a golden disagrees with the port in a way no bug-log entry explains, or a
-decision in m3-context.md turns out wrong on evidence, stop and report BLOCKED / NEEDS_CONTEXT / DONE_WITH_CONCERNS
+decision in m4-context.md turns out wrong on evidence, stop and report BLOCKED / NEEDS_CONTEXT / DONE_WITH_CONCERNS
 with specifics (numbers, file:line). Do not silently loosen tolerances or change fixtures.
 
 ## Report
@@ -58,3 +52,7 @@ port where results differ; scale-test numbers where required); full-suite/regres
 of files changed/created; self-review; concerns. Then reply ONLY (under 15 lines): Status
 (DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT), file count + report path, one-line test summary, concerns,
 proposed commit subject.
+
+## Processes
+Run every command in the foreground. A mutation that can loop forever must run under `perl -e 'alarm 60; exec @ARGV' <cmd>`. Leave no background
+process behind. Tracked documents must never point to files in `.superpowers/` (git-ignored).

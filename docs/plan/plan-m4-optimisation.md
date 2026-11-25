@@ -10,7 +10,7 @@
 
 **Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md) (FR-11, FR-15, §3.2–3.4, §6, §8, §9, §10.2–10.3 Part VI, §13 C2, C3, C8); intent [`docs/intent/intent-afts3.md`](../intent/intent-afts3.md); roadmap [`plan-afts3.md`](plan-afts3.md); handover [`HANDOVER.md`](../handover/HANDOVER.md) §5.
 
-Date: 2026-11-24. Status: **approved by the owner (2026-11-24); executing.**
+Date: 2026-11-24. Status: **approved by the owner (2026-11-24) and executed — M4 complete (2026-11-25)**; see the git log `0b25565..` and `docs/handover/HANDOVER.md`. Reviews added to the plan: BUG-025 (interior NaN price, FX or optimal position read as "no data"), BUG-026 (one NaN pair correlation spread through the covariance matrix) and NOTE-019 (the port rounds the original's float dust to whole contracts, so Tasks 3–4 skip `quant_ratio_upper` of aggregate, sp500 and us2 in the golden compare of `25-costs-buffering`, with a dust-free test instead).
 
 ## What the originals do (measured 2026-11-24 on the original code, pandas 2, 4 instruments, $50 000)
 

@@ -1,6 +1,6 @@
 # AFTS3 — Handover
 
-Date: 2026-11-23. Written by Claude Code (Opus 5.5) at the end of milestone M3, for the next agent.
+Date: 2026-11-25. Written by Claude Code (Opus 5.5 controller, drafted with Sonnet 5.5) at the end of milestone M4, for the next agent.
 Owner: septem9907. Repository: `/Users/septem9907/Documents/Projects/quantdev/afts3`.
 
 Read this first, then the documents in §2. Everything here is also in git; this file is the map.
@@ -12,19 +12,19 @@ Read this first, then the documents in §2. Everything here is also in git; this
 | Item | State |
 |---|---|
 | Branches | `main` = the original Carver code + CSVs exactly as received (commit `09e79fc`) and the intent (`318bcab`). **Never commit to `main`.** `develop` = all refactoring work. Nothing has been merged into `main` — the owner decides that. |
-| Milestones | **M0 foundation ✅, M1 core pipeline (ch1–11) ✅, M2 portfolio construction ✅, M3 forecast rules ch12–24 + strategy allocation ch16 ✅.** M4–M7 not started (see §5). |
-| Original files ported | 27 of 36 (`chapter1`–`chapter24`, `correlation_estimate`, `chapter4_handcrafting`, `chapter4_static_instrument_selection`). 9 remain — `chapter25*` (3 files), `chapter26`–`chapter30`, `tactic4` — listed under "Not yet ported" in `docs/chapter-map.md`. |
-| Tests | 358 passed + 1 strict xfail (`uv run pytest -q`, ~20 s) — unit + traceability + integration; regression (golden masters) 27/27 (`uv run pytest -m regression -q`); whole book 67 notebooks + solutions execute (`uv run pytest --nbmake book book/solutions`, ~4 min); ruff/black/isort clean. One strict `xfail` (`test_all_files_ported`) flips to pass only when every original is ported (M7). |
-| Book | Parts 0–IV complete (incl. 04.3) and Part V complete (05.1–05.11, with a Part V wrap-up table in 05.11); each notebook has a solution. Parts VI–IX remain. |
-| Bug log | BUG-001…BUG-022, NOTE-001…NOTE-012, MIG-001 — see `docs/bug-log.md` (summary table at the top). |
+| Milestones | **M0 foundation ✅, M1 core pipeline (ch1–11) ✅, M2 portfolio construction ✅, M3 forecast rules ch12–24 + strategy allocation ch16 ✅, M4 dynamic optimisation (ch25, costs/buffering variant) + tactic4 ✅ (2026-11-25).** M5–M7 not started (see §5). |
+| Original files ported | 31 of 36 (all but `chapter26`–`chapter30`, listed under "Not yet ported" in `docs/chapter-map.md`). |
+| Tests | 461 passed + 1 strict xfail (`uv run pytest -q`, ~45 s) — unit + traceability + integration + regression; regression (golden masters) 36/36 (`uv run pytest -m regression -q`, ~25 s); whole book 37 notebooks + 37 solutions + the template (75 items) execute (`uv run pytest --nbmake book book/solutions`); ruff/black/isort clean at close; the whole book run took 4:45 on the final tree. One strict `xfail` (`test_all_files_ported`) flips to pass only when every original is ported (M7). |
+| Book | Parts 0–VI complete (Part VI = 06.1–06.4 with a wrap-up table in 06.4); each notebook has a solution. Parts VII–IX remain. |
+| Bug log | BUG-001…BUG-026, NOTE-001…NOTE-019, MIG-001 — see `docs/bug-log.md` (summary table at the top). |
 
 ## 2. Read in this order
 
 1. `/Users/septem9907/Documents/Projects/quantdev/CONSTITUTION.md` and `AGENTS.md` (workspace rules) — then `afts3/AGENTS.md` (project rules; `afts3/CLAUDE.md` imports it).
 2. `docs/intent/intent-afts3.md` — the owner's goals and decisions (rev 2, accepted).
-3. `docs/spec/spec-afts3.md` — requirements and design. §5 now records the **M3 rule-registry contract** (decided 2026-11-22, see §4 below).
+3. `docs/spec/spec-afts3.md` — requirements and design. §5 records the **M3 rule-registry contract** (see §4 below); §3.2 and §5 describe the event simulator M5 builds.
 4. `docs/plan/plan-afts3.md` — roadmap of milestones M0–M7 and the per-file porting loop.
-5. `docs/plan/plan-m0-foundation.md` … `plan-m3-forecasts.md` — the executed plans (templates for M4+). `plan-m3-forecasts.md` has the recipe table, the bug-log decisions and the **scale test** rule used for open-or-fix decisions.
+5. `docs/plan/plan-m0-foundation.md` … `plan-m4-optimisation.md` — the executed plans (templates for M5+). `plan-m3-forecasts.md` has the recipe table and the **scale test**; `plan-m4-optimisation.md` has what the originals do (measured), the optimiser design and the book task table.
 6. `docs/bug-log.md`, `docs/chapter-map.md` — the two traceability documents the owner studies.
 7. `book/README.md` — how the book works and its index.
 
@@ -32,20 +32,23 @@ Read this first, then the documents in §2. Everything here is also in git; this
 
 **Process (owner's ANT-SDLC):** intent → spec → plan → build → test → review, each stage a committed artifact. For each new milestone: write `docs/plan/plan-mN-<topic>.md` with the superpowers *writing-plans* skill (Global Constraints with exact values, Review Focus, tasks with Files / Interfaces / TDD steps), get the owner's OK, then execute.
 
-**Execution (superpowers *subagent-driven-development*), as the owner set it up for M3:**
-- The controller (Opus) orchestrates and owns quality; **Sonnet** subagents implement every task (code *and* book notebooks); **Haiku** subagents make the git commits (implementers never commit — they list their files, Haiku stages exactly those and commits with the given message).
-- Per task: brief (skill's `task-brief` script) + shared rules files → implementer → Haiku commit → reviewer (Sonnet; Opus for architecture) on a diff package → fix rounds by the same implementer (resume it with `SendMessage`) → scoped re-review → next task. At the end: one Opus whole-branch review, one fix wave, docs, handover.
-- Shared rules files that made dispatches short and consistent live in the (git-ignored) ledger folder while a milestone runs: `implementer-rules.md`, `reviewer-rules.md`, `book-rules.md` (with a "Lessons from earlier reviews" list — every M3 notebook was sent back at least once for tautological/guessable exercise checks, typed numbers, unsourced rationale or imprecise data-edge statements; start M4's book work from that list), `book-reviewer-rules.md`. Copies are kept in `docs/handover/m3-sdd-rules/` (their paths point at the deleted M3 workspace; adapt them for M4).
-- Ledger at `.superpowers/sdd/<plan-name>/progress.md` (git-ignored; created with the skill's `sdd-workspace` script). Record every decision as `Ruling: <what> — <why> — <cost if wrong>` and report all rulings to the owner. The M3 workspace was deleted at close; its rulings are in §8.
+**Execution (superpowers *subagent-driven-development*), as the owner set it up for M3 and M4:**
+- The controller (Opus) orchestrates and owns quality; **Sonnet** subagents implement every task (code *and* book notebooks); **Haiku** subagents make the git commits (implementers never commit — they list their files, Haiku stages exactly those and commits with the given message). In M4 the owner explicitly authorised Haiku local commits after the auto-mode classifier denied one subagent commit: if a commit is denied, ask the owner; never work around it.
+- Per task: brief (skill's `task-brief` script) + shared rules files → implementer → Haiku commit → reviewer on a diff package → fix rounds by the same implementer (resume it with `SendMessage`) → scoped re-review → next task. At the end: one Opus whole-branch review, one fix wave, docs, handover.
+- Reviewer choice that worked in M4: **Opus** for the engine task and the whole-branch review (both found inherited silent bugs — BUG-025 liquidates and rebuys over a data gap; BUG-026 freezes the portfolio — that Sonnet reviews of the pure functions had passed); **Sonnet** for book reviewers; **Haiku** for small scoped re-reviews.
+- When RED evidence is missing (tests and code written in one pass), require **mutation evidence** in the fix round: break the code, show the test fails. Run mutations under a timeout (`perl -e 'alarm 60; exec @ARGV' …`) and leave no background shells: an infinite-loop mutation left an orphan pytest in M4 that had to be killed.
+- Book reviewers **execute the notebooks in scratch copies** (not only read them). A reviewer and the next task's writer can run in parallel when their files are disjoint (M3 and M4 both did; commit with explicit file lists).
+- Shared rules files that made dispatches short and consistent live in the (git-ignored) ledger folder while a milestone runs: `implementer-rules.md`, `reviewer-rules.md`, `book-rules.md` (with a "Lessons from earlier reviews" list — start M5's book work from it, plus its M4 additions section, which also lists common review findings), `book-reviewer-rules.md`. Copies are kept in `docs/handover/m4-sdd-rules/` (replacing M3's folder; their paths point at the deleted M4 workspace and at M4 files; adapt them for M5).
+- Ledger at `.superpowers/sdd/<plan-name>/progress.md` (git-ignored; created with the skill's `sdd-workspace` script). Record every decision as `Ruling: <what> — <why> — <cost if wrong>` and report all rulings to the owner. The M4 workspace is deleted at close; its rulings are in §8.
 - Review packages exclude golden fixtures, `.ipynb` and data (they bloat them); `.py` notebook sources are included.
-- If a subagent dies on an API rate limit, its partial work stays on disk: resume the same agent with `SendMessage` once the limit resets (happened twice in M3).
+- If a subagent dies on an API rate limit, its partial work stays on disk: resume the same agent with `SendMessage` once the limit resets (M3 twice; M4 during the Task 7 re-review and the Opus final review).
 
 **Per-original porting loop** (roadmap): golden fixture from the original → read the original, log suspected bugs **before** fixing → TDD the new functions (docstring `AFTS: chN · original: <file>.<fn>`) → recipe + regression test → chapter-map rows → notebooks + solutions → commit.
 
 **Rules that bite:**
 - Commit trailer on every commit: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (whatever model did the work — ruling M0-3).
 - Never amend, squash, rebase, stash or force anything without the owner's explicit request (constitution).
-- Fix a bug in the original only when its intent is clear; otherwise keep the behaviour and log it `open`. Every deviation cites a bug-log ID. M3 added a pre-registered **scale test** for "is this a scaling bug?" decisions (plan-m3 Global Constraints): mean |forecast| before any cap; a candidate fix is adopted only if it lies in [5, 20] for every instrument while the original is outside for at least one.
+- Fix a bug in the original only when its intent is clear; otherwise keep the behaviour and log it `open`. Every deviation cites a bug-log ID. The pre-registered **scale test** (plan-m3 Global Constraints) decides "is this a scaling bug?": mean |forecast| before any cap; a candidate fix is adopted only if it lies in [5, 20] for every instrument while the original is outside for at least one.
 - **When you change a public API, run the whole book** (`uv run pytest --nbmake book book/solutions`): M3 Task 1 removed `register(needs_carry=...)` and notebook 04.1 stayed broken until a book task found it.
 - GPL-3.0: every module derived from Carver's code starts with exactly `Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.`
 - Data licence is unconfirmed (spec §13 C1): keep the repository private.
@@ -54,25 +57,23 @@ Read this first, then the documents in §2. Everything here is also in git; this
 
 ```
 src/afts3/
-  constants.py  timeseries.py (align_to_index)  instruments.py (Instrument, InstrumentCatalogue)
+  constants.py  timeseries.py (align_to_index, values_before)  instruments.py (Instrument, InstrumentCatalogue)
   data/         schemas.py, convert.py (CSV→Parquet), repository.py (Protocol), parquet.py (ParquetRepository)
   analytics/    stats.py, returns.py
-  risk/         volatility.py (VolEstimate, blended_vol, fixed_vol), sizing.py, turnover.py
+  risk/         volatility.py (VolEstimate, blended_vol, fixed_vol), sizing.py (incl. weight_per_contract), turnover.py
   forecasts/    registry.py (register(needs=...), RuleInputs, Universe, RuleEntry, RULE_NEEDS)
                 scaling.py (EWMAC_SCALARS, CARRY_SCALAR, FDM_TABLES, cap, get_fdm), combine.py
-                rules/ trend.py (ewmac, adjusted_trend, double_v), carry.py (carry, seasonal_carry + seasonal helpers),
-                       prices.py (synthetic spot, normalised/asset-class/relative price, spot/normalised/asset-class trend,
-                       universe_relative_price), cross_sectional.py (momentum, carry), regime.py (vol regime),
-                       breakout.py, value.py, accel.py, skew.py
-  trading/      costs.py, buffering.py
-  portfolio/    correlation.py, handcrafting.py, selection.py, allocation.py (ch16)
+                rules/ trend.py, carry.py, prices.py, cross_sectional.py, regime.py, breakout.py, value.py, accel.py, skew.py
+  trading/      costs.py, buffering.py, optimisation.py (pure: OptimisationInputs, tracking_error, cost_penalty, greedy_weights,
+                buffer_adjustment_factor, buffered_weights, optimise_positions, optimise_position_path)
+  portfolio/    correlation.py (+ common_index), handcrafting.py, selection.py, allocation.py (ch16), risk.py (position_weights, portfolio_risk)
   backtest/     pnl.py, engine.py (staged: prepare_inputs → build_universe → compute_forecasts → compute_positions
                 → manage_positions → compute_returns; run_backtest composes them → BacktestResult)
-  config/       models.py (StrategyConfig incl. asset_classes, load_config, with_updates)
-  chapters.py   (RECIPES 1–24 + named, run_recipe, ChapterResult)   reporting/   cli.py (afts3 …)
-examples/configs/ ch04…ch24 YAML recipes (ch16 = two leg configs used by the runner)
+  config/       models.py (StrategyConfig incl. asset_classes and round_positions, PositionManagement, load_config, with_updates)
+  chapters.py   (RECIPES 1–25 + named, run_recipe, ChapterResult)   reporting/   cli.py (afts3 …)
+examples/configs/ ch04…ch25 YAML recipes (ch16 = two leg configs; ch25_dynamic_optimisation, ch25_costs_and_buffering, tactic4)
 tools/           make_golden.py + golden/{harnesses,run_harness,fixture_io}.py
-tests/           unit/ integration/ regression/ (test_recipes_ch01_11.py, _portfolio.py, _ch12_24.py) traceability/ fixtures/
+tests/           unit/ integration/ regression/ (test_recipes_ch01_11.py, _portfolio.py, _ch12_24.py, _ch25.py) traceability/ fixtures/
 legacy/afts_original/   read-only copy of the 36 original scripts
 book/            notebooks (jupytext .py + .ipynb pairs), solutions/, _helpers.py, _checks.py, glossary.md
 ```
@@ -84,17 +85,25 @@ book/            notebooks (jupytext .py + .ipynb pairs), solutions/, _helpers.p
 4. Universe rules get `inputs.code` and `inputs.universe` (`Universe.members`, `Universe.peers(code)`; asset classes from config `asset_classes`, else the catalogue).
 5. A forecast on a different index than the instrument's working index is aligned with `align_to_index` (forward-fills interior NaNs); positions, buffering and P&L stay on each instrument's own index (NOTE-011).
 
-Other facts: layering is enforced by `tests/traceability/test_layers.py`; golden masters are generated only by `uv run python tools/make_golden.py <ids…>` (variant ids `<id>@<BUG>[+<BUG>…]` = original with exactly those fixes); `tests/golden.py` has a narrow `unpriced_rows_ok` option (NOTE-011) and the shared "fixed output differs from original" check compares only where both are non-NaN.
+**M4 optimisation contract:**
+1. `position_management.method = "dynamic_optimisation"` (fields `cost_multiplier`, `tracking_error_buffer`, both 0 = the plain chapter 25 greedy search) runs the engine's `_optimise` inside `manage_positions`; `StrategyConfig.round_positions` rounds any method's output to whole contracts. The pure module `trading.optimisation` receives plain series/DataFrames and a covariance lookup; only `backtest.engine` imports `portfolio.correlation` (`trading` may not).
+2. Positions under the optimiser live on the **common index** of all instruments (`portfolio.correlation.common_index`), not on each instrument's own calendar (NOTE-014); contrast NOTE-011 above.
+3. Data rules of the optimiser: every input is read **strictly before** the date (`timeseries.values_before`); NaNs are dropped per input (BUG-025: interior gaps keep the last known value); a missing pair correlation between two assets with data is 0 (BUG-026); a direct NaN pair in the pure functions raises `ValueError`; non-finite optimal/price/FX/cost means "without data"; unit costs are zero when `cost_multiplier` is 0.
+4. Recipes `25` (plain), `25-costs-buffering` and `tactic4` (chapter 11 backtest of SP500 and US10 plus `portfolio.risk`: position weights and expected portfolio risk from the same covariances; the risk calculation is the port's own, NOTE-018).
+
+Other facts: layering is enforced by `tests/traceability/test_layers.py`; golden masters are generated only by `uv run python tools/make_golden.py <id…>` (variant ids `<id>@<BUG>[+<BUG>…]` = original with exactly those fixes); `tests/golden.py` has a narrow `unpriced_rows_ok` option (NOTE-011) and the shared "fixed output differs from original" check compares only where both are non-NaN. Recipe 25-costs-buffering skips `quant_ratio_upper` for aggregate, sp500 and us2 in the golden compare (NOTE-019).
 
 ## 5. What to do next
 
-**M4 — dynamic optimisation (ch25 + costs/buffering variant) + tactic4; book Part VI.** Write `docs/plan/plan-m4-optimisation.md` first.
-- Plug the optimiser into `afts3.backtest.engine.manage_positions(config, inputs, positions)`: it already receives every instrument's unrounded positions plus multiplier, FX, cost, vol and prices. Add a `position_management.method` value (e.g. `dynamic_optimisation`) rather than a new engine.
-- Reuse `afts3.portfolio.correlation.covariance_matrices` (annualised fractional-return covariance, labels in input order, NaN rows/cols for assets without data — subset them out). Because `trading` may not import `portfolio`, have `backtest.engine` call `CovarianceList.most_recent_before(date)` and pass plain DataFrames to the optimiser.
-- Reintroduce `get_common_index` (dropped in M2's chapter map with that note). Expect EUR data (EUROSTX): the BUG-010 harness helper `_apply_bug_010_workaround` / `_universe_setup` in `tools/golden/harnesses.py` already exists.
-- Slow loops are accepted (spec §13 C8) but measure them; M3 kept the full unit + regression run at ~40 s.
+**M5 — hourly event simulator (ch26–27); book Part VII.** Write `docs/plan/plan-m5-fast.md` first (the roadmap row names this file).
+- Scope from the roadmap and spec: FR-13 (market/limit orders, tick-size rounding, fills, P&L from trades; mean-reversion strategy and its overlay variant with trend sign and vol attenuation), the mean-reversion forecast of FR-06 (ch26). Spec §3.2 puts the simulator in `backtest/event` (`orders.py`: `OrderType`, `Order`, `ListOfOrders`, `Trade`) and the forecast in `forecasts/rules/mean_reversion.py`; spec §5 says the event types are kept close to the original. Read spec §3.2, §5 and §10.3 Part VII before planning.
+- Originals: `chapter26.py`, `chapter27.py` (ch27 builds overlays on the ch26 strategy). Hourly prices come from `repo.hourly_prices(code)` (`data/prices/hourly/{code}.parquet`, column `datetime`).
+- **BUG-006's chapter 26 part is still open** (`chapter26.py:471`, `ewm(5)` passes 5 as `com`; ch15's `com=5` was kept): log suspected bugs before fixing and decide it in the plan, with evidence.
+- Goldens first (per-original loop): generate the fixtures for the ch26/27 recipes from `main` before writing code.
+- Slow Python loops are accepted (spec §13 C8): measure the simulator's run time and say it in the plan; M4's greedy optimiser took about 5 s per recipe.
+- The M4 lessons carry over: read the plan against the spec, log before fixing, mutation evidence if RED is missing, ask the reviewer to try malformed and NaN-containing inputs (both M4 silent bugs were found that way).
 
-**M5 — hourly event simulator (ch26–27; BUG-006's ch26 part is still open); M6 — relative value (ch28–30, BUG-008); M7 — finish** (README, `docs/architecture.md`, chapter map 100%, Part IX, glossary/index, CI). See the roadmap.
+**M6 — relative value (ch28–30, BUG-008); M7 — finish** (README, `docs/architecture.md`, chapter map 100%, Part IX, glossary/index, CI). See the roadmap.
 
 ## 6. Gotchas learned the hard way
 
@@ -106,23 +115,32 @@ Other facts: layering is enforced by `tests/traceability/test_layers.py`; golden
 - Contract columns are nullable `Int64`; cast to `float64` before arithmetic.
 - Originals that do not run on modern libraries need harness-side workarounds recorded in `meta.workarounds`; originals that read module globals defined only in `__main__` (ch13, ch20, ch22) get them set on the module by the harness.
 - pandas 2 vs 3 can differ in the last digits for rolling statistics (recipe 24's `rolling().skew()` needs rtol 1e-7, documented).
+- Greedy optimiser run time grows with the number of contracts (steps) and with the number of instruments; test with few instruments and a short sample, and measure before widening.
+- `quant_ratio_*` statistics are sensitive to float dust: the original's ~1e-19 returns are not exact zeros (NOTE-019). Round to whole contracts or skip such a statistic in a golden compare, with a dust-free test.
+- Optimised positions are on the common index; compare them with unrounded or rounded positions only after `reindex` to one index, and compare Sharpe ratios and risk on a **common sample** (NOTE-017: the unrounded run starts in 1982, the optimised in 2000).
+- `covariance_from_correlation` is elementwise (BUG-026); never write `np.diag(s) @ m @ np.diag(s)` with NaN in `m`, one NaN spreads to the whole matrix.
+- `nbstripout` is not installed: notebook outputs are checked by `grep` and the book-hygiene test, not stripped automatically.
 - Book exercises: a check must not recompute the expression the prompt dictates, must not be a guessable True/False, and must not reveal the answer in its message; every number in prose must be computed in the notebook; separate "what the code does (measured)" from "a plausible reason" unless the original's own comments say why (grep the original first).
-- Plans written by the controller contained slips (M1 arithmetic; M3 plan: the five EWMAC-family rules' interfaces omitted the `scalar` parameter that the plan's own decision required — fixed in the final wave). Implementers and reviewers were right to check the plan against the spec.
-- The source data has quality problems worth teaching, not hiding: NOTE-003/006 (ETHANOL), NOTE-007, NOTE-012 (synthetic spot and NaN carry rows), different start dates within an asset class (relative prices sum to a constant, not zero, in levels).
+- Plans written by the controller contained slips (M1 arithmetic; M3 interfaces omitting `scalar`). Implementers and reviewers were right to check the plan against the spec.
+- The source data has quality problems worth teaching, not hiding: NOTE-003/006 (ETHANOL), NOTE-007, NOTE-012 (synthetic spot and NaN carry rows), different start dates within an asset class (relative prices sum to a constant, not zero, in levels), an instrument that ends before another starts (BUG-026).
 
 ## 7. Open decisions for the owner
 
 1. Data licence / whether the repo may ever be public (spec §13 C1).
 2. VIX modelled as one instrument `VIX` with series `VIX_C1..C3` (spec §13 C5) — confirmed implicitly by usage, never explicitly.
 3. BUG-011 (`open`): recipe 1 divides day-t P&L by day-t notional — needs the book text to decide.
-4. BUG-006 (`open`): intended smoothing for `ewm(5)` in ch15 (kept `com=5`) and ch26.
-5. **New in M3, all `open` with evidence in the bug log — the book text would settle them:**
-   - BUG-018: ch20 relative carry scales already-scaled, capped carry forecasts by 50 (forecasts saturate; the obvious fix failed the pre-registered scale test at 4.16 < 5 for the equities, so the original is kept).
-   - BUG-021: ch17–19 normalised-price trend is divided by the instrument's price-point vol (forecast size depends on price level; mean |forecast| 135 to ~17 900 before the cap). Intended normaliser not evidenced.
+4. BUG-006 (`open`): intended smoothing for `ewm(5)` in ch15 (kept `com=5`) and ch26 (M5 decides).
+5. From M3, all `open` with evidence in the bug log — the book text would settle them:
+   - BUG-018: ch20 relative carry scales already-scaled, capped carry forecasts by 50 (the obvious fix failed the pre-registered scale test at 4.16 < 5 for the equities, so the original is kept).
+   - BUG-021: ch17–19 normalised-price trend is divided by the instrument's price-point vol (forecast size depends on price level). Intended normaliser not evidenced.
    - BUG-022: ch23 has two acceleration rules with span 16 (8 was probably meant for the first).
-6. BUG-007 is `kept` as a teaching example: `seasonal_carry` defaults to `lookahead=True` (the original's full-sample seasonal); `lookahead=False` is the causal option. Confirm the default.
-7. When/if to merge `develop` into `main` (the owner's rule: `main` holds only the original code).
-8. CI provider (spec §11.3; GitHub Actions planned in M7 once a remote exists).
+6. BUG-007 is `kept` as a teaching example: `seasonal_carry` defaults to `lookahead=True`; `lookahead=False` is the causal option. Confirm the default.
+7. **New in M4:**
+   - NOTE-015 (`kept`): the optimiser's cost penalty uses costs deflated by the final vol, so in the cost variant look-ahead reaches trading decisions. Keep it, or offer a causal option as BUG-007 does?
+   - NOTE-018 (`deviation (port design)`): the risk calculation of tactic 4 is the port's own, because the original stops before any. Replace it if the book's method is available.
+   - `StrategyConfig.round_positions` defaults to `False`: should recipes that teach small capital (and the engine default) round to whole contracts?
+8. When/if to merge `develop` into `main` (the owner's rule: `main` holds only the original code).
+9. CI provider (spec §11.3; GitHub Actions planned in M7 once a remote exists).
 
 ## 8. Decisions made on the owner's behalf (rulings)
 
@@ -176,11 +194,28 @@ Each line: decision — cost if it is wrong. All were reported to the owner when
 39. Fixture provenance (`meta.json` workaround text) regenerated with `make_golden` after correcting the harness strings; only `meta.json` files changed — none (provenance text only; fixtures 12, 13@BUG-004+BUG-016, 16@BUG-004+BUG-005+BUG-020, 20@BUG-004, 20@BUG-004+BUG-018).
 40. Task 1 review minors fixed in an extra polish round; other review minors parked and fixed together in Task 16 — none.
 
+**M4 (dynamic optimisation, ch25 and tactic 4)**
+41. No extra worktree (owner's convention, as 1 and 30) — none.
+42. Sonnet implementers and Haiku committers for every task (owner instruction) — none.
+43. In Task 1 BUG-023/024 are logged `confirmed` with the planned fix location; Task 2 switches them to `fixed` once tests exist, so no fix is claimed before it lands — none.
+44. `optimise_positions` treats a NaN unit cost as "no data", as the original does (`has_costs`); the engine passes 0 when there is no cost and `cost_multiplier` is 0 — none.
+45. No tolerance change in Task 4: the float dust (2.3e-14) is below the helper's atol (1e-12), so a golden mismatch would show loudly — a silent mismatch would be a test-helper change.
+46. Non-finite optimal position, price, FX or cost counts as "without data"; a bad capital, multiplier, previous position, label set or off-diagonal covariance raises `ValueError` — stricter than the original for malformed inputs, because a silent liquidation is BUG-023's failure class.
+47. An interior NaN price, FX or optimal position is fixed as BUG-025: the engine reads the last known value (`dropna`), as chapter 8 forward-fills; recipes are unaffected — an instrument with a long interior gap keeps its last target, like one whose data has ended.
+48. `cost_multiplier` 0 gives zero unit costs always (costs play no role) — drops the original's `has_costs` condition in that case; no effect on the recipes.
+49. `quant_ratio_upper` is skipped in the golden compare of `25-costs-buffering` (aggregate, sp500, us2), with a dust-free test instead (NOTE-019): the port is right, the original's ~1e-19 dust returns are not exact zeros — a learner comparing statistics meets the note.
+50. Book 06.2: `ffill().fillna(0)` before `diff` when counting trades; plain `fillna(0)` would invent trades on unpriced rows — none.
+51. A missing correlation between two assets that both have data is the shrinkage prior 0 (BUG-026): the author's own prior, the portfolio stays tradeable, all goldens unchanged — a pair with real but unmeasured correlation is treated as uncorrelated for its first weeks.
+52. The engine path no longer reaches the NaN off-diagonal `ValueError` (a consequence of 51); the pure functions keep it — none.
+53. `portfolio_risk` gives NaN for a held position before the first covariance fit (never the later matrix) and raises for an infinite weight, an empty covariance list or a variance below −1e-12 — stricter than `most_recent_before`'s fallback, which the optimiser keeps as the original has it.
+
+Process decision of the owner, 2026-11-25: Haiku agents may make the M4 commits on `develop` (local `add`/`commit` only; no push, amend, stash or `main`). The auto-mode permission classifier had denied one subagent commit; the controller asked the owner and did not work around it.
+
 ## 9. Deferred minor findings worth knowing
 
 Reviewed and judged safe to defer; revisit when the named milestone touches the code.
 
-- **Book polish (M7):** 05.1 could reference `get_fdm(5, "trend")` instead of typing 1.19 and explain why an in-sample FDM estimate runs high; 05.9 Ex 2's answer is also visible in a printed table (instruction-only guard); 05.2's intent_corr check message is fine but terse; glossary sort convention for hyphenated terms (Forward-fill/Forward move, Risk-adjusted/Risk target) not stated; "Paper trade first" house phrase.
-- **Code (when touched):** `regime_multiplier`'s NaN branch is unreachable through `vol_attenuation` (documented); timing tests use absolute wall-clock bounds (generous); `seasonally_adjusted_carry(lookahead=False)` returns sorted order for unsorted input; `_run_chapter15` repeats the `seasonal_carry` smoothing inline to expose intermediates; cross-sectional rules recompute peer transforms per instrument (O(N²), fine for N ≤ 4 — revisit for wide universes).
-- **Tests that could be stronger:** a unit test with a late-starting class member (goldens 18/19 cover it); value's "scalar applied once" oracle reuses the rule's building blocks.
-- **From M2, still open:** `cluster_in_two` and other public functions raise generic errors on <3 assets / empty input; report table cell formatting raises on bool/Timestamp values; broad `KeyError` catch in the CLI; `correlation_at_date` is quadratic over dates (M4: switch to `searchsorted` if called per day); `diversification_multiplier` returns NaN/≤0 for malformed matrices (guard if M4 estimates IDMs); harness monkeypatches are not restored (safe: one subprocess per id); `make_golden` assumes a local `main` branch; packaging: `CONFIG_DIR` and the data root resolve from the source checkout.
+- **Book polish (M7):** 05.1 could reference `get_fdm(5, "trend")` instead of typing 1.19 and explain why an in-sample FDM estimate runs high; 05.9 Ex 2's answer is also visible in a printed table (instruction-only guard); 05.2's intent_corr check message is fine but terse; glossary sort convention for hyphenated terms not stated; "Paper trade first" house phrase; Part VI notebooks (06.1–06.4) had their polish items fixed in review rounds, but a read-through for length and long lines is still worth doing.
+- **Code (when touched):** `regime_multiplier`'s NaN branch is unreachable through `vol_attenuation` (documented); timing tests use absolute wall-clock bounds (generous); `seasonally_adjusted_carry(lookahead=False)` returns sorted order for unsorted input; `_run_chapter15` repeats the `seasonal_carry` smoothing inline; cross-sectional rules recompute peer transforms per instrument (O(N²), fine for N ≤ 4); `optimise_position_path` is a pure Python loop over dates (speed: revisit if M5/M6 or a wide universe need it).
+- **Tests that could be stronger:** a unit test with a late-starting class member (goldens 18/19 cover it); value's "scalar applied once" oracle reuses the rule's building blocks; `/ per_contract` in the optimiser is covered by one test.
+- **From M2, still open:** `cluster_in_two` and other public functions raise generic errors on <3 assets / empty input; report table cell formatting raises on bool/Timestamp values; broad `KeyError` catch in the CLI; `correlation_at_date` runs per fit date (M4 used `searchsorted` for the vol lookup only; the correlation lookup is fine at the current sizes); `diversification_multiplier` returns NaN/≤0 for malformed matrices (guard if an IDM is ever estimated); harness monkeypatches are not restored (safe: one subprocess per id); `make_golden` assumes a local `main` branch; packaging: `CONFIG_DIR` and the data root resolve from the source checkout.

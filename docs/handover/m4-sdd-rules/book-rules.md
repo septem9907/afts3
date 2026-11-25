@@ -1,4 +1,4 @@
-# Rules for every M3 book-notebook writer (Tasks 10–15)
+# Rules for every M4 book-notebook writer (the book tasks)
 
 Repo `/Users/septem9907/Documents/Projects/quantdev/afts3`, branch `develop`. You write two notebooks of the AFTS3
 Book plus their solutions. The book is the owner's main learning tool: writing quality matters as much as code.
@@ -8,8 +8,8 @@ Book plus their solutions. The book is the owner's main learning tool: writing q
 - Spec template: `docs/spec/spec-afts3.md` §10.1–10.2 (sections: Where this comes from · Why this matters ·
   Learning objectives & prerequisites · Intuition first · The maths, explained · Build it yourself · The library way
   · Experiment · Pitfalls · Recap, glossary terms, further reading).
-- Style models (read fully before writing): `book/04_2_combining_trend_and_carry.py` and its solution
-  `book/solutions/04_2_combining_trend_and_carry_solution.py`; also skim `book/03_4_forecasts_scaling_capping.py`.
+- Style models (read fully before writing): `book/05_11_skew.py` and its solution
+  `book/solutions/05_11_skew_solution.py`; also skim `book/03_4_forecasts_scaling_capping.py`.
 - Helpers: `book/_helpers.py` (plot styling/display only — no trading logic), `book/_checks.py`
   (`check_close`, `check_true`). `tests/unit/test_book_hygiene.py` enforces book rules — read it.
 - The code you teach: the relevant modules in `src/afts3/` and recipes (`afts3.chapters.run_recipe("<id>")`),
@@ -78,3 +78,21 @@ Write to the report path in your dispatch: what each notebook covers (section by
 exercises and their checks, numbers quoted and where they are computed, files changed, nbmake/hygiene results,
 self-review (audience, accuracy vs code and bug log), concerns. Reply ONLY: Status, file count + report path,
 one-line test summary, concerns, proposed commit subject.
+
+## M4 additions (Part VI)
+- Brief: `tasks-6-7-brief.md` in this folder (the row for your task). Constraints/bug decisions: `m4-context.md`.
+- Code you teach: `afts3.trading.optimisation` (`OptimisationInputs`, `tracking_error`, `cost_penalty`, `greedy_weights`,
+  `buffer_adjustment_factor`, `buffered_weights`, `optimise_positions`, `optimise_position_path`), `afts3.timeseries.values_before`,
+  `afts3.risk.sizing.weight_per_contract`, `afts3.portfolio.correlation` (`covariance_matrices`, `common_index`),
+  `afts3.portfolio.risk` (tactic 4), engine method `dynamic_optimisation`, `StrategyConfig.round_positions`, recipes `25`,
+  `25-costs-buffering`, `tactic4` (`run_recipe`: about 5 s, 5 s, 3 s). Configs: `load_config(CONFIG_DIR / "ch25_….yaml")`,
+  `config.with_updates(...)`; a shorter sample: build a small repository wrapper in the notebook only if needed, or slice outputs.
+- Bug log entries to cite: BUG-013, BUG-023, BUG-024, BUG-025, NOTE-004, NOTE-013…NOTE-019 (read each entry before writing
+  about it; numbers from the bug log are evidence about the original — compute what you state in the notebook).
+- Compare Sharpe ratios and risk only on one common sample (NOTE-017) and say how noisy one four-instrument history is. Do not
+  present "optimised beats rounded/unrounded" as a finding without that caveat; the greedy search is not guaranteed to beat rounding.
+- The optimiser needs two instruments, annualised percentage vol, and treats instruments without data as zero.
+- `run_backtest` results: `result.positions` (unrounded), `result.traded_positions` (held), `result.vols`, `result.config`.
+  The optimised positions live on the common index: align with care (`reindex`) and explain it once.
+- If your notebook needs something the package does not offer, write it in the notebook (it is teaching code), never in `src/`.
+- Do not leave background processes; run nbmake in the foreground.

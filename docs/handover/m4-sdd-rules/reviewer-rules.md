@@ -1,11 +1,11 @@
-# Rules for every M3 task reviewer
+# Rules for every M4 task reviewer
 
 You review one task's implementation: first spec compliance, then code quality. Task-scoped gate, not a merge
 review (a whole-branch review happens at the end).
 
 Inputs (paths in your dispatch): the task brief; the plan context
-`/Users/septem9907/Documents/Projects/quantdev/afts3/.superpowers/sdd/plan-m3-forecasts/m3-context.md` (binding
-decision, Global Constraints incl. the recipe table and bug-log decisions, Review Focus — these bind the task);
+`/Users/septem9907/Documents/Projects/quantdev/afts3/.superpowers/sdd/plan-m4-optimisation/m4-context.md` (measured
+facts, Global Constraints incl. the recipe table and bug-log decisions, Review Focus — these bind the task);
 the implementers' shared rules `implementer-rules.md` in the same folder (engine contract, porting loop); the
 implementer's report; the diff file (commit list, stat, full diff with 10 lines of context; golden fixture files,
 notebooks outputs and data are excluded — the stat still lists them).
@@ -39,3 +39,7 @@ Output — begin directly with:
 ### Issues — Critical / Important / Minor (file:line, what, why, fix)
 ### Assessment — **Task quality:** Approved | Needs fixes; **Reasoning:** 1-2 sentences.
 No preamble, no process narration, no closing summary.
+
+## Processes
+Run every command in the foreground. A mutation that can loop forever must run under `perl -e 'alarm 60; exec @ARGV' <cmd>`. Leave no background
+process behind. Tracked documents must never point to files in `.superpowers/` (git-ignored).
