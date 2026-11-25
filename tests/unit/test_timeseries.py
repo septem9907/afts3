@@ -2,7 +2,7 @@ import pandas as pd
 import pytest
 
 from afts3.data.parquet import ParquetRepository
-from afts3.timeseries import align_to_index, values_before
+from afts3.timeseries import align_to_index, known_next_day, values_before
 
 
 def test_usd_placeholder_aligned_to_real_dates_is_all_one():
@@ -49,3 +49,29 @@ def test_values_before_needs_monotonic_index():
     s = pd.Series([1.0, 2.0], index=pd.to_datetime(["2024-01-02", "2024-01-01"]))
     with pytest.raises(ValueError, match="monotonic"):
         values_before(s, pd.DatetimeIndex(["2024-01-03"]))
+
+
+def test_known_next_day_shifts_stamps_not_values():
+    daily = pd.Series(
+        [1.0, 2.0, 3.0],
+        index=pd.to_datetime(["2020-01-01", "2020-01-02", "2020-01-06"]),
+    )
+    out = known_next_day(daily)
+    assert list(out.index) == list(
+        pd.to_datetime(["2020-01-02", "2020-01-03", "2020-01-07"])
+    )
+    assert out.tolist() == [1.0, 2.0, 3.0]
+    assert daily.index[0] == pd.Timestamp("2020-01-01")  # input untouched
+
+
+def test_known_next_day_weekend_uses_friday():
+    # Thu 2020-01-02, Fri 2020-01-03, Mon 2020-01-06
+    daily = pd.Series(
+        [1.0, 2.0, 3.0],
+        index=pd.to_datetime(["2020-01-02", "2020-01-03", "2020-01-06"]),
+    )
+    hourly = pd.DatetimeIndex(
+        ["2020-01-05 22:00", "2020-01-06 10:00", "2020-01-07 01:00"]
+    )
+    out = align_to_index(known_next_day(daily), hourly)
+    assert out.tolist() == [2.0, 2.0, 3.0]

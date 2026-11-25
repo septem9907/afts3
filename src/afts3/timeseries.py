@@ -42,3 +42,19 @@ def values_before(series: pd.Series, dates: pd.DatetimeIndex) -> pd.Series:
     known = count > 0
     out[known] = values[count[known] - 1]
     return pd.Series(out, index=dates)
+
+
+def known_next_day(daily: pd.Series) -> pd.Series:
+    """Re-stamp daily values one calendar day later, values unchanged.
+
+    A daily row is stamped at midnight but holds a price from later that day, so
+    nothing stamped on day *t* can be used by bars of day *t*; the value for
+    day *t* is known from midnight of *t* + 1. Align the result to a finer
+    index with ``align_to_index``: a Sunday bar then gets Friday's value, a
+    Monday bar also Friday's, a Tuesday bar Monday's. Valid whatever the time
+    of day the daily price stands for (NOTE-026).
+
+    AFTS: new — fixes the look-ahead of BUG-028 (chapter26.calculate_equilibrium
+    and calculate_sigma_p read the daily row on its own date).
+    """
+    return daily.set_axis(daily.index + pd.Timedelta(days=1))
