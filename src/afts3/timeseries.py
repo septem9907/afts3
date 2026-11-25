@@ -21,6 +21,12 @@ def align_to_index(series: pd.Series, index: pd.DatetimeIndex) -> pd.Series:
     frozen for stamps that are not on the price dates); this version fills from
     the union of both indexes, so it always uses the latest earlier value.
     """
+    source_tz, target_tz = getattr(series.index, "tz", None), getattr(index, "tz", None)
+    if source_tz != target_tz:
+        raise ValueError(
+            "align_to_index needs both indexes naive or in the same time zone, "
+            f"got series tz={source_tz} and index tz={target_tz}"
+        )
     return series.reindex(series.index.union(index)).ffill().reindex(index)
 
 
@@ -45,11 +51,13 @@ def values_before(series: pd.Series, dates: pd.DatetimeIndex) -> pd.Series:
 
 
 def known_next_day(daily: pd.Series) -> pd.Series:
-    """Re-stamp daily values one calendar day later, values unchanged.
+    """Re-stamp daily values one calendar day (24 hours) later, values unchanged.
 
     A daily row is stamped at midnight but holds a price from later that day, so
     nothing stamped on day *t* can be used by bars of day *t*; the value for
-    day *t* is known from midnight of *t* + 1. Align the result to a finer
+    day *t* is known from midnight of *t* + 1: each value becomes known one
+    calendar day (24 hours) after its stamp, and daily data is stamped at
+    midnight, so from the next midnight. Align the result to a finer
     index with ``align_to_index``: a Sunday bar then gets Friday's value, a
     Monday bar also Friday's, a Tuesday bar Monday's. Valid whatever the time
     of day the daily price stands for (NOTE-026).

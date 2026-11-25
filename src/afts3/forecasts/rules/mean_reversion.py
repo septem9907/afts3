@@ -30,6 +30,7 @@ def equilibrium(
 
     Day *t*'s value (which uses a price from later that day) is first visible
     from midnight of *t* + 1 (BUG-028). ``com=5`` as in the original (BUG-006).
+    A NaN daily row keeps the last known value (``align_to_index``).
 
     AFTS: ch26 · original: chapter26.calculate_equilibrium
     """
@@ -40,7 +41,8 @@ def equilibrium(
 def price_vol(vol: VolEstimate, hourly_index: pd.DatetimeIndex) -> pd.Series:
     """Daily standard deviation in price terms on the hourly index.
 
-    Day *t*'s value is first visible from midnight of *t* + 1 (BUG-028).
+    Day *t*'s value is first visible from midnight of *t* + 1 (BUG-028). A NaN
+    daily row keeps the last known value (``align_to_index``).
 
     AFTS: ch26 · original: chapter26.calculate_sigma_p
     """
@@ -54,6 +56,10 @@ def mr_forecast(
     scalar: float = MR_SCALAR,
 ) -> pd.Series | float:
     """Uncapped mean-reversion forecast: (equilibrium - price) / vol * scalar.
+
+    The caller passes a finite, positive ``price_vol``: zero divides
+    (``ZeroDivisionError`` for Python floats, inf for numpy); Task 4's order
+    functions check before calling.
 
     AFTS: ch26 · original: chapter26.mr_forecast_unclipped
     """
@@ -93,7 +99,10 @@ def limit_price(
     """Price at which the unclipped optimal position equals ``contracts``.
 
     With ``attenuation`` (the chapter 27 overlay) the forecast is multiplied by
-    it before sizing. Unrounded: the caller applies the tick size.
+    it before sizing. Unrounded: the caller applies the tick size. The caller
+    passes finite, positive ``price_vol``, ``average_position``, ``attenuation``
+    and ``scalar``: a zero divides (``ZeroDivisionError`` for Python floats, inf
+    for numpy); Task 4's order functions check before calling.
 
     AFTS: ch26 · original: chapter26.get_limit_price_given_resulting_position;
     ch27 · original: chapter27.get_limit_price_given_resulting_position_with_overlay
@@ -109,7 +118,8 @@ def limit_price(
 def apply_overlays(forecast: float, trend_sign: float, attenuation: float) -> float:
     """Zero a forecast that disagrees with the trend sign, then attenuate it.
 
-    A zero or NaN trend sign never agrees, so the result is 0.
+    A zero or NaN trend sign never agrees, so the result is 0. A disagreeing
+    forecast returns 0 before the attenuation is applied.
 
     AFTS: ch27 · original: chapter27.required_orders_for_mr_system_with_overlays
     """

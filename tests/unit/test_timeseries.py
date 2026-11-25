@@ -75,3 +75,22 @@ def test_known_next_day_weekend_uses_friday():
     )
     out = align_to_index(known_next_day(daily), hourly)
     assert out.tolist() == [2.0, 2.0, 3.0]
+
+
+def test_align_to_index_rejects_mixed_time_zones():
+    aware = pd.Series([1.0], index=pd.DatetimeIndex(["2020-01-01"], tz="UTC"))
+    naive_target = pd.DatetimeIndex(["2020-01-02 12:00"])
+    with pytest.raises(ValueError, match="UTC.*None"):
+        align_to_index(aware, naive_target)
+    naive = pd.Series([1.0], index=pd.DatetimeIndex(["2020-01-01"]))
+    with pytest.raises(ValueError, match="None.*UTC"):
+        align_to_index(naive, naive_target.tz_localize("UTC"))
+    with pytest.raises(ValueError, match="time zone"):
+        align_to_index(aware, naive_target.tz_localize("Europe/Paris"))
+    out = align_to_index(aware, naive_target.tz_localize("UTC"))
+    assert out.tolist() == [1.0]
+
+
+def test_align_to_index_non_datetime_indexes_still_work():
+    out = align_to_index(pd.Series([1.0, 2.0], index=[1, 3]), pd.Index([2, 4]))
+    assert out.tolist() == [1.0, 2.0]

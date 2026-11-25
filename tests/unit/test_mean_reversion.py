@@ -35,14 +35,17 @@ def test_equilibrium_hand_value():
 
 
 def test_equilibrium_ignores_same_day_close():
-    base = _daily([100.0, 101.0, 102.0, 103.0])
+    # business days Wed 01-01 .. Mon 01-06: Friday 01-03 is day t, Monday follows
+    days = pd.bdate_range("2020-01-01", periods=4)
+    base = pd.Series([100.0, 101.0, 102.0, 103.0], index=days)
     changed = base.copy()
-    changed.iloc[2] = 150.0  # day t = 2020-01-03
-    hourly = pd.date_range("2020-01-01 00:00", "2020-01-05 23:00", freq="h")
+    changed.iloc[2] = 150.0  # day t = Friday 2020-01-03
+    hourly = pd.date_range("2020-01-01 00:00", "2020-01-08 23:00", freq="h")
     a, b = equilibrium(base, hourly), equilibrium(changed, hourly)
     through_t = hourly < pd.Timestamp("2020-01-04")
     pd.testing.assert_series_equal(a[through_t], b[through_t])
-    assert not a[~through_t].equals(b[~through_t])
+    # the weekend bars (Sat, Sun, Mon before the next row) see the new value
+    assert (a[~through_t] != b[~through_t])[: 24 * 3].all()
 
 
 def test_equilibrium_nan_gap_keeps_last_value():
@@ -130,3 +133,37 @@ def test_optimal_position_clips():
 )
 def test_apply_overlays(forecast, trend, attenuation, expected):
     assert apply_overlays(forecast, trend, attenuation) == pytest.approx(expected)
+
+
+def test_equilibrium_default_com_is_five_not_span_five():
+    daily = _daily([100.0, 112.0])
+    hourly = pd.DatetimeIndex(["2020-01-03 12:00"])
+    com5 = 100 + 12 / (1 + 5 / 6)
+    span5 = 100 + 12 / (1 + 2 / 4)  # span 5 -> alpha 1/3 -> weights 1, 2/3
+    assert equilibrium(daily, hourly).iloc[0] == pytest.approx(com5)
+    assert equilibrium(daily, hourly).iloc[0] != pytest.approx(span5)
+    assert equilibrium(daily, hourly, com=5.0).iloc[0] == pytest.approx(com5)
+
+
+def test_mr_forecast_scalar_argument():
+    assert mr_forecast(98.0, 100.0, 4.0, scalar=5.0) == pytest.approx(2.5)
+    assert mr_forecast(98.0, 100.0, 4.0) == pytest.approx(4.65)
+
+
+def test_mr_forecast_series_scalar_argument():
+    idx = pd.date_range("2020-01-01", periods=2, freq="h")
+    out = mr_forecast_series(
+        pd.Series([98.0, 50.0], index=idx),
+        pd.Series(100.0, index=idx),
+        pd.Series(4.0, index=idx),
+        scalar=5.0,
+    )
+    assert out.tolist() == pytest.approx([2.5, FORECAST_CAP])
+
+
+def test_limit_price_scalar_argument():
+    # 100 - 1 * 10 * 4 / (5 * 2) = 96
+    assert limit_price(1, 100.0, 4.0, 2.0, scalar=5.0) == pytest.approx(96.0)
+    assert limit_price(
+        1, 100.0, 4.0, 2.0, attenuation=0.5, scalar=5.0
+    ) == pytest.approx(92.0)
