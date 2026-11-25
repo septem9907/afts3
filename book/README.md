@@ -96,5 +96,8 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | 06.2 | [Dynamic optimisation](06_2_dynamic_optimisation.ipynb) | 25 | `chapter25.py`, `chapter25objects_and_functions.py`, `correlation_estimate.py` |
 | 06.3 | [Dynamic optimisation with costs and buffering](06_3_costs_and_buffering.ipynb) | 25 | `chapter25_with_costs_and_buffering.py`, `chapter25objects_and_functions.py` (`calculate_deflated_costs_dict`) |
 | 06.4 | [Portfolio risk with covariances, and Part VI wrap-up](06_4_portfolio_risk.ipynb) | tactic 4 | `tactic4.py` (the risk calculation is ours, NOTE-018), `correlation_estimate.py` |
+| **Part VII** | **Fast mean reversion** | | |
+| 07.1 | [Hourly data, orders and fills](07_1_hourly_data_orders_fills.ipynb) | 26 | `chapter26.py` (`Order`, `fill_*`, `calculate_trades_for_instrument`) |
+| 07.2 | [Fast mean reversion](07_2_fast_mean_reversion.ipynb) | 26 | `chapter26.py` |
 
 _Rows are added here as notebooks are written._

@@ -723,4 +723,4 @@ pd.DataFrame(table).T.round(4)
 #
 # - Robert Carver, *Advanced Futures Trading Strategies*, tactic 4 (the backtest; the risk step is ours).
 # - Previous: 06.3, *Dynamic optimisation with costs and buffering*.
-# - Next: Part VII (coming later).
+# - Next: [07.1](07_1_hourly_data_orders_fills.ipynb), *Hourly data, orders and fills* (Part VII).
