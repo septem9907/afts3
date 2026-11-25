@@ -189,3 +189,29 @@ def test_common_index_union_from_start():
     assert list(out) == list(pd.to_datetime(["2000-01-01", "2000-01-02", "2000-01-03"]))
     later = common_index({"a": a, "b": b}, start=pd.Timestamp("2000-01-03"))
     assert list(later) == [pd.Timestamp("2000-01-03")]
+
+
+def test_covariance_keeps_a_nan_pair_local():
+    """BUG-026: one missing pair is 0 (the shrinkage prior); nothing else changes."""
+    names = list("ABC")
+    nan = np.nan
+    c = pd.DataFrame(
+        [[1.0, nan, 0.4], [nan, 1.0, 0.5], [0.4, 0.5, 1.0]], index=names, columns=names
+    )
+    cov = covariance_from_correlation(c, pd.Series({"A": 0.1, "B": 0.2, "C": 0.3}))
+    assert cov.loc["A", "B"] == 0.0 and cov.loc["B", "A"] == 0.0
+    assert cov.loc["A", "C"] == pytest.approx(0.4 * 0.1 * 0.3)
+    assert cov.loc["B", "C"] == pytest.approx(0.5 * 0.2 * 0.3)
+    assert np.diag(cov.to_numpy()) == pytest.approx([0.01, 0.04, 0.09])
+    assert np.isfinite(cov.to_numpy()).all()
+
+
+def test_covariance_nan_diagonal_stays_nan_without_spreading():
+    names = list("ABC")
+    c = pd.DataFrame(np.eye(3), index=names, columns=names)
+    c.loc["B", "B"] = np.nan  # B has one non-NaN? no: B has none -> without data
+    c.loc["B", "A"] = c.loc["A", "B"] = np.nan
+    c.loc["B", "C"] = c.loc["C", "B"] = np.nan
+    cov = covariance_from_correlation(c, pd.Series(0.1, index=names))
+    assert cov.loc["B"].isna().all() and cov["B"].isna().all()
+    assert np.isfinite(cov.loc[["A", "C"], ["A", "C"]].to_numpy()).all()

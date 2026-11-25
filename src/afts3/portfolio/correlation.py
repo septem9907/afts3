@@ -118,6 +118,14 @@ def covariance_from_correlation(corr: pd.DataFrame, stdev: pd.Series) -> pd.Data
     values and its standard deviation is not NaN. Label order is
     ``corr.columns`` (the original's set ordering is BUG-013).
 
+    The product is taken elementwise, so a NaN stays in its own entry (the
+    original's matrix product spread one NaN pair over the whole matrix: BUG-026).
+    A missing pair between two assets that both have data takes the shrinkage
+    prior, an off-diagonal correlation of 0, so its covariance is 0; a NaN on the
+    diagonal is left NaN (that asset is "without data"). Direct callers of the
+    optimiser that pass a NaN off-diagonal still get a ``ValueError``; the engine
+    path never produces one.
+
     AFTS: ch25 · original: correlation_estimate.calculate_covariance_given_correlation_and_stdev
     """  # noqa: E501
     columns = list(corr.columns)
@@ -128,7 +136,10 @@ def covariance_from_correlation(corr: pd.DataFrame, stdev: pd.Series) -> pd.Data
     if has_data:
         s = sigma[has_data].to_numpy(dtype=float)
         sub = corr.loc[has_data, has_data].to_numpy(dtype=float)
-        out.loc[has_data, has_data] = np.diag(s) @ sub @ np.diag(s)
+        cov = sub * np.outer(s, s)
+        off_diagonal = ~np.eye(len(has_data), dtype=bool)
+        cov[off_diagonal & np.isnan(cov)] = 0.0
+        out.loc[has_data, has_data] = cov
     return out
 
 
@@ -174,7 +185,8 @@ def covariance_matrices(
     Units contract: every ``VolEstimate`` must be annualised and in
     percentage-return terms, so the covariance is of annualised fractional
     returns. Labels follow the ``adjusted`` key order; assets without data
-    have NaN rows/columns, which consumers must subset out.
+    have NaN rows/columns, which consumers must subset out; a missing pair
+    between two assets with data is 0 (BUG-026, see ``covariance_from_correlation``).
 
     AFTS: ch25 · original: correlation_estimate.calculate_covariance_matrices
     """

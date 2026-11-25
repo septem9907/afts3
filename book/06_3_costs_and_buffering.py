@@ -518,7 +518,8 @@ pd.DataFrame(rows).T
 # larger than the penalty it adds. For every instrument here the penalty per contract is much smaller than
 # the error of a one-contract gap, so the penalty does not stop a trade that closes a whole contract of
 # gap; it stops trades that close only a small part of it, such as a contract that overshoots the
-# target or a swap of one contract for another. The buffer, 0.01, is larger than the penalty of one contract of every instrument in the table.
+# target or a swap of one contract for another. The buffer, 0.01, is larger than the penalty of one
+# contract of every instrument in the table.
 # (These are single-day values: costs follow volatility through time, and the covariance matrix
 # changes weekly.)
 #
@@ -713,9 +714,9 @@ pd.DataFrame(results).T
 # %% [markdown]
 # Each cell counts the days on which an instrument's position in the cut-data run differs from the
 # same day in the full run. The plain optimiser shows no change at all: it is causal, as the
-# bug log says. The rows with a cost penalty change. The buffer function takes no cost input (its
-# arguments are the optimised weights, the day's inputs and the buffer), so the penalty is where the look-ahead enters; we did not
-# run a buffer-only cut.
+# bug log says. The rows with a cost penalty change. The buffer function does not use the costs (its
+# arguments are the optimised weights, the day's inputs and the buffer), so the penalty is where the
+# look-ahead enters; we did not run a buffer-only cut.
 #
 # What differs between the two runs' cost inputs? Volatility itself is computed from the past, so
 # it is the same on every date up to the cut; the divisor is not:

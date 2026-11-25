@@ -15,7 +15,7 @@ uv run pytest --nbmake book book/solutions  # execute the book notebooks and sol
 uv run ruff check src tests tools
 uv run black --check src tests tools
 uv run isort --check-only src tests tools
-uv run pytest -m regression -q       # golden-master regression only (recipes 1-11, correlation,
+uv run pytest -m regression -q       # golden-master regression only (all ported recipes, correlation,
                                      # 4-handcrafting, 4-selection; package `afts3.portfolio`)
 uv run afts3 chapters                # list recipes; `afts3 chapter <id>` runs one
 uv run afts3 backtest <config.yaml>  # run a strategy config, e.g. examples/configs/*.yaml

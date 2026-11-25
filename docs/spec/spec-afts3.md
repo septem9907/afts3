@@ -118,6 +118,7 @@ afts3/
 │   │   ├── correlation.py    # weekly returns, EW correlation/covariance estimates
 │   │   ├── handcrafting.py   # clustering + handcrafted weights
 │   │   ├── selection.py      # static instrument selection
+│   │   ├── risk.py           # expected portfolio risk from the covariances (tactic 4, ours)
 │   │   └── allocation.py     # dynamic strategy weighting (ch16)
 │   ├── trading/
 │   │   ├── buffering.py      # no-trade zone
@@ -279,7 +280,7 @@ will run against both.
   replaces `needs_carry`; (4) `RuleInputs` gains `code` and `universe`, a `Universe` of every instrument's
   inputs and asset class (config `asset_classes` override, else catalogue) with `peers(code)`; (5) the engine is
   staged and public: `prepare_inputs`, `build_universe`, `compute_forecasts`, `compute_positions`,
-  `manage_positions` (whole-portfolio; M4's optimiser plugs in here), `compute_returns`.
+  `manage_positions` (whole-portfolio: `buffering` or `none` per instrument, or `dynamic_optimisation` for all instruments together on the common index, plus `round_positions`), `compute_returns`.
 - `RuleInputs`: per-instrument bundle (prices, carry, vol, instrument, plus universe-level data for
   cross-sectional rules).
 - `StrategyConfig` (§6), `BacktestResult` (dataclass): `positions`, `forecasts`, `instrument_returns`,

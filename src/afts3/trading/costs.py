@@ -14,11 +14,14 @@ def deflated_cost_per_contract(vol: VolEstimate, cost_per_contract: float) -> pd
 
     The current cost is deflated back in time in proportion to daily price
     volatility. The scaling divides by the last volatility value, which uses
-    future information; this is deliberate in the book (NOTE-001).
+    future information; this is deliberate in the book (NOTE-001). An empty vol
+    series raises ``ValueError`` (no data).
 
     AFTS: ch5 · original: chapter5.calculate_deflated_costs
     """
     stdev_daily_price = vol.daily_price_terms()
+    if stdev_daily_price.empty:
+        raise ValueError("deflated_cost_per_contract: the vol series has no data")
     cost_deflator = stdev_daily_price / stdev_daily_price.iloc[-1]
     return cost_per_contract * cost_deflator
 

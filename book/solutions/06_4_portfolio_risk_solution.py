@@ -75,7 +75,7 @@ _checks.check_close(risk_rho1, _library_risk(1.0), "risk_rho1")
 # sides of a right-angled triangle, which is smaller than their sum.
 
 # %% [markdown]
-# ### Exercise 2: the day of highest expected risk, with opposite signs
+# ### Exercise 2: the day the two positions diversify most
 
 # %%
 recipe = run_recipe("tactic4")
@@ -99,30 +99,41 @@ risk = portfolio_risk(weights, covariances)
 
 # %%
 opposite = (weights[CODES[0]] * weights[CODES[1]] < 0).reindex(risk.index, fill_value=False)
-candidates = risk[opposite].dropna()
-peak_date = candidates.idxmax()
-w = weights.loc[peak_date, CODES].to_numpy()
-matrix = covariances.most_recent_before(peak_date).loc[CODES, CODES].to_numpy()
-peak_risk = float(np.sqrt(w @ matrix @ w))
-peak_ratio = peak_risk / float(np.abs(w) @ np.sqrt(np.diag(matrix)))
-print(peak_date.date(), w, peak_risk, peak_ratio)
+ratios = {}
+for day in risk[opposite & (risk > 0)].index:
+    matrix = covariances.most_recent_before(day).loc[CODES, CODES].to_numpy()
+    ratios[day] = risk[day] / (np.abs(weights.loc[day, CODES].to_numpy()) @ np.sqrt(np.diag(matrix)))
+ratios = pd.Series(ratios)
+best_date = ratios.idxmin()
+w = weights.loc[best_date, CODES].to_numpy()
+matrix = covariances.most_recent_before(best_date).loc[CODES, CODES].to_numpy()
+best_risk = float(np.sqrt(w @ matrix @ w))
+best_ratio = best_risk / float(np.abs(w) @ np.sqrt(np.diag(matrix)))
+print(best_date.date(), w, best_risk, best_ratio)
 
 # %%
 _opposite = (weights[CODES[0]] * weights[CODES[1]] < 0).reindex(risk.index, fill_value=False)
-_candidates = risk[_opposite].dropna()
-_day = _candidates.idxmax()
-_matrix = covariances.most_recent_before(_day).loc[CODES, CODES].to_numpy()
-_ratio = float(_candidates.max() / (np.abs(weights.loc[_day, CODES].to_numpy()) @ np.sqrt(np.diag(_matrix))))
+_ratios = {}
+for _d in risk[_opposite & (risk > 0)].index:
+    _m = covariances.most_recent_before(_d).loc[CODES, CODES].to_numpy()
+    _ratios[_d] = risk[_d] / (np.abs(weights.loc[_d, CODES].to_numpy()) @ np.sqrt(np.diag(_m)))
+_ratios = pd.Series(_ratios)
+_day = _ratios.idxmin()
 _checks.check_true(
-    None if peak_date is None else bool(pd.Timestamp(peak_date) == _day),
-    "peak_date",
-    "keep only the days with opposite signs, then take the maximum of the expected-risk series",
+    None if best_date is None else bool(pd.Timestamp(best_date) == _day),
+    "best_date",
+    "keep only the days with opposite signs, divide each day's risk by its stand-alone sum, take the minimum",
 )
-_checks.check_close(peak_risk, float(_candidates.max()), "peak_risk")
-_checks.check_close(peak_ratio, _ratio, "peak_ratio")
+_checks.check_close(best_risk, float(risk[_day]), "best_risk")
+_checks.check_close(best_ratio, float(_ratios.min()), "best_ratio")
 
 # %% [markdown]
-# The mask keeps the days on which the product of the two weights is negative; `idxmax` then
-# ignores the NaN days before the first covariance fit. The by-hand number agrees with the library's
-# (`portfolio_risk` is the same formula applied day by day). The ratio is below 1: with opposite signs
-# the positions partly offset each other, so the risk is under the sum of the stand-alone risks.
+# The mask keeps the days on which the product of the two weights is negative and the risk is above
+# zero (that also drops the NaN days before the first covariance fit). The by-hand risk agrees with the
+# library's (`portfolio_risk` is the same formula applied day by day). The ratio is the share of the
+# stand-alone risks that is left after diversification. The correlation printed below is positive on
+# that day, which is why a long and a short position offset each other; a mask on the sign alone
+# would not have moved the highest-risk day, which is why this exercise asks for the ratio instead.
+
+# %%
+print("correlation on that day:", matrix[0, 1] / np.sqrt(matrix[0, 0] * matrix[1, 1]))

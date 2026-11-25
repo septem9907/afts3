@@ -578,12 +578,12 @@ Used by recipes `25` and `25-costs-buffering`. The dict classes become labelled 
 | `divide_dict_by_float_dict` | `afts3.trading.optimisation.optimise_positions` | replaced | See `multiplied_dict`. |
 | `dataForSinglePeriodWithWeights` | `afts3.trading.optimisation.OptimisationInputs` | replaced | Weights of one date, as arrays. |
 | `dataForSinglePeriodWithWeightsAsNp` | `afts3.trading.optimisation.OptimisationInputs` | renamed | Frozen dataclass of arrays in one fixed order (config order, BUG-013); BUG-024: `direction` is the sign of the optimal position. |
-| `zero_np_weights_given_direction_as_np` | `afts3.trading.optimisation.greedy_weights` | replaced | The search starts from `np.zeros_like`. |
+| `zero_np_weights_given_direction_as_np` | `afts3.trading.optimisation.greedy_weights` | replaced | The search starts from `np.zeros`. |
 | `get_data_for_dynamic_optimisation` | `afts3.backtest.engine.manage_positions` | replaced | The engine gathers prices, FX, costs and covariances (`afts3.portfolio.correlation.covariance_matrices`, `common_index`) for `dynamic_optimisation`. |
 | `calculate_deflated_costs_dict` | `afts3.backtest.engine.manage_positions` | replaced | The private `_unit_cost` and `_optimise` build each instrument's cost per contract deflated by the final vol, times FX; zero when `cost_multiplier` is 0. NOTE-001, NOTE-015 (the look-ahead reaches trading decisions). |
 | `calculated_deflated_costs_base_currency` | `afts3.backtest.engine.manage_positions` | replaced | Private `_unit_cost`: deflated cost times FX, with FX aligned by `align_to_index` (BUG-010) instead of `reindex(...).ffill()`; zero when `cost_multiplier` is 0. |
 | `get_data_for_relevant_date` | `afts3.timeseries.values_before` | replaced | Each input read as the last known value strictly before the date; NOTE-013, BUG-025 (NaNs dropped first). |
-| `which_assets_have_data` | `afts3.trading.optimisation.optimise_positions` | merged | An asset has data when its optimal position (BUG-023), price and FX (finite and non-zero) and unit cost are finite and its covariance diagonal exists; config order (BUG-013); BUG-025. NOTE-016. |
+| `which_assets_have_data` | `afts3.trading.optimisation.optimise_positions` | merged | An asset has data when its optimal position (BUG-023), price and FX (finite and non-zero) and unit cost are finite and its covariance diagonal is finite; config order (BUG-013); BUG-025. NOTE-016. |
 | `which_assets_without_data` | `afts3.trading.optimisation.optimise_positions` | merged | Complement of the above, in config order (BUG-013). |
 | `keys_with_data_in_dict` | `afts3.trading.optimisation.optimise_positions` | merged | Finite-value check on arrays; BUG-025. |
 | `data_for_single_period_with_valid_assets_only` | `afts3.trading.optimisation.optimise_positions` | merged | Selecting the assets with data. |

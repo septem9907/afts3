@@ -99,7 +99,7 @@ from afts3.config.models import load_config
 from afts3.data.parquet import ParquetRepository
 from afts3.portfolio.correlation import common_index, covariance_matrices
 from afts3.risk.sizing import weight_per_contract
-from afts3.timeseries import values_before
+from afts3.timeseries import align_to_index, values_before
 from afts3.trading.costs import historic_costs
 from afts3.trading.optimisation import (
     OptimisationInputs,
@@ -552,7 +552,9 @@ print("rough standard error          :", round(float(np.sqrt((1 + sharpe_engine*
 #
 # The optimised positions live on the union of all calendars, so some trades fall on dates when
 # that instrument has no price (a holiday in one market, an instrument whose data ended). The P&L
-# there is NaN, and so the cost of those trades is never charged. We count them:
+# there is NaN, and so the cost of those trades is never charged. We count them (the exchange rate
+# is put on the position dates with `align_to_index`, which holds the last known rate across days
+# that have none, as in the data tour):
 
 # %%
 rows = {}
@@ -560,7 +562,7 @@ for c in CODES:
     trades = held[c].ffill().fillna(0).diff().abs()
     unpriced = ~held.index.isin(inputs[c].current.index)
     cost = historic_costs(held[c], inputs[c].vol, inputs[c].cost_per_contract).fillna(0)
-    fx = inputs[c].fx.dropna().reindex(held.index).ffill()
+    fx = align_to_index(inputs[c].fx.dropna(), held.index)
     rows[c] = {
         "contracts traded": trades.sum(),
         "traded on dates with no price": trades[unpriced].sum(),

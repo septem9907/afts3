@@ -101,7 +101,9 @@ def greedy_weights(
     direction of the optimal position) to each asset in turn and keeps the
     single step that lowers ``tracking_error + cost_penalty`` the most; the
     first asset wins ties. Stop when no step lowers it. With
-    ``cost_multiplier`` 0 this is the plain chapter 25 algorithm.
+    ``cost_multiplier`` 0 this is the plain chapter 25 algorithm. Run time grows
+    with the number of contracts to buy (one contract per step, each step tries
+    every asset), so a large capital is slow.
 
     AFTS: ch25 · original: chapter25.greedy_algo_across_integer_values and
     chapter25_with_costs_and_buffering.greedy_algo_across_integer_values_with_costs
@@ -257,7 +259,9 @@ def optimise_positions(
     Raises ``ValueError`` for a setting that cannot work (capital, a multiplier,
     ``cost_multiplier`` or ``tracking_error_buffer``), a non-finite ``previous``,
     an instrument missing from any argument, or a covariance that is missing
-    between two instruments with data.
+    between two instruments with data. The engine never passes the last one:
+    ``covariance_from_correlation`` gives such a pair 0 (BUG-026); a direct call
+    with a NaN pair still raises.
 
     AFTS: ch25 · original: chapter25.optimisation_for_single_period
     """
@@ -315,10 +319,13 @@ def optimise_position_path(
     the position labelled ``t`` uses only data before ``t``. The series are
     read once up front; ``covariance_before(date)`` gives that date's
     covariance matrix. ``ValueError`` as for ``optimise_positions``: a setting
-    that cannot work, or an instrument missing from a mapping or a matrix.
+    that cannot work, an instrument missing from a mapping or a matrix, or
+    ``dates`` that are not in increasing order.
 
     AFTS: ch25 · original: chapter25.dynamically_optimise_positions
     """
+    if not dates.is_monotonic_increasing:
+        raise ValueError("dates must be monotonic increasing")
     names = list(optimal)
     for argument, mapping in (
         ("prices", prices),

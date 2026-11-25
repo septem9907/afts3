@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -550,3 +551,51 @@ class _ShortCalendar(FakeRepository):
 def test_no_covariance_grid_is_a_dates_error():
     with pytest.raises(ValueError, match="2000-01-01"):
         run_backtest(_optimised(), _ShortCalendar())
+
+
+class _EndedThenStarted(FakeRepository):
+    """From 2000: AAA ends, BBB starts more than 3 weeks later, CCC spans both."""
+
+    def __init__(self):
+        super().__init__()
+        rng = np.random.default_rng(8)
+        for code, start, periods in (
+            ("AAA", "2000-01-03", 300),
+            ("BBB", "2001-06-04", 300),
+            ("CCC", "2000-01-03", 700),
+        ):
+            days = pd.DatetimeIndex(
+                pd.bdate_range(start, periods=periods).to_numpy(), name="date"
+            )
+            price = 100 + np.cumsum(rng.normal(0, 1, periods))
+            self._daily[code] = pd.DataFrame(
+                {"adjusted": price, "current": price.copy()}, index=days
+            )
+        self._eur = pd.Series(1.1, index=self._daily["BBB"].index[::2], name="rate")
+        self._eur.index.name = "date"
+        self._catalogue = pd.DataFrame(
+            {
+                "instrument_code": ["AAA", "BBB", "CCC"],
+                "currency": ["USD", "EUR", "USD"],
+                "multiplier": [10.0, 5.0, 10.0],
+                "cost_per_contract": [1.0, 2.0, 1.0],
+            }
+        )
+
+
+def test_instrument_that_ended_does_not_freeze_the_others():
+    """BUG-026: AAA's end must not stop BBB (a newcomer) from being held."""
+    cfg = _optimised().with_updates(
+        instruments={
+            "AAA": {"weight": 1 / 3},
+            "BBB": {"weight": 1 / 3},
+            "CCC": {"weight": 1 / 3},
+        }
+    )
+    repo = _EndedThenStarted()
+    held = run_backtest(cfg, repo).traded_positions
+    bbb_start = repo.daily_prices("BBB").index[0]
+    assert repo.daily_prices("AAA").index[-1] < bbb_start - pd.Timedelta(weeks=3)
+    after = held.loc[held.index >= bbb_start + pd.Timedelta(weeks=12)]
+    assert (after["BBB"] != 0).any()
+    assert (after.diff().abs().sum(axis=1) > 0).sum() > 5

@@ -18,7 +18,7 @@ def combine_forecasts(
 
     AFTS: ch11 · original: chapter11.calculate_combined_forecast
     """
-    frame = pd.concat(forecasts, axis=1)
+    frame = pd.concat(forecasts, axis=1, sort=True)
     if weights is None:
         combined = frame.mean(axis=1)
     else:

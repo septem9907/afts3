@@ -473,3 +473,20 @@ def test_path_feeds_previous_positions():
     # when the target falls back to 2.4 (two contracts) the held 2 are kept;
     # starting each day from zero would give 0
     assert buffered["A"].iloc[-1] == 2.0
+
+
+def test_path_rejects_dates_out_of_order():
+    names = ["A", "B"]
+    cov = pd.DataFrame(np.eye(2) * 0.04, index=names, columns=names)
+    shuffled = DATES[::-1]
+    with pytest.raises(ValueError, match="monotonic"):
+        optimise_position_path(
+            optimal={n: pd.Series(2.0, index=DATES) for n in names},
+            prices={n: pd.Series(10.0, index=DATES) for n in names},
+            fx={n: pd.Series(1.0, index=DATES) for n in names},
+            unit_costs={n: pd.Series(1.0, index=DATES) for n in names},
+            multipliers={n: 1.0 for n in names},
+            dates=shuffled,
+            covariance_before=lambda date: cov,
+            capital=100.0,
+        )

@@ -38,7 +38,10 @@ class BacktestResult:
     example, the union of the class members' dates); the other frames live on the
     working index. Under ``dynamic_optimisation`` the traded positions live on the
     common index instead: the union of all instruments' working indexes from
-    2000-01-01 (NOTE-014), on which every instrument has a position.
+    2000-01-01 (NOTE-014), on which every instrument has a position. An
+    instrument whose data ended keeps its last target to the end of that common
+    index: it is held without P&L and still counted in the contract and holding
+    counts.
     """
 
     config: StrategyConfig

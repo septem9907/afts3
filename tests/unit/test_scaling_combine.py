@@ -39,3 +39,15 @@ def test_combine_weighted_renormalises():
     b = pd.Series([5.0, 4.0], idx)
     out = combine_forecasts([a, b], [0.75, 0.25], 1.0)
     assert out.tolist() == pytest.approx([2.0, 4.0])
+
+
+def test_combine_forecasts_on_different_indexes_is_sorted_and_silent():
+    import warnings
+
+    late = pd.Series([1.0, 2.0], index=pd.to_datetime(["2020-01-03", "2020-01-04"]))
+    early = pd.Series([3.0, 4.0], index=pd.to_datetime(["2020-01-01", "2020-01-03"]))
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        out = combine_forecasts([late, early], None, 1.0)
+    assert out.index.is_monotonic_increasing and len(out) == 3
+    assert out.tolist() == [3.0, 2.5, 2.0]

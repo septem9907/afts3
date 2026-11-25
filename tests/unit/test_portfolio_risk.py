@@ -133,3 +133,41 @@ def test_infinite_weight_raises():
     cov = _list([_cov(0.2, 0.1, 0.0)], [DATES[0] - pd.Timedelta(days=1)])
     with pytest.raises(ValueError, match="infinite"):
         portfolio_risk(_weights([np.inf] * 4, [0.5] * 4), cov)
+
+
+def _universe_with_a_missing_pair():
+    """A ends in 2000-06, B starts in 2001-01 (a pair with no overlap); C, D run on."""
+    from afts3.portfolio.correlation import covariance_matrices
+    from afts3.risk.volatility import VolEstimate
+
+    rng = np.random.default_rng(3)
+    full = pd.bdate_range("1999-06-01", "2002-12-31")
+    spans = {
+        "A": full[full <= "2000-06-30"],
+        "B": full[full >= "2001-01-01"],
+        "C": full,
+        "D": full,
+    }
+    adjusted = {
+        k: pd.Series(100 + rng.normal(size=len(i)).cumsum(), index=i)
+        for k, i in spans.items()
+    }
+    current = {k: v + 50 for k, v in adjusted.items()}
+    vols = {
+        k: VolEstimate(pd.Series(10.0, index=spans[k]), current[k], True, True)
+        for k in spans
+    }
+    return covariance_matrices(adjusted, current, vols)
+
+
+def test_portfolio_risk_with_a_missing_pair():
+    """BUG-026: instruments with data get a finite risk next to a missing pair."""
+    covariances = _universe_with_a_missing_pair()
+    dates = pd.bdate_range("2001-09-03", periods=5)
+    weights = pd.DataFrame(0.0, index=dates, columns=list("ABCD"))
+    weights["C"] = 0.5
+    weights["D"] = 0.5
+    risk = portfolio_risk(weights, covariances)
+    assert np.isfinite(risk).all() and (risk > 0).all()
+    both = weights.assign(A=0.1, B=0.1)  # holding the pair itself
+    assert np.isfinite(portfolio_risk(both, covariances)).all()

@@ -4,7 +4,8 @@ Recipes: each original chapter script (chapters 1 to 25) as a runnable recipe.
 Chapters 1 to 3, 15, 16 and the portfolio recipes are small Python runners replicating
 the ``__main__`` blocks of the originals; chapters 4 to 14 and 17 to 24 are YAML
 strategy configurations run through the backtest engine. Recipes ``25`` and
-``25-costs-buffering`` (chapter 25, dynamic optimisation) are runners
+``25-costs-buffering`` (chapter 25, dynamic optimisation) and ``tactic4`` (chapter 11
+backtest plus portfolio risk) are runners
 (``_run_chapter25``, ``_run_chapter25_costs``, both on ``_run_dynamic``) that run the
 YAML configuration and an unrounded comparison run. Outputs carry the names of the
 golden masters under ``tests/fixtures/golden``.

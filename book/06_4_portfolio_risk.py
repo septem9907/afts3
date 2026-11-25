@@ -406,35 +406,37 @@ pd.Series(
 # forecasts of average strength; the held risk is a daily number that follows the forecasts.
 
 # %% [markdown]
-# ### Exercise 2: the day of highest expected risk, with opposite signs
+# ### Exercise 2: the day the two positions diversify most
 #
-# The correlation shock below shows that a portfolio whose two weights have opposite signs behaves
-# differently. Restrict to the days on which the two weights have **opposite signs** (use `weights`).
-# Among them, find the day on which the expected portfolio risk was highest (`peak_date`), recompute the
-# risk on that day yourself (`peak_risk`): the day's weights from `weights`, the matrix from
-# `covariances.most_recent_before(peak_date)`, and $\sqrt{w^\top\Sigma w}$, with only the two
-# instruments' columns in the order of `CODES`; and set `peak_ratio` to that risk divided by the sum of
-# the stand-alone risks $\sum_i |w_i|\sigma_i$ on the same day (with $\sigma_i$ the square root of the
-# matrix's diagonal).
+# Take the days on which the two weights have **opposite signs** (use `weights`) and the expected
+# risk is above zero. On such a day a long position in one instrument and a short position in the
+# other offset each other when the two instruments move together, so the day's risk can be well
+# below the sum of the stand-alone risks $\sum_i |w_i|\sigma_i$ ($\sigma_i$ is the square root of the
+# matrix's diagonal; the matrix is `covariances.most_recent_before(day)` with only the two
+# instruments' columns in the order of `CODES`). Find the opposite-sign day on which the ratio of
+# the expected risk to that sum was **lowest** (`best_date`). Recompute that day's expected risk
+# yourself as $\sqrt{w^\top\Sigma w}$ (`best_risk`) and set `best_ratio` to the ratio.
 
 # %%
-peak_date = None  # TODO: the opposite-sign day with the highest expected risk
-peak_risk = None  # TODO: sqrt(w' Sigma w) computed by hand on that date
-peak_ratio = None  # TODO: peak_risk / sum of stand-alone risks that day
+best_date = None  # TODO: the opposite-sign day with the lowest risk / stand-alone sum
+best_risk = None  # TODO: sqrt(w' Sigma w) computed by hand on that date
+best_ratio = None  # TODO: best_risk / sum of stand-alone risks that day
 
 # %%
 _opposite = (weights[CODES[0]] * weights[CODES[1]] < 0).reindex(risk.index, fill_value=False)
-_candidates = risk[_opposite].dropna()
-_day = _candidates.idxmax()
-_matrix = covariances.most_recent_before(_day).loc[CODES, CODES].to_numpy()
-_ratio = float(_candidates.max() / (np.abs(weights.loc[_day, CODES].to_numpy()) @ np.sqrt(np.diag(_matrix))))
+_ratios = {}
+for _d in risk[_opposite & (risk > 0)].index:
+    _m = covariances.most_recent_before(_d).loc[CODES, CODES].to_numpy()
+    _ratios[_d] = risk[_d] / (np.abs(weights.loc[_d, CODES].to_numpy()) @ np.sqrt(np.diag(_m)))
+_ratios = pd.Series(_ratios)
+_day = _ratios.idxmin()
 _checks.check_true(
-    None if peak_date is None else bool(pd.Timestamp(peak_date) == _day),
-    "peak_date",
-    "keep only the days with opposite signs, then take the maximum of the expected-risk series",
+    None if best_date is None else bool(pd.Timestamp(best_date) == _day),
+    "best_date",
+    "keep only the days with opposite signs, divide each day's risk by its stand-alone sum, take the minimum",
 )
-_checks.check_close(peak_risk, float(_candidates.max()), "peak_risk")
-_checks.check_close(peak_ratio, _ratio, "peak_ratio")
+_checks.check_close(best_risk, float(risk[_day]), "best_risk")
+_checks.check_close(best_ratio, float(_ratios.min()), "best_ratio")
 
 # %% [markdown]
 # ### Expected risk against realised volatility
@@ -656,9 +658,11 @@ pd.DataFrame(table).T.round(4)
 #   removes; it shows up only indirectly in the risk columns.
 #
 # What Part VI does and does not establish. It shows, on one history, how far whole contracts
-# move a 50 000 portfolio from the one the strategy wants (06.1), a search that can reduce that gap
-# (06.2; the column above shows a small difference and we have not tested it against noise), two brakes that reduce trading (06.3, where the toy shows a larger gap as the price), and a way to measure the
-# risk of what is held (06.4). It does not show that any of this earns more, and none of it is advice. If you
+# move a 50 000 portfolio from the one the strategy wants (06.1). It shows a search that can reduce
+# that gap (06.2; the column above shows a small difference and we have not tested it against noise)
+# and two brakes that reduce trading (06.3, where the toy shows a larger gap as the price). It also
+# gives a way to measure the risk of what is held (06.4). It does not show that any of this earns more,
+# and none of it is advice. If you
 # trade a small account, paper trade the whole chain first.
 
 # %% [markdown]
