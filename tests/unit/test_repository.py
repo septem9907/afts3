@@ -113,3 +113,12 @@ def test_instrument_frozen_and_none_for_nan():
 def test_catalogue_unknown_code():
     with pytest.raises(KeyError):
         ParquetRepository().catalogue().get("NOPE")
+
+
+def test_hourly_prices_keep_the_time_of_day():
+    """BUG-027: the original parsed hourly stamps with the daily format."""
+    h = ParquetRepository().hourly_prices("SP500_micro")
+    assert h.index[0] == pd.Timestamp("2013-10-15 20:00:00")
+    assert h.index[-1] == pd.Timestamp("2022-11-03 20:00:00")
+    assert h.index.is_monotonic_increasing and h.index.is_unique
+    assert len(set(h.index.hour)) > 1 and len(set(h.index.normalize())) < len(h)

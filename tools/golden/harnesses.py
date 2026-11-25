@@ -1455,7 +1455,7 @@ MIG_001_SQUEEZE = (
 )
 BUG_003_CH27 = (
     "BUG-003: `chapter27.py` `__main__` passes `current_prices=` to "
-    "`calculate_position_series_given_variable_risk_for_dict` (chapter27.py:262) "
+    "`calculate_position_series_given_variable_risk_for_dict` (chapter27.py:263) "
     "and `current_price=` to `calculate_forecast_for_ewmac` (chapter27.py:48); "
     "neither function has that parameter (TypeError); harness drops both"
 )
@@ -1579,7 +1579,12 @@ def _mean_reversion(overlays: bool, causal: bool, trend_filtered: bool):
 
     The harness calls the original functions; the loop is never re-implemented.
     ``causal`` applies BUG-028, ``trend_filtered`` BUG-029 (see the workarounds).
+
+    The patches replace module globals of the originals and are never undone: each
+    id runs in its own process (`make_golden.generate` calls the runner once per id).
     """
+    if trend_filtered and not overlays:
+        raise ValueError("trend_filtered (BUG-029) needs overlays (chapter 27)")
     import chapter1
     import chapter4
     import chapter7

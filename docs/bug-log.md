@@ -36,7 +36,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 |---|---|---|---|
 | BUG-001 | chapter1.py:88 | `quant_ratio_lower` computed with the upper-ratio function | fixed |
 | BUG-002 | chapter1.py:190 | `demeaned_remove_zeros` mutates its input | fixed |
-| BUG-003 | chapter12.py:182, 195, 212; chapter27.py:48, 262 | `current_prices=` / `current_prices_dict=` / `current_price=` passed to functions that have no such parameter | fixed |
+| BUG-003 | chapter12.py:182, 195, 212; chapter27.py:48, 263 | `current_prices=` / `current_prices_dict=` / `current_price=` passed to functions that have no such parameter | fixed |
 | BUG-004 | chapter10.py:166 (used by chapter13.py:33 import, :147 call; chapter16 through chapter11; chapter20 through `calculate_forecast_for_carry`; tactic4.py through chapter11), chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10, ch13, ch15, ch16, ch20, tactic 4) |
 | BUG-005 | chapter16.py:150 | `ewm(30)` passes 30 as `com`, not span | fixed |
 | BUG-006 | chapter15.py:62, chapter26.py:471 | `ewm(5)` passes 5 as `com`, not span | open (ch15 and ch26: `com=5` kept) |
@@ -60,7 +60,12 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-024 | chapter25objects_and_functions.py:246 (`direction_as_np`), chapter25.py:239-245 (`find_best_proposed_solution`), chapter25_with_costs_and_buffering.py:194-200 | direction is the sign of the optimal weight and is multiplied by the weight per contract: with a negative price each step moves away from the optimum | fixed |
 | BUG-025 | chapter25objects_and_functions.py:370-395 (`which_assets_have_data`, `keys_with_data_in_dict`), correlation_estimate.py:320-332 (`get_row_of_series_before_date`) | an interior NaN price, FX or optimal position makes the optimiser treat the instrument as without data for that day: position 0, then bought back (round trips and costs) | fixed |
 | BUG-026 | correlation_estimate.py:351-367, 377-378 (`calculate_covariance_given_correlation_and_stdev`, `sigma_from_corr_and_std`), reached through `chapter25.py` (`optimisation_for_single_period`) | `diag(sigma) @ corr @ diag(sigma)` lets one NaN pair correlation (after an instrument ends, forward-filled prices make its weekly returns exactly 0 over the newcomer's sample, so the pair has zero variance and a NaN correlation) spread to the whole matrix, diagonals included: the optimiser finds no asset with data and repeats its previous positions to the end of the sample | fixed |
-| NOTE-001 | chapter5.py:177-178, chapter26.py:600-630 | costs deflated by final vol (look-ahead, deliberate; reaches trading decisions in chapter 25, NOTE-015) | kept |
+| BUG-027 | chapter26.py:47 (`pd_readcsv` from chapter1.py:28, :26), used by chapter27.py | dates parsed with `%Y-%m-%d`: every `*_hourly.csv` raises `ValueError`, so neither script runs | fixed |
+| BUG-028 | chapter26.py:467-490 (`calculate_equilibrium`, `calculate_sigma_p`), :295-297; chapter27.py:180-190 | daily rows are stamped at midnight but hold a price from later that day, at a time of day that varies (NOTE-026), so every hourly bar of day t uses information not yet known: look-ahead | confirmed |
+| BUG-029 | chapter27.py:112-176 | with the forecast zeroed (trend and mean reversion disagree) limit orders are still posted on both sides, so positions open against the trend and are closed by a market order on the next bar | confirmed |
+| BUG-030 | chapter26.py:350-393, :514-536; chapter27.py:143-176 | buy and sell limits that round to the same price both fill and `fill_list_of_orders` raises "Impossible..." (us2 overlay) | confirmed |
+| BUG-031 | chapter26.py:585-597 (`fill_limit_order`), :364 | a NaN limit price fills at NaN; a NaN forecast dies in `int(np.round(nan))` | confirmed |
+| NOTE-001 | chapter5.py:177-178, chapter26.py:600-628 | costs deflated by final vol (look-ahead, deliberate; reaches trading decisions in chapter 25, NOTE-015) | kept |
 | NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
 | NOTE-003 | `instrument_config.csv` | ETHANOL `SR_cost` = 14.38 is an outlier | kept |
 | NOTE-004 | chapter1.py:51, chapter5.py (costs) | P&L uses unrounded positions, costs use rounded trades | kept |
@@ -79,17 +84,13 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | NOTE-017 | chapter25.py `__main__`, correlation_estimate.py:8 (`DATA_START`) | unrounded returns start in 1982, optimised ones in 2000: the printed Sharpe ratios are not comparable | kept |
 | NOTE-018 | tactic4.py:33-36 (imports) | imports the covariance functions and never calls them: the intended risk calculation is not in the code; the port adds one of its own (`AFTS: new`), not the book's method | deviation (port design) |
 | NOTE-019 | chapter25.py:176-190 (`evaluate_tracking_error_for_weights`), chapter25objects_and_functions.py:383-395 | the port tolerates a rounding-size negative variance, rounds the original's float dust to whole contracts (which changes `quant_ratio_upper` of aggregate, sp500 and us2 in 25-costs-buffering: the original's ~1e-19 dust returns are not exact zeros) and rejects non-finite inputs instead of silently returning zero positions | deviation (port design) |
-| BUG-027 | chapter26.py:47 (`pd_readcsv` from chapter1.py:28, :26), used by chapter27.py | dates parsed with `%Y-%m-%d`: every `*_hourly.csv` raises `ValueError`, so neither script runs | confirmed (the port reads Parquet) |
-| BUG-028 | chapter26.py:467-492 (`calculate_equilibrium`, `calculate_sigma_p`), :295-297; chapter27.py:180-190 | daily rows are stamped at midnight but hold the day's last price, so every hourly bar of day t uses day t's close, vol, average position, EWMAC and attenuation: look-ahead | confirmed |
-| BUG-029 | chapter27.py:112-178 | with the forecast zeroed (trend and mean reversion disagree) limit orders are still posted on both sides, so positions open against the trend and are closed by a market order on the next bar | confirmed |
-| BUG-030 | chapter26.py:350-393, :514-536; chapter27.py:143-178 | buy and sell limits that round to the same price both fill and `fill_list_of_orders` raises "Impossible..." (us2 overlay) | confirmed |
-| BUG-031 | chapter26.py:585-597 (`fill_limit_order`), :364 | a NaN limit price fills at NaN; a NaN forecast dies in `int(np.round(nan))` | confirmed |
-| NOTE-020 | chapter26.py:271-310 | at bar t the "current" price is the previous bar's; orders are filled at the next iteration at price t but stamped with the bar after | kept |
-| NOTE-021 | chapter26.py:600-630 | P&L exists only on trade dates, marked at trade prices; the first trade's commission is never charged; percentages of fixed capital | kept |
+| NOTE-020 | chapter26.py:271-313 | at bar t the "current" price is the previous bar's; orders are filled at the next iteration at price t but stamped with the bar after | kept |
+| NOTE-021 | chapter26.py:600-628 | P&L exists only on trade dates, marked at trade prices; the first trade's commission is never charged; percentages of fixed capital | kept |
 | NOTE-022 | chapter26.py:562-582 | market orders pay the whole bid-ask spread, not half of it | kept (conservative) |
 | NOTE-023 | chapter26.py:585-597 | a limit order already beyond the market when posted fills at its limit, worse than the market price | kept (conservative) |
 | NOTE-024 | `data/prices/daily`, `data/prices/hourly` | daily SP500_micro and US10 data end 2022-09-30, hourly 2022-11-03; hourly data is sparse before 2018-03 | kept |
 | NOTE-025 | chapter26.py:342-345 | limits are dropped beyond +-20 only for the current forecast, so a fill can take the position one contract past the cap | kept |
+| NOTE-026 | `data/prices/daily`, `data/prices/hourly` | the time of day a daily price represents is not constant and differs by instrument: the last hourly price of the day only in 2021-22 (all three), a morning or evening snapshot in between | kept |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
 ## Entries
@@ -139,7 +140,7 @@ other two are hit once that is removed).
 **Effect on results:** None; the script fails before producing results, and the harness with the kwargs removed is the
 reference.
 
-**Extension (chapter 27):** `chapter27.py:262` (`calculate_position_series_given_variable_risk_for_dict(..., current_prices=...)`) and `chapter27.py:48` (`calculate_forecast_for_ewmac(..., current_price=...)` in `build_ewmac_storage_dict`) pass arguments the callees (`chapter4.py`, `chapter7.py:79`) do not have: `TypeError` when `chapter27.py` is run as written. Resolution fixed: the port has no such argument; the `27` goldens' harness drops both (`meta.workarounds`). Effect on results: none.
+**Extension (chapter 27):** `chapter27.py:263` (`calculate_position_series_given_variable_risk_for_dict(..., current_prices=...)`) and `chapter27.py:48` (`calculate_forecast_for_ewmac(..., current_price=...)` in `build_ewmac_storage_dict`) pass arguments the callees (`chapter4.py`, `chapter7.py:79`) do not have: `TypeError` when `chapter27.py` is run as written. Resolution fixed: the port has no such argument; the `27` goldens' harness drops both (`meta.workarounds`). Effect on results: none.
 
 ### BUG-004 - ewm(span) treated as centre of mass
 **Location:** `chapter10.py:166` (`smooth_carry = risk_adj_carry.ewm(span).mean()`; chapter13 imports it at `chapter13.py:33` and calls it at `:147`; `tactic4.py` reaches it through `chapter11.calculate_position_dict_with_forecast_applied` with carry spans 5, 20, 60, 120), `chapter15.py:221`
@@ -177,7 +178,7 @@ its carry rule; its combined effect with BUG-016 is given under BUG-016. Recipe 
 **Fix location:** `afts3.forecasts.rules.carry.average_seasonal` (`ewm(com=5)`).
 **Effect on results:** None (the port keeps the original's smoothing across years: com 5 is a span of 11 years, so with the 8 or 9 years of EUROSTX data it is close to a plain, slightly recency-weighted average).
 
-**Chapter 26 (`chapter26.py:471`, `calculate_equilibrium`):** `adjusted_daily_prices.ewm(5)` is `com=5` (span 11) as written; `span=5` may have been meant. Scale test (pre-registered): the mean uncapped absolute forecast of the equilibrium rule, with the scalar 9.3 against the target average of 10 (`AVG_ABS_FORECAST`). Measured on the original's data (scratch replica of the original loop, mean of `|equilibrium - price| / price_vol * 9.3` over every hourly bar; as the original reads it, daily rows on their own date): `com=5` 11.0 / 10.0 / 10.2 (sp500 / us10 / us2), `span=5` 6.6 / 6.0 / 6.2, so 9.3 fits `com=5` and 10. With BUG-028 fixed: `com=5` 13.2 / 12.0 / 12.3, against `span=5` 9.4 / 8.5 / 8.9 (measured with the daily series lagged one row rather than one calendar day, so approximate). All lie in [5, 20], so the pre-registered test does not adopt the change. pysystemtrade has no mean-reversion system on its develop branch to compare with. Decision: open, `com=5` kept (`com` is a parameter of `afts3.forecasts.rules.mean_reversion.equilibrium`, Task 2 of M5). Run on the original with `span=5` instead (replica, no BUG-028 fix): sp500 net -0.145 (SR -0.15) against -1.279 (SR -1.03) for `com=5`, so the conclusion does not rest on this choice.
+**Chapter 26 (`chapter26.py:471`, `calculate_equilibrium`):** `adjusted_daily_prices.ewm(5)` is `com=5` (span 11) as written; `span=5` may have been meant. Scale test (pre-registered): the mean uncapped absolute forecast of the equilibrium rule, with the scalar 9.3 against the target average of 10 (`AVG_ABS_FORECAST`). Measured on the original's data (scratch replica of the original loop, mean of `|equilibrium - price| / price_vol * 9.3` over every hourly bar; as the original reads it, daily rows on their own date): `com=5` 11.0 / 10.0 / 10.2 (sp500 / us10 / us2), `span=5` 6.6 / 6.0 / 6.2, so 9.3 fits `com=5` and 10. With BUG-028 fixed: `com=5` 13.2 / 12.0 / 12.3 (series stamped one calendar day later), against `span=5` 9.4 / 8.5 / 8.9 (lagged by one daily row rather than one calendar day, so approximate; the `com=5` numbers are the same under both lags to one decimal). All from a replica of the loop that reproduces the sp500 goldens exactly. All lie in [5, 20], so the pre-registered test does not adopt the change. pysystemtrade has no mean-reversion system on its develop branch to compare with. Decision: open, `com=5` kept (`com` is a parameter of `afts3.forecasts.rules.mean_reversion.equilibrium`, Task 2 of M5). Run on the original with `span=5` instead (replica, no BUG-028 fix): sp500 net -0.145 (SR -0.15) against -1.279 (SR -1.03) for `com=5`, so the conclusion does not rest on this choice.
 
 ### BUG-007 - forward-looking seasonal adjustment
 **Location:** `chapter15.py:53-64` (`calculate_average_seasonal`) and `chapter15.py:99-112`
@@ -409,30 +410,30 @@ Share of days the final combined forecast sits at +-20 (non-NaN days): recipe 17
 **Symptom:** `ValueError` (the stamps are `YYYY-MM-DD HH:MM:SS`): neither script runs as written.
 **Intended behaviour:** Read the hourly prices with their time of day.
 **Root cause:** The default date format of `pd_readcsv` is the daily one; pandas 1 parsed the longer strings leniently.
-**Resolution:** confirmed (the port already reads Parquet)
-**Fix location:** `afts3.data.parquet.ParquetRepository.hourly_prices`, tested by `tests/unit/test_repository.py::test_hourly_and_carry_and_returns` (a Series on a `datetime` index). The `26` and `27` golden harnesses read the CSVs with `%Y-%m-%d %H:%M:%S` (`meta.workarounds`).
+**Resolution:** fixed (the port reads Parquet)
+**Fix location:** `afts3.data.parquet.ParquetRepository.hourly_prices`, tested by `tests/unit/test_repository.py::test_hourly_prices_keep_the_time_of_day` (SP500_micro starts 2013-10-15 20:00:00 and ends 2022-11-03 20:00:00, stamps are unique and sorted, with more than one hour of day) and `test_hourly_and_carry_and_returns` (a Series on a `datetime` index). The `26` and `27` golden harnesses read the CSVs with `%Y-%m-%d %H:%M:%S` (`meta.workarounds`).
 **Effect on results:** None; the script fails before producing results.
 
 ### BUG-028 - daily values are used on their own date by the hourly bars
-**Location:** `chapter26.py:467-492` (`calculate_equilibrium`, `calculate_sigma_p`: daily series reindexed onto the hourly index with `method="ffill"`), `chapter26.py:295-297` (lookup of the average position); `chapter27.py:180-190` (`current_ewmac_sign`, `current_vol_atten`); AFTS chapters 26 and 27.
-**Symptom:** Daily rows are stamped at midnight but hold the day's last price (measured: the median absolute gap between the daily price and the last hourly price of that day, per year, is 0.0 for sp500 in 2021 and 2022), so every hourly bar of day t sees day t's close, volatility, average position, EWMAC and attenuation: look-ahead of up to a day.
-**Intended behaviour:** The code reads everything strictly before the bar (`get_row_of_series_before_date`), so a daily value should count as known from the next midnight.
-**Root cause:** Daily stamps at 00:00 are earlier than the information they carry.
+**Location:** `chapter26.py:467-490` (`calculate_equilibrium`, `calculate_sigma_p`: daily series reindexed onto the hourly index with `method="ffill"`), `chapter26.py:295-297` (lookup of the average position); `chapter27.py:180-190` (`current_ewmac_sign`, `current_vol_atten`); AFTS chapters 26 and 27.
+**Symptom:** Daily rows are stamped at midnight but hold a price from later that day, at a time of day that varies by year and instrument (NOTE-026), so every hourly bar of day t sees day t's daily price, volatility, average position, EWMAC and attenuation before they exist: look-ahead of up to a day. How large it is depends on the year: in 2021-22 the daily price is the last hourly price of the day (sp500: equal on 97.6% and 95.7% of days, median gap 0.0), so the whole day is looked ahead; in 2018-20 the daily sp500 price is a morning price (best-matching hour 22:00, 04:00 and 07:00 of the day; correlation of its daily change with the previous day's last-hourly change 0.48, 0.46, 0.61), so the look-ahead is smaller; before 2018 the daily price matches no hourly price exactly (sp500 median gap 2.9 to 5.1 index points to the best hour, with a best hour of 15:00-17:00). The finding does not depend on the time of day: a daily value stamped at midnight of day t is a price from later on day t, and the bars before it cannot know it. The consequence is measured by the lagged result below (net -1.279 becomes -2.081): the original is flattered by information from the future.
+**Intended behaviour:** The code reads everything strictly before the bar (`get_row_of_series_before_date`), so a daily value should only count once its day is over: known from the next midnight. That is causal whatever the time of day, and more conservative than necessary where the daily price is an early snapshot (sp500 2018-20), because the information of that day's later hours is not used until the next day.
+**Root cause:** Daily stamps at 00:00 are earlier than the price they carry.
 **Resolution:** confirmed (fixed by Tasks 2, 4 and 5: `known_next_day`)
 **Fix location:** `afts3.timeseries.known_next_day` used by `afts3.forecasts.rules.mean_reversion.equilibrium` and `price_vol` and by the strategy for the average position, trend sign and attenuation; tests `test_known_next_day_weekend_uses_friday` (Task 2) and `test_changing_a_day_does_not_change_that_days_orders` (Task 4). Variant goldens `26@BUG-028`, `27@BUG-028`, `27@BUG-028+BUG-029` stamp the series one calendar day later (the daily average position, EWMAC, attenuation and both patched functions; cost deflation keeps the unshifted vol).
-**Effect on results:** sp500 recipe 26 (golden, original with fixed capital 100 000): 9 371 trades, net -1.279, monthly SR -1.03 becomes 8 721 trades, net -2.081, SR -1.55 (us10: -2.466 / -1.82 becomes -3.199 / -2.06; us2: -1.412 / -1.28 becomes -1.867 / -1.44, measured with the scratch replica of the original loop, which reproduced the original's trade counts and P&L exactly). Recipe 27: 16 480 trades, net -11.553, SR -2.14 becomes 16 230, -14.247, -2.23. The fix removes a look-ahead that flattered the strategy.
+**Effect on results:** sp500 recipe 26 (golden, original with fixed capital 100 000): 9 371 trades, net -1.279, monthly SR -1.03 becomes 8 721 trades, net -2.081, SR -1.55 (us10: -2.466 / -1.82 becomes -3.199 / -2.06; us2: -1.412 / -1.28 becomes -1.867 / -1.44, with the series stamped one calendar day later as in the variant goldens; us10 and us2 come from a scratch replica of the original loop that reproduces the sp500 goldens exactly, trade counts and P&L). Recipe 27: 16 480 trades, net -11.553, SR -2.14 becomes 16 230, -14.247, -2.23 (goldens `27`, `27@BUG-028`). The fix removes a look-ahead that flattered the strategy.
 
 ### BUG-029 - the overlay posts limit orders against the trend
-**Location:** `chapter27.py:112-178` (`calculate_orders_given_forecast_and_positions_and_overlay`); AFTS chapter 27.
-**Symptom:** With the forecast zeroed (mean reversion disagrees with the EWMAC sign) the function still posts a buy and a sell limit around the current position, so positions are opened against the trend; the next bar the position is "not of the trend's sign" and the function closes it with a market order. Measured on sp500 (recipe 27 with BUG-028 fixed, replica): 6 620 of 16 230 order decisions are such closures (6 686 of 16 480 as written, counting market closes triggered by the first branch); net -14.247, SR -2.23.
+**Location:** `chapter27.py:112-176` (`calculate_orders_given_forecast_and_positions_and_overlay`); AFTS chapter 27.
+**Symptom:** With the forecast zeroed (mean reversion disagrees with the EWMAC sign) the function still posts a buy and a sell limit around the current position, so positions are opened against the trend; the next bar the position is "not of the trend's sign" and the function closes it with a market order. Measured on sp500 with the replica (counting the market orders posted by the first branch, which close a position against the trend): 6 620 closing market orders against 16 230 trades with BUG-028 fixed (net -14.247, SR -2.23), and 6 686 against 16 480 trades as written (net -11.553, SR -2.14).
 **Intended behaviour:** The overlay is meant to trade mean reversion only in the trend's direction: the same function closes any position against the trend at its start.
 **Root cause:** The limit orders are not filtered by the direction of the position they would create.
 **Resolution:** confirmed (fixed by Task 5)
 **Fix location:** `afts3.backtest.event.mean_reversion.mr_orders_with_overlays` drops orders whose resulting position is opposite to the trend (a resulting position of 0 is allowed); test `test_overlay_never_posts_order_against_trend` (Task 5). The variant golden `27@BUG-028+BUG-029` drops limit orders with `position + qty != 0` and `sign(position + qty) != ewmac_sign`.
-**Effect on results:** sp500: 16 230 trades, net -14.247, SR -2.23 becomes 3 129 trades, net -0.586, SR -0.61 (both with BUG-028 fixed; us10 -26.489 / -2.56 becomes -0.742 / -1.05; us2 -12.399 becomes -0.604 / -0.88, replica). The strategy still loses money.
+**Effect on results:** sp500: 16 230 trades, net -14.247, SR -2.23 becomes 3 129 trades, net -0.586, SR -0.61 (both with BUG-028 fixed, the series stamped one calendar day later; us10 -26.489 / -2.56 becomes -0.742 / -1.05 and us2 -12.399 / -2.30 becomes -0.604 / -0.88, from the replica, which reproduces the sp500 goldens exactly; the replica posts no orders on bars with coinciding limits (BUG-030) so that us2 runs). The strategy still loses money.
 
 ### BUG-030 - coinciding limits crash the simulator
-**Location:** `chapter26.py:350-393` (`calculate_orders_given_forecast_and_positions`: buy and sell limits rounded to the tick), `chapter26.py:514-536` (`fill_list_of_orders` raises "Impossible for multiple trades to be filled at a given level!"), `chapter27.py:143-178`; AFTS chapters 26 and 27.
+**Location:** `chapter26.py:350-393` (`calculate_orders_given_forecast_and_positions`: buy and sell limits rounded to the tick), `chapter26.py:514-536` (`fill_list_of_orders` raises "Impossible for multiple trades to be filled at a given level!"), `chapter27.py:143-176`; AFTS chapters 26 and 27.
 **Symptom:** When the tick is coarse against the spacing between position levels (us2: tick 1/256 against a level spacing of 0.014 price points on average, less with the overlay attenuation), the buy and sell limits round to the same price, both fill and the script raises (us2 with overlays, 2020-10-12 18:00, both limits at 108.93359375). Replica count: 314 such bars for us2 as written in chapter 27, 363 and 369 with BUG-028 and BUG-028+BUG-029 fixed; 0 for sp500 and us10.
 **Intended behaviour:** At most one fill per bar; two orders at one level are an error of the order logic, not a state to reach.
 **Root cause:** No check after rounding.
@@ -458,7 +459,7 @@ Share of days the final combined forecast sits at +-20 (non-NaN days): recipe 17
 **Fix location:** `afts3.trading.costs.deflated_cost_per_contract`, behaviour kept; covered by `tests/unit/test_costs.py::test_deflated_costs_scale_with_vol`.
 **Effect on results:** None by default. In chapter 25 the same deflation feeds the optimiser's cost penalty and so changes trading decisions, not only reported costs: see NOTE-015.
 
-**Chapter 26 (`chapter26.py:600-630`, `calculate_perc_returns_from_trade_list`):** the same `calculate_perc_returns_with_costs` is used on the trades, so the commission of each fill is deflated by `vol_t / vol_last`. Kept; the golden harness leaves the unshifted vol object for the deflation also in the BUG-028 variants (the vol is a `standardDeviation` Series subclass, which must not be replaced).
+**Chapter 26 (`chapter26.py:600-628`, `calculate_perc_returns_from_trade_list`):** the same `calculate_perc_returns_with_costs` is used on the trades, so the commission of each fill is deflated by `vol_t / vol_last`. Kept; the golden harness leaves the unshifted vol object for the deflation also in the BUG-028 variants (the vol is a `standardDeviation` Series subclass, which must not be replaced).
 
 ### NOTE-002 - carry calendar differs from price calendar
 **Location:** `*_carry.csv` vs `*.csv` data; `chapter10.py:173-180` (`ann_carry.ffill() / ann_price_vol.ffill()`); AFTS chapter 10.
@@ -648,7 +649,7 @@ on gives 1.27 for six rules.
 **Effect on results:** Positions and every return series match the goldens (positions exactly, returns within 4e-15). One statistic differs: `quant_ratio_upper` in `25-costs-buffering`, aggregate 2.0057 in the golden and 1.9862 in the port (sp500 2.4947 vs 2.0887, us2 2.7575 vs 2.4555). The original's dust positions (about 1e-14 contracts) give returns of about 1e-19 on flat days, which `demeaned_remove_zeros` does not treat as zero (33 extra days in the aggregate), while the port's exact whole contracts give exact zeros; with the golden's values below 1e-15 set to zero its ratios equal the port's. No other stat differs (recipe `25` and the unrounded group match; `quant_ratio_lower` is BUG-001). `test_recipe_matches_original[25-costs-buffering]` in `tests/regression/test_recipes_ch25.py` therefore skips that stat for this recipe (`SKIP_PER_RECIPE`), and `test_quant_ratio_matches_golden_without_rounding_dust` checks the ratios of the aggregate and every instrument against the dust-free golden.
 
 ### NOTE-020 - the bar's orders are stamped one bar late
-**Location:** `chapter26.py:271-310` (`calculate_trades_for_instrument`); AFTS chapter 26.
+**Location:** `chapter26.py:271-313` (`calculate_trades_for_instrument`); AFTS chapter 26.
 **Symptom:** At bar t the "current" price is the previous bar's (`get_row_of_series_before_date`); orders decided on it are filled at the next iteration at price t (the previous bar's price relative to that iteration) but the fill carries the stamp of the bar after. The last bar is never used.
 **Intended behaviour:** Orders decided on one price and tested against the next.
 **Root cause:** Method choice; only the stamp is late (month buckets of the statistics and the cost deflator).
@@ -657,7 +658,7 @@ on gives 1.27 for six rules.
 **Effect on results:** None.
 
 ### NOTE-021 - P&L exists only on trade dates
-**Location:** `chapter26.py:600-630` (`calculate_perc_returns_from_trade_list` into `chapter5.calculate_perc_returns_with_costs`); AFTS chapter 26.
+**Location:** `chapter26.py:600-628` (`calculate_perc_returns_from_trade_list` into `chapter5.calculate_perc_returns_with_costs`); AFTS chapter 26.
 **Symptom:** Returns are computed on the series of trades, marked at the trade prices: the first trade's commission is never charged (NaN), the position after the last trade is never marked, and `Natural` statistics would treat a trade as a business day. Percentages are of fixed capital, so losses can exceed 100%.
 **Intended behaviour:** None stated; the script only builds the series.
 **Root cause:** Simplification of the example.
@@ -685,7 +686,7 @@ on gives 1.27 for six rules.
 
 ### NOTE-024 - the data end and are sparse
 **Location:** `data/prices/daily`, `data/prices/hourly`; AFTS chapters 26 and 27.
-**Symptom:** SP500_micro and US10 daily data end on 2022-09-30 and the hourly data on 2022-11-03: the equilibrium freezes for the last month (65 trades for sp500 recipe 26 as written, 66 with BUG-028 fixed, 123 for recipe 27). Before 2018-03 the hourly data is sparse (a few prices per day), so fills are tested only a few times a day.
+**Symptom:** SP500_micro and US10 daily data end on 2022-09-30 and the hourly data on 2022-11-03: the equilibrium freezes for the last month (65 trades for sp500 recipe 26 as written, 66 with BUG-028 fixed, 123 for recipe 27). The hourly data is sparse in the first years, so fills are tested only a few times a day: median prices per day (measured) sp500 3 before 2018-03-12 and 18 after (2018-2020: 19, 2021-22: 8); us10 4 before and 8 after, but its jump comes in 2019 (22 prices a day) and it is back to 8 from 2020; us2 4 before and 8 after (2018-2019: 19, from 2020: 8). us2 daily data run to 2022-11-03, the end of the hourly data.
 **Intended behaviour:** n/a.
 **Root cause:** The data files.
 **Resolution:** kept
@@ -699,7 +700,28 @@ on gives 1.27 for six rules.
 **Root cause:** Method choice.
 **Resolution:** kept
 **Fix location:** `afts3.backtest.event.mean_reversion.mr_orders` (same rule).
-**Effect on results:** 34 such fills for sp500 recipe 26 as written, 37 with BUG-028 fixed (replica: a limit fill that raises the absolute position above twice the average position).
+**Effect on results:** counting a limit fill that increases the absolute position to more than 2 x (the average position the bar saw) + 0.5 (twice the average position is the position at the +-20 cap): 34 fills for sp500 recipe 26 as written and 37 with BUG-028 fixed (replica that reproduces the golden exactly; recomputed for this entry).
+
+### NOTE-026 - the time of day of the daily price varies
+**Location:** `data/prices/daily`, `data/prices/hourly` (SP500_micro, US10, US2); AFTS chapters 26 and 27.
+**Symptom:** For each instrument and year, the hour of day whose hourly price is closest to the same date's daily price (median absolute gap over days, hours with at least 30 days), and the correlation of the daily price change with the change of the same day's last hourly price and with the previous day's:
+
+| Year | sp500 hour (gap) same / prev | us10 hour (gap) same / prev | us2 hour (gap) same / prev |
+|---|---|---|---|
+| 2014 | 17 (3.1) 0.68 / -0.03 | 18 (0.055) 0.75 / -0.11 | 17 (0.008) 0.78 / -0.05 |
+| 2016 | 17 (3.9) 0.68 / -0.05 | 17 (0.070) 0.84 / 0.02 | 17 (0.012) 0.78 / 0.02 |
+| 2018 | 22 (4.0) 0.53 / 0.48 | 23 (0.0) 0.75 / -0.07 | 19 (0.010) 0.50 / 0.38 |
+| 2019 | 04 (2.5) 0.41 / 0.46 | 23 (0.0) 0.66 / 0.29 | 04 (0.010) 0.44 / 0.45 |
+| 2020 | 07 (5.5) 0.32 / 0.61 | 21 (0.031) 0.54 / 0.27 | 19 (0.004) 0.48 / 0.43 |
+| 2021 | 21 (0.0) 1.00 / -0.08 | 21 (0.0) 0.99 / -0.02 | 21 (0.0) 0.96 / -0.09 |
+| 2022 | 21 (0.0) 1.00 / 0.03 | 21 (0.0) 0.99 / 0.01 | 21 (0.0) 1.00 / 0.07 |
+
+(2013, 2015 and 2017 are in line with 2014 and 2016: best hour 15-18. Hour of day as stamped in the files; the hourly feed has only one to five prices a day before 2018, so the earlier hours are weak evidence.) Measured with `chapter1.pd_readcsv`-read data as in the goldens, scratch script, last price per instrument hour and day.
+**Intended behaviour:** n/a (data property).
+**Root cause:** The daily file and the hourly file come from different sources and sampling times; the daily price is the last hourly price of the day in 2021-22 and otherwise some other time (a morning price for sp500 in 2019-20).
+**Resolution:** kept
+**Fix location:** n/a. It shapes BUG-028: the look-ahead of the original is smaller for sp500 in 2018-20 (a morning price) than in 2021-22 (the last hourly price of the day), and the fix (known from the next midnight) is the same causal rule for every year.
+**Effect on results:** None by itself; it is why the BUG-028 fix is conservative in some years.
 
 ### MIG-001 - pandas-3 migrations (group)
 **Location:** throughout `legacy/afts_original/`.
