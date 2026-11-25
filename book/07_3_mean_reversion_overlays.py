@@ -202,7 +202,7 @@ raw_sign = np.sign(
 )
 hourly_sign = align_to_index(values["trend_sign"], index)
 hourly_forecast = mr_forecast(hourly, values["equilibrium"], values["price_vol"])
-print("\ndaily rows of the trend sign:", len(raw_sign), "| NaN rows (dropped):", int(raw_sign.isna().sum()))
+print("\ndaily rows of the trend sign:", len(raw_sign), "| NaN rows (dropped), dates:", [d.date().isoformat() for d in raw_sign.index[raw_sign.isna()]], "| first daily row:", raw_sign.index[0].date())
 print("hourly bars before the first known sign (no order is posted there):", int(hourly_sign.isna().sum()))
 shares = hourly_sign.value_counts(normalize=True).round(3).to_dict()
 print("share of hourly bars with trend sign +1, -1, 0:", shares.get(1.0, 0.0), shares.get(-1.0, 0.0), shares.get(0.0, 0.0))
@@ -212,12 +212,13 @@ print("share of hourly bars where the mean-reversion forecast has the opposite s
 # %% [markdown]
 # With the NaN row kept, the bar of 4 January meets a missing value and an order function that checks its inputs posts nothing; with the
 # row dropped first, it carries the last known sign. The package drops, and the notebook does the same, so a missing day in the daily
-# data never switches the strategy off. (The NaN rows of the real series are the few at the start, where the slow average has no history.)
+# data never switches the strategy off. (The dates of the NaN rows of the real series are printed above, next to the first daily row.)
 #
 # The last two printed numbers are the point of the overlay: in the bars the trend sign exists, the mean-reversion forecast
 # has the **opposite** sign to the trend in more than half of them, so the overlay zeroes the forecast in most of the sample. That is
-# not an accident: a price above its recent average is, more often than not, in an uptrend, and the mean-reversion rule then says "sell".
-# The rule only trades against a trend when it is a **pullback** inside the trend.
+# not necessarily an accident. One reading, which we did not test: in an uptrend the price is more often above its recent average than below it,
+# and the mean-reversion rule then says "sell", against the trend sign; this sample is mostly rising (see the share of $+1$ above). What the overlay keeps are the
+# bars where the two agree: in an uptrend, those where the price has dipped **below** its equilibrium.
 
 # %%
 window = slice("2019-03-04", "2019-03-22")
@@ -309,7 +310,8 @@ ladder.round(2)
 # %% [markdown]
 # ### The order rules, in order
 #
-# `mr_orders_with_overlays` (and the original) decide in this order:
+# `mr_orders_with_overlays` decides in this order (the original's `calculate_orders_given_forecast_and_positions_and_overlay` has rule 2 and the market-or-limits part of rule 4;
+# rules 1 and 3, and the last two filters of rule 4, are the package's):
 #
 # 1. A missing or non-finite input, or a non-positive vol, average position or attenuation: no order (BUG-031, 07.1).
 # 2. A position that is not of the trend's sign (any position when the sign is zero): **one market order that closes it**.
@@ -318,7 +320,8 @@ ladder.round(2)
 #    wanted position is more than one contract away, else the two limits). **Then the package drops every order whose resulting position
 #    would be against the trend** (a resulting position of zero is allowed), and then drops a pair of limits that coincide after rounding.
 #
-# Rule 4's last two filters are not in the original: BUG-029 and BUG-030. The original posts both limits whatever they would lead to.
+# The original has no input check (BUG-031), so with a zero sign and a flat position it goes on to post limits (rule 3 is the package's), and it posts both limits whatever
+# they would lead to (BUG-029) or round to (BUG-030).
 # Below, the notebook's own function has a switch for the first of them.
 
 # %% [markdown]
@@ -458,13 +461,18 @@ _checks.check_close(spread_dollars, _contracts * EX3["spread"] * EX3["multiplier
 # ### The overlay order function, written here
 #
 # We write the overlay order function in the notebook with three switches: `trend` (the trend filter and the trend-based close),
-# `atten` (the attenuation) and `filter_new` (BUG-029's filter on new orders). With every switch on it should be recipe 27; with
+# `atten` (the attenuation), `filter_new` (BUG-029's filter on new orders) and `drop_coinciding` (BUG-030's check). With every switch on it should be recipe 27; with
 # `trend` and `atten` off it should be recipe 26. The same ladder, market-order and coinciding-limit rules are used in every
 # variant, so the variants differ only in the switches. The check is made against the library's own result, trade for trade.
 
 # %%
 def overlay_orders(
-    bar: Bar, tick_size: float, trend: bool = True, atten: bool = True, filter_new: bool = True
+    bar: Bar,
+    tick_size: float,
+    trend: bool = True,
+    atten: bool = True,
+    filter_new: bool = True,
+    drop_coinciding: bool = True,
 ) -> ListOfOrders:
     """The overlay order function, in the notebook's own copy, with a switch for each overlay."""
     seen = bar.values
@@ -496,7 +504,7 @@ def overlay_orders(
         orders = [o for o in orders if held + o.qty == 0 or np.sign(held + o.qty) == sign]
     buys = [o.limit_price for o in orders if o.qty > 0]
     sells = [o.limit_price for o in orders if o.qty < 0]
-    if buys and sells and max(buys) >= min(sells):  # BUG-030: coinciding limits are not posted
+    if drop_coinciding and buys and sells and max(buys) >= min(sells):  # BUG-030: coinciding limits are not posted
         orders = []
     return ListOfOrders(orders)
 
@@ -610,6 +618,7 @@ if GOLDEN.exists():
         and bool(np.allclose(original_price["value"].to_numpy(), no_filter.trades["price"].to_numpy()))
     )
     print("the run without the filter equals the original with BUG-028 fixed (golden master, stamps, sizes, prices):", same)
+    assert same
 else:
     print("golden master not found in this checkout; skipping the comparison")
 print("trades without the filter:", len(no_filter.trades), "| with it (recipe 27):", len(runs["27: both overlays"].trades))
@@ -651,8 +660,8 @@ def opposing_analysis(prepared, run: Run, values_used: dict[str, pd.Series]) -> 
         ),
         "gross P&L of the intervals in which an opposing position was held (share of capital)": float(gross_by_fill[against].sum()),
         "gross P&L of all other intervals (share of capital)": float(gross_by_fill[~against].sum()),
-        "opening fills: paid beyond the price tested (share of capital)": float(paid[opening].sum()),
-        "opening fills: median points per contract paid beyond the price tested": float(
+        "opening fills (the fill just before each closing fill; approximate where a position was built in several fills): paid beyond the price tested (share of capital)": float(paid[opening].sum()),
+        "opening fills (same approximation): median points per contract paid beyond the price tested": float(
             (np.sign(trades["qty"]) * (trades["price"] - tested))[opening].median()
         ),
     }
@@ -729,7 +738,7 @@ plt.show()
 # %% [markdown]
 # ### BUG-030: a tick coarser than the ladder (US 2-year note)
 #
-# The US 2-year note has a very small tick (the table of settings printed above for the S&P 500 micro has its own; the notes' ticks are in `MEAN_REVERSION_SETTINGS`) but the spacing of the ladder can be smaller still: the position
+# The US 2-year note has a very small tick (each instrument's is in `MEAN_REVERSION_SETTINGS`), but the spacing of the ladder can be smaller still: the position
 # levels are close together for a low price vol and a large average position, and closer again when the attenuation is above one. Then
 # two neighbouring rungs, the buy limit at $P_a(n+1)$ and the sell limit at $P_a(n-1)$ (two spacings apart), **round to the same price**.
 # The original's fill rule fills a buy limit when the price is at or below it and a sell limit when the price is at or above it, so a
@@ -763,8 +772,9 @@ pd.DataFrame(
 
 # %% [markdown]
 # The S&P 500 micro future never has two spacings under a tick, so its recipes were never affected; the US 2-year note does on a share of
-# bars. Now the bars themselves. We run the **package's** strategy on the 2-year note (so coinciding pairs are not posted) with a recording
-# wrapper that computes the exact and the rounded prices of the two limits at every bar and keeps the bars where they coincide.
+# bars. Now the bars themselves. We run the **package's** strategy on the 2-year note (so its coinciding pairs are not posted and the run completes) and, at every
+# bar, ask a second question of the notebook's copy with the original's rules (`filter_new=False`, `drop_coinciding=False`): would it post a buy and a sell limit that coincide
+# or cross after rounding? Only those bars are kept. The path through the data is the package's, not the original's, so the positions differ from what the original would hold.
 
 # %%
 us2_settings, us2 = prepare("US2")
@@ -774,15 +784,25 @@ coinciding = []
 
 
 def watching(bar: Bar) -> ListOfOrders:
-    """The package's order function, recording the bars where the rounded limits coincide."""
-    seen = bar.values
-    center, vol, average, att = (seen[k] for k in ("equilibrium", "price_vol", "average_position", "attenuation"))
-    if all(np.isfinite(x) for x in (center, vol, average, att)) and vol > 0 and average > 0 and att > 0:
-        buy_exact = limit_price(bar.position + 1, center, vol, average, att)
-        sell_exact = limit_price(bar.position - 1, center, vol, average, att)
-        buy, sell = round_to_tick(buy_exact, us2_settings.tick_size), round_to_tick(sell_exact, us2_settings.tick_size)
-        if buy >= sell:
-            coinciding.append(dict(date=bar.date, held=bar.position, price=bar.price, attenuation=att, buy_exact=buy_exact, sell_exact=sell_exact, buy_limit=buy, sell_limit=sell))
+    """The package's order function, recording the bars where the original's rules would post a coinciding pair."""
+    original = overlay_orders(bar, us2_settings.tick_size, filter_new=False, drop_coinciding=False)
+    buys = [o.limit_price for o in original if o.order_type is OrderType.LIMIT and o.qty > 0]
+    sells = [o.limit_price for o in original if o.order_type is OrderType.LIMIT and o.qty < 0]
+    if buys and sells and buys[0] >= sells[0]:
+        seen = bar.values
+        center, vol, average, att = (seen[k] for k in ("equilibrium", "price_vol", "average_position", "attenuation"))
+        coinciding.append(
+            dict(
+                date=bar.date,
+                held=bar.position,
+                price=bar.price,
+                attenuation=att,
+                buy_exact=limit_price(bar.position + 1, center, vol, average, att),
+                sell_exact=limit_price(bar.position - 1, center, vol, average, att),
+                buy_limit=buys[0],
+                sell_limit=sells[0],
+            )
+        )
     return mr_orders_with_overlays(bar, us2_settings.tick_size)
 
 
@@ -792,17 +812,17 @@ position_of = us2_index.get_indexer(bars["date"]) + 1
 bars["price at the next bar"] = [us2.hourly_price.iloc[i] if i < len(us2_index) else np.nan for i in position_of]
 both_fill = bars[(bars["price at the next bar"] <= bars["buy_limit"]) & (bars["price at the next bar"] >= bars["sell_limit"])]
 print("US2 with the package completes:", len(us2_trades), "trades")
-print("bars where the rounded buy and sell limits coincide or cross:", len(bars), "| of them equal:", int((bars["buy_limit"] == bars["sell_limit"]).sum()))
-print("of those, bars where the next price would fill both (the original would raise there):", len(both_fill))
+print("bars where the original's rules post a buy and a sell limit that coincide or cross after rounding:", len(bars), "| of them equal:", int((bars["buy_limit"] == bars["sell_limit"]).sum()))
+print("of those, bars where the next price fills both limits (the original raises there):", len(both_fill))
+assert len(both_fill) > 0
 both_fill.head(1).T
 
 # %% [markdown]
 # Read the first bar of the last table: the two **exact** prices differ (look at `buy_exact` and `sell_exact`), but rounded to the tick they are
 # the same number, and the price at the next bar sits exactly on that level, so the original's fill rule would fill both. The original
 # would stop at the first such bar it reached; its own path through the data is not ours (its positions differ), so the stamp is not the
-# bug log's, but the level and the mechanism are the same kind of bar. The fix, which the package applies, is to post nothing when the limits coincide. The
-# strategy then runs to the end of the data, as the first line above shows. Note what the fix does **not** do: it does not say
-# anything about whether the 2-year note result is good. It only lets the run finish.
+# bug log's, but the mechanism is the same. The fix, which the package applies, is to post nothing when the limits coincide, and the
+# strategy then runs to the end of the data, as the first line above shows. It does not say anything about whether the 2-year note result is good: it only lets the run finish.
 
 # %% [markdown]
 # ## Experiment: which overlay does what?
@@ -890,8 +910,8 @@ table.T.round(3)
 # - **The version without the filter on new orders** is the BUG-029 version. Its gross and net losses are far larger than any other
 #   row's. The row "paid beyond the price tested" is where most of it sits, and the what-if net next to it shows the size of the rest: with the marketable
 #   limits filled at the price tested, this version is no longer catastrophic (asserted below: its what-if net is better than recipe 26's what-if net and worse than recipe 27's).
-#   So most of the loss BUG-029 caused **as the original runs it** is the fill rule of NOTE-023 applied to the extra limits; the churn itself
-#   is a smaller loss, and the filter still improves on it.
+#   In this sample, then, most of the loss BUG-029 caused **as the original runs it** goes away under the relaxed fill rule of NOTE-023; the churn itself
+#   is a smaller loss, and the filter still improves on it. The what-if reprices every marketable-limit fill of a run, not only the extra ones, so it is not a clean split of the loss into "fill rule" and "churn".
 #
 # **One plausible reason, not tested:** the trend filter removes the trades in which mean reversion fights a trend, and in this sample (07.2 measured
 # the move after a fill) those are trades that lose. The experiment does not isolate that; it compares two runs.
@@ -922,7 +942,7 @@ draws = rng.integers(0, n_months, size=(5000, n_months))
 gap = common["27: both overlays"].to_numpy() - common["26: no overlay"].to_numpy()
 resampled = gap[draws].sum(axis=1)
 low, high = np.quantile(resampled, [0.05, 0.95])
-print(f"months: {n_months} ({years:.1f} years)")
+print(f"months: {n_months} ({years:.1f} years) | resamples drawn: {len(draws)}")
 print(f"total net difference, recipe 27 minus recipe 26: {gap.sum():.3f}; resampled 5%-95% range: {low:.3f} to {high:.3f}")
 print("share of resamples in which recipe 27 beats recipe 26:", round(float((resampled > 0).mean()), 3))
 by_year = pd.DataFrame({name: run.perc.groupby(run.perc.index.year).sum() for name, run in runs.items() if name in ("26: no overlay", "27: both overlays")})
@@ -933,7 +953,7 @@ noise.round(3)
 # %% [markdown]
 # Read the printout. The approximate standard error of each Sharpe ratio is as large as, or larger than, the gap between neighbouring variants' ratios
 # (for example between recipe 26 and the vol overlay alone), and that formula is the optimistic one: those gaps cannot be told from noise.
-# The gap between recipe 27 and recipe 26 is larger. In this sample it is positive in the resampled months every time and in most calendar years (the years table follows), so within these
+# The gap between recipe 27 and recipe 26 is larger. In this sample it is positive in every resample drawn (their number is printed; the printed share is the fraction in which 27 beats 26) and in most calendar years (the years table follows; it uses each run's whole sample, so 2013 and 2022 are partial years, and it does not use the common months), so within these
 # data the improvement is not a few lucky months. Two cautions stop it from being a finding. First, resampling months can only show that the gap is steady **inside this one
 # history**: it says nothing about another history or another instrument. Second, a version that trades much less loses less when it loses on every trade
 # (07.2's lesson on `com`): the net per trade column is the fairer one to read, and every entry in it is negative. Treat the comparison as a description of one instrument and one
@@ -950,7 +970,7 @@ by_year.round(3)
 # The chapter's script runs the S&P 500 micro future only; its settings dictionary also holds the 10-year and 2-year notes. The table runs every
 # version we have met in Part VII on all three, on **the same** lagged inputs (BUG-028 fixed), and, for the S&P 500 micro, adds the
 # original's own outputs read from the golden masters (the daily values on their own date, and in the last rows BUG-028 and BUG-029 fixed one by one).
-# Net return is the sum of returns on fixed capital; "lowest cumulative" is the lowest the cumulative return reached, so a number below minus one is a loss
+# Net return is the sum of returns on fixed capital over the instrument's whole sample (its "months" column); the "common months" columns use only the months after the last of that instrument's rows has a first return, so the rows of one instrument are compared on the same sample (NOTE-017); "lowest cumulative" is the lowest the cumulative return reached, so a number below minus one is a loss
 # of more than the starting capital (NOTE-021).
 
 # %%
@@ -967,34 +987,54 @@ def summary(prepared, trades: pd.DataFrame, perc: pd.Series) -> dict[str, float]
     }
 
 
-def golden_row(name: str) -> dict[str, float] | None:
-    """A row from a golden master of the original script (SP500_micro), or None if the fixture is missing."""
+def golden_series(name: str) -> tuple[pd.DataFrame, pd.Series] | None:
+    """Trades and returns from a golden master of the original script (SP500_micro), or None if the fixture is missing."""
     folder = Path(afts3.__file__).resolve().parents[2] / "tests" / "fixtures" / "golden" / name
     if not folder.exists():
         return None
     qty = pd.read_parquet(folder / "trade_qty__sp500.parquet")
     perc = pd.read_parquet(folder / "perc_return__sp500.parquet").set_index("date")["value"]
-    return summary(None, pd.DataFrame({"qty": qty["value"].to_numpy()}), perc)
+    return pd.DataFrame({"qty": qty["value"].to_numpy()}), perc
 
 
-rows = {}
+# every row first as (instrument, version, trades, returns); the common months of an instrument start after the last of its rows has a first return (NOTE-017)
+series = []
 for name, label in (("26", "26 as the original runs it"), ("27", "27 as the original runs it"), ("27@BUG-028", "27, BUG-028 fixed only")):
-    row = golden_row(name)
-    if row is not None:
-        rows[(CODE, label)] = row
-unfixed = {}
+    golden = golden_series(name)
+    if golden is not None:
+        series.append((CODE, label, *golden))
 for code in MEAN_REVERSION_SETTINGS:
     cfg, prepared = (settings, inputs) if code == CODE else prepare(code)
     vals = values if code == CODE else overlay_values(prepared)
     plain = run_mean_reversion(prepared)
     over = run_mean_reversion(prepared, overlays=True)
     notebook_copy = run_variant(prepared, vals, filter_new=False)
-    rows[(code, "26 (BUG-028 fixed)")] = summary(prepared, plain.trades, plain.perc_return)
-    rows[(code, "27 without the filter on new orders (BUG-029)")] = summary(prepared, notebook_copy.trades, notebook_copy.perc)
-    rows[(code, "27 (package, BUG-028 and BUG-029 fixed)")] = summary(prepared, over.trades, over.perc_return)
+    series.append((code, "26 (BUG-028 fixed)", plain.trades, plain.perc_return))
+    series.append((code, "27 without the filter on new orders (BUG-029)", notebook_copy.trades, notebook_copy.perc))
+    series.append((code, "27 (package, BUG-028 and BUG-029 fixed)", over.trades, over.perc_return))
+starts = {}
+for code in MEAN_REVERSION_SETTINGS:
+    first = max(perc.dropna().index[0] for c, _, _, perc in series if c == code)
+    starts[code] = (first + pd.offsets.MonthBegin(1)).normalize()
+rows = {}
+for code, label, trades, perc in series:
+    row = summary(None, trades, perc)
+    common = perc.loc[starts[code]:]
+    row["net, common months"] = float(common.sum())
+    row["monthly SR, common months"] = calculate_stats(common, Frequency.MONTH)["sharpe_ratio"]
+    rows[(code, label)] = row
+print("common months start:", {code: day.date() for code, day in starts.items()})
+golden_unfiltered = golden_series("27@BUG-028")
+if golden_unfiltered is not None:
+    assert np.isclose(float(golden_unfiltered[1].sum()), rows[(CODE, "27 without the filter on new orders (BUG-029)")]["net return"])
 wrap = pd.DataFrame(rows).T
 wrap.index.names = ["instrument", "version"]
 assert (wrap["net return"] < 0).all()
+if (CODE, "26 as the original runs it") in wrap.index:
+    # the look-ahead flatters the original, on the whole sample and on the common months
+    for column in ("net return", "net, common months"):
+        assert wrap.loc[(CODE, "26 as the original runs it"), column] > wrap.loc[(CODE, "26 (BUG-028 fixed)"), column]
+        assert wrap.loc[(CODE, "27 as the original runs it"), column] > wrap.loc[(CODE, "27, BUG-028 fixed only"), column]
 print("every row loses money:", bool((wrap["net return"] < 0).all()), "| rows with a cumulative return below minus one:", int((wrap["lowest cumulative"] < -1).sum()), "of", len(wrap))
 wrap.round(3)
 
@@ -1010,7 +1050,7 @@ wrap.round(3)
 # - The overlay as the original runs it loses far more than no overlay at all (BUG-029); with the missing filter added it loses much less than recipe
 #   26 on all three instruments. That is a statement about this sample: the noise section showed the gap is steady inside one history, which does not make it a
 #   result for another. For the S&P 500 micro the golden row "27, BUG-028 fixed only" and the notebook's own unfiltered run agree.
-# - Most of the unfiltered overlay's loss is the fill rule (NOTE-023): the what-if columns of the experiment table show it for the S&P 500 micro.
+# - In this sample, and by the what-if of the experiment table (which reprices **all** the marketable-limit fills of a run, not only the extra limits, so it is not a clean split between the fill rule and the churn), most of the unfiltered overlay's loss goes away when those fills are made at the price tested: the fill rule of NOTE-023 matters a great deal here.
 # - Where the line "lowest cumulative" is below minus one, the backtest lost more than the starting capital and went on trading
 #   with money an account would not have had (NOTE-021): the table counts those rows in its printed line.
 #
@@ -1036,7 +1076,7 @@ wrap.round(3)
 # ## Pitfalls
 #
 # - **A zero forecast is not "no orders".** The original still posts limits around the position when the forecast is zeroed, so positions open against
-#   the trend and are closed by a market order (BUG-029); the loss is mostly the limits filled at their own price when the market was far away (NOTE-023).
+#   the trend and are closed by a market order (BUG-029); in this sample the loss is largely limits filled at their own price when the market was far away (NOTE-023); the what-if of the experiment table reprices all marketable-limit fills, so the split is not clean.
 # - **A pair of limits can coincide after rounding** when the tick is coarse against the spacing of the ladder; the original stops with an error
 #   (BUG-030). Check that the prices of an order list differ before filling it.
 # - **A daily sign with a NaN row** is a missing value to a bar that looks it up unless the NaN rows are dropped first: dropped, the bar carries the last known value.
@@ -1052,10 +1092,10 @@ wrap.round(3)
 # - The trend sign zeroes a mean-reversion forecast that disagrees with it and closes a position against it with a market order; the attenuation multiplies the forecast and
 #   widens or narrows the **limit-price ladder** by dividing its spacing by the attenuation.
 # - **BUG-029:** the original still posts both limits when the forecast is zeroed, creating **opposing-trend round trips**; the notebook's copy without the filter reproduces
-#   the original (BUG-028 fixed) and measures their count and cost. Most of the loss is limits filled at their own price when the market was far away (NOTE-023); a filter on
+#   the original (BUG-028 fixed) and measures their count and cost. In this sample, by the what-if (which reprices all marketable-limit fills, so not a clean split), most of the loss is limits filled at their own price when the market was far away (NOTE-023); a filter on
 #   new orders removes the round trips.
 # - **BUG-030:** with a coarse tick, **coinciding limits** round to one price and the original raises; the package does not post them.
-# - Of the overlays, the trend filter takes most of the trades and most of the loss away; the vol overlay on its own moves the result less, by an amount inside the noise. Every version still loses money,
+# - Of the overlays, the trend filter takes most of the trades and most of the loss away; the vol overlay on its own moves the result less, by an amount we cannot clearly distinguish from noise. Every version still loses money,
 #   and the comparison of any two versions is a comparison inside one instrument and one history.
 # - Losses above 100 per cent of **fixed capital** (NOTE-021) mean the account would have been closed. Data from the next midnight (**known from the next midnight**) is what keeps the daily inputs causal.
 #

@@ -145,7 +145,7 @@ number in brackets is the notebook where the term is introduced.
 - **Normalised volatility**: volatility divided by its own rolling 2500-day mean; 1 means normal for this market. (05.2)
 - **Notional capital**: cash equal to the notional value of a position, so there is no leverage. (01.2)
 - **Notional value**: price × multiplier; the exposure one contract carries. (00.2)
-- **Opposing-trend round trip**: a position that the overlay strategy opens against the trend sign and closes again, in the original with a market order on the next bar (BUG-029); the filter on new orders removes it. (07.3)
+- **Opposing-trend round trip**: a position that the overlay strategy opens against the trend sign and closes again, in the original with a market order on the next bar (BUG-029); the filter on new orders removes almost all of them. (07.3)
 - **Optimal position**: the position a strategy would ideally hold today, before buffering. (03.5)
 - **Order function**: the function an event loop calls at each bar, with the stamp, price, position and daily values, to get the orders for the next stamp. (07.1)
 - **Overfitting**: tuning a strategy so closely to past data that it fits noise instead of a real pattern. (00.4)
