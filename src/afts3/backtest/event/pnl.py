@@ -3,6 +3,7 @@
 P&L from the trades of the event simulator (chapter 26).
 """  # noqa: E501
 
+import numpy as np
 import pandas as pd
 
 from afts3.backtest.event.orders import Trade
@@ -46,12 +47,21 @@ def perc_returns_from_trades(
     row is NaN (its commission is never charged), the position after the last
     trade is never marked, and the costs are those of
     ``perc_returns_with_costs`` (deflated by the final vol; NOTE-001, NOTE-021).
-    No trade gives an empty float series.
+    No trade gives an empty float series. A final vol in price terms that is
+    missing, zero, negative or infinite (a bad last daily price) is a
+    ``ValueError``: it would turn the costs into NaN, infinity or income.
 
     AFTS: ch26 · original: chapter26.calculate_perc_returns_from_trade_list
     """
     if trades.empty:
         return pd.Series(dtype="float64", index=pd.DatetimeIndex([]))
+    daily_vol = vol.daily_price_terms()
+    last = float(daily_vol.iloc[-1]) if len(daily_vol) else np.nan
+    if not (np.isfinite(last) and last > 0):
+        raise ValueError(
+            "the final daily vol in price terms (vol times the last daily price) "
+            f"deflates the commission and must be finite and positive, got {last!r}"
+        )
     return perc_returns_with_costs(
         trades["qty"].cumsum(),
         trades["price"],

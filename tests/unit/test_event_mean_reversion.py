@@ -1,4 +1,5 @@
 import math
+from fractions import Fraction
 
 import numpy as np
 import pandas as pd
@@ -100,6 +101,41 @@ def test_coinciding_limits_are_not_posted():
     assert len(orders) == 1 and orders[0].order_type == OrderType.MARKET
 
 
+def test_single_limit_left_by_the_cap_is_posted_even_if_pair_coincides():
+    # the coincidence check runs after the +-20 filter, as in the original: with
+    # tick 10 the pair (buy 5, sell 3 contracts) rounds to 90 at both levels, but
+    # the forecast 27.9 drops the buy, so the sell is posted
+    orders = mr_orders(bar(88.0, position=4), 10.0)
+    assert summary(orders) == [(OrderType.LIMIT, -1, 90.0)]
+    orders = mr_orders(bar(112.0, position=-4), 10.0)
+    assert summary(orders) == [(OrderType.LIMIT, 1, 110.0)]
+    # within +-20 both would remain and coincide: nothing
+    assert list(mr_orders(bar(100.0), 10.0)) == []
+
+
+def test_forecast_exactly_at_the_cap_keeps_both_limits():
+    # price_vol 9.3 makes the forecast exactly +-20.0 (no rounding error)
+    at_cap = mr_orders(bar(80.0, position=4, price_vol=9.3), TICK)
+    assert summary(at_cap) == [(OrderType.LIMIT, 1, 75.0), (OrderType.LIMIT, -1, 85.0)]
+    below = mr_orders(bar(120.0, position=-4, price_vol=9.3), TICK)
+    assert [(o.qty, o.limit_price) for o in below] == [(1, 115.0), (-1, 125.0)]
+    # a hair beyond drops the limit that adds to the position
+    assert [o.qty for o in mr_orders(bar(79.99, position=4, price_vol=9.3), TICK)] == [
+        -1
+    ]
+    assert [
+        o.qty for o in mr_orders(bar(120.01, position=-4, price_vol=9.3), TICK)
+    ] == [1]
+
+
+def test_trade_size_rounds_half_to_even():
+    # optimal position +-2.5 contracts exactly (np.round: banker's rounding)
+    up = mr_orders(bar(97.5, price_vol=9.3, average_position=10.0), TICK)
+    assert [(o.order_type, o.qty) for o in up] == [(OrderType.MARKET, 2)]
+    down = mr_orders(bar(102.5, price_vol=9.3, average_position=10.0), TICK)
+    assert [(o.order_type, o.qty) for o in down] == [(OrderType.MARKET, -2)]
+
+
 @pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
 @pytest.mark.parametrize("name", ["equilibrium", "price_vol", "average_position"])
 def test_no_orders_without_valid_inputs_non_finite(name, bad):
@@ -158,25 +194,24 @@ def test_run_trades_and_shapes():
     assert result.perc_return.iloc[1:].notna().all()
 
 
-def test_run_holds_position_over_missing_daily_values():
+def test_run_uses_last_known_daily_values_over_a_gap():
+    # the daily rows of 12 days are NaN: from the next day on the strategy keeps
+    # trading on the last known average position, equilibrium and vol
     daily, hourly = make_market()
     full = run(daily, hourly)
     gap = daily.copy()
     gap_days = gap.index[250:262]
     gap.loc[gap_days, :] = np.nan
     result = run(gap, hourly)
-    start, end = gap_days[0], gap_days[-1] + pd.Timedelta(days=1)
+    start, end = gap_days[2], gap_days[-1]
     inside = result.trades.loc[start:end]
-    # the strategy keeps trading on the last known values and never on NaN
-    assert len(inside) > 0
+    assert len(inside) >= 3
     assert np.isfinite(result.trades["price"]).all()
     assert result.position.notna().all()
-    assert np.isfinite(result.equilibrium.loc[start:end]).all()
+    assert np.isfinite(result.equilibrium.loc[gap_days[0] : end]).all()
     # nothing differs before the gap
-    pd.testing.assert_frame_equal(
-        result.trades.loc[: start - pd.Timedelta(hours=1)],
-        full.trades.loc[: start - pd.Timedelta(hours=1)],
-    )
+    cut = gap_days[0] - pd.Timedelta(hours=1)
+    pd.testing.assert_frame_equal(result.trades.loc[:cut], full.trades.loc[:cut])
 
 
 def test_changing_a_day_does_not_change_that_days_orders():
@@ -264,3 +299,114 @@ def test_trades_frame_types():
     )
     assert nothing.empty and nothing.dtype == np.float64
     assert isinstance(nothing.index, pd.DatetimeIndex)
+
+
+def test_settings_store_floats():
+    settings = MeanReversionSettings(
+        multiplier=Fraction(5),
+        commission=Fraction(3, 5),
+        spread=Fraction(1, 4),
+        tick_size=Fraction(1, 4),
+        weight=Fraction(1, 2),
+    )
+    assert settings.tick_size == 0.25 and isinstance(settings.tick_size, float)
+    assert all(isinstance(getattr(settings, f), float) for f in POSITIVE + NON_NEGATIVE)
+
+
+def test_perc_returns_hand_value_with_fx():
+    trades = two_trades()
+    daily = pd.date_range("2020-01-01", periods=3, freq="D")
+    fx = pd.Series(2.0, index=daily)
+    vol = constant_vol(daily)
+    free = perc_returns_from_trades(trades, fx, 5, 1_000, vol, 0.0)
+    assert free.iloc[1] == pytest.approx(0.02)
+    costly = perc_returns_from_trades(trades, fx, 5, 1_000, vol, 0.5)
+    # (10 points of P&L - 1 of cost) * fx 2 / 1000
+    assert costly.iloc[1] == pytest.approx(0.018)
+
+
+@pytest.mark.parametrize("last", [math.nan, 0.0, -1.0, math.inf])
+def test_bad_final_vol_is_an_error(last):
+    daily = pd.date_range("2020-01-01", periods=3, freq="D")
+    values = pd.Series([1.0, 1.0, last], index=daily)
+    vol = VolEstimate(values, pd.Series(1.0, index=daily), False, False)
+    with pytest.raises(ValueError, match="final daily vol"):
+        perc_returns_from_trades(
+            two_trades(), pd.Series(1.0, index=daily), 5, 1_000, vol, 0.5
+        )
+
+
+def test_empty_vol_is_an_error():
+    daily = pd.date_range("2020-01-01", periods=3, freq="D")
+    empty = pd.Series(dtype=float, index=pd.DatetimeIndex([]))
+    vol = VolEstimate(empty, empty, False, False)
+    with pytest.raises(ValueError, match="final daily vol"):
+        perc_returns_from_trades(
+            two_trades(), pd.Series(1.0, index=daily), 5, 1_000, vol, 0.5
+        )
+
+
+def test_bad_last_daily_price_is_an_error_in_a_run():
+    daily, hourly = make_market(days=60)
+    daily.iloc[-1, daily.columns.get_loc("current")] = np.nan
+    with pytest.raises(ValueError, match="final daily vol"):
+        run(daily, hourly)
+
+
+def test_average_position_scales_with_fx_and_risk_target():
+    daily, hourly = make_market(days=60)
+    base = prepare_mean_reversion(daily, hourly, fx_for(daily), SETTINGS)
+    two = prepare_mean_reversion(daily, hourly, fx_for(daily) * 2, SETTINGS)
+    pd.testing.assert_series_equal(two.average_position, base.average_position / 2)
+    assert (two.fx == 2.0).all()
+    risky = MeanReversionSettings(
+        multiplier=200, commission=0.6, spread=0.25, tick_size=0.25, risk_target=0.4
+    )
+    more = prepare_mean_reversion(daily, hourly, fx_for(daily), risky)
+    pd.testing.assert_series_equal(more.average_position, base.average_position * 2)
+    # hand value of the formula: capital * idm * weight * tau / (mult * fx * vol)
+    last = base.vol.daily_price_terms().iloc[-1] * 16
+    expected = 100_000 * 1.4 * 0.5 * 0.2 / (200 * 1.0 * last)
+    assert base.average_position.iloc[-1] == pytest.approx(expected)
+
+
+def test_market_orders_pay_the_spread_not_the_tick():
+    daily, hourly = make_market()
+    settings = MeanReversionSettings(
+        multiplier=200, commission=0.6, spread=0.5, tick_size=0.25
+    )
+    result = run(daily, hourly, settings)
+    trades = result.trades
+    markets = trades[trades["qty"].abs() > 1]
+    assert len(markets) > 0
+    for date, row in markets.iterrows():
+        before = hourly.loc[: date - pd.Timedelta(1)].iloc[-1]
+        assert row["price"] == pytest.approx(before + 0.5 * np.sign(row["qty"]))
+    limits = trades[trades["qty"].abs() == 1]
+    assert len(limits) > 0
+    assert np.allclose(limits["price"] / 0.25, np.round(limits["price"] / 0.25))
+
+
+def test_prepare_names_bad_arguments():
+    daily, hourly = make_market(days=30)
+    fx = fx_for(daily)
+
+    def prepare(daily=daily, hourly=hourly, fx=fx):
+        return prepare_mean_reversion(daily, hourly, fx, SETTINGS)
+
+    with pytest.raises(ValueError, match="'adjusted'"):
+        prepare(daily=daily[["current"]])
+    with pytest.raises(ValueError, match="'current'"):
+        prepare(daily=daily[["adjusted"]])
+    dup = pd.concat([daily, daily.iloc[:1]])
+    with pytest.raises(ValueError, match="daily.*duplicates"):
+        prepare(daily=dup)
+    with pytest.raises(ValueError, match="fx.*duplicates"):
+        prepare(fx=pd.concat([fx, fx.iloc[:1]]))
+    with pytest.raises(ValueError, match="hourly"):
+        prepare(hourly=hourly.to_frame("p"))
+    for bad in (math.inf, 0.0, -1.0):
+        with pytest.raises(ValueError, match="fx values"):
+            prepare(fx=fx.where(fx.index != fx.index[3], bad))
+    nan_fx = fx.where(fx.index != fx.index[3], np.nan)
+    assert prepare(fx=nan_fx).fx.notna().all()  # NaN: the last known value

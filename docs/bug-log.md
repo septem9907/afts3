@@ -438,7 +438,7 @@ Share of days the final combined forecast sits at +-20 (non-NaN days): recipe 17
 **Intended behaviour:** At most one fill per bar; two orders at one level are an error of the order logic, not a state to reach.
 **Root cause:** No check after rounding.
 **Resolution:** fixed
-**Fix location:** `afts3.backtest.event.mean_reversion.mr_orders` posts no limits when buy >= sell after rounding; test `test_coinciding_limits_are_not_posted` (`tests/unit/test_event_mean_reversion.py`, Task 4; it also checks that the market-order rule still works with a coarse tick).
+**Fix location:** `afts3.backtest.event.mean_reversion.mr_orders` drops a buy and a sell limit that coincide or cross after rounding. The check runs after the +-20 forecast filter (and, in chapter 27, after the trend filter), so a single remaining limit is still posted, as in the original; tests `test_coinciding_limits_are_not_posted` and `test_single_limit_left_by_the_cap_is_posted_even_if_pair_coincides` (`tests/unit/test_event_mean_reversion.py`, Task 4). Golden `26@BUG-028` still reproduced exactly with this order of checks (8 721 trades).
 **Effect on results:** None on the recipes (sp500 has no such bar); us2 chapter 27 runs instead of raising.
 
 ### BUG-031 - a NaN limit price or forecast is not an error

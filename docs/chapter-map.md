@@ -608,7 +608,7 @@ Recipe `25-costs-buffering`: `position_management` `cost_multiplier: 50`, `track
 
 ## chapter26.py
 
-Recipe `26` (a runner: `afts3.chapters._run_chapter26` on `_mean_reversion_result`, SP500_micro as the original's `__main__`). The original's other instruments (US10, US2) are kept as settings in `afts3.chapters.MEAN_REVERSION_SETTINGS`. BUG-028 fixed in every row that reads a daily series: daily values count as known from the next midnight (`afts3.timeseries.known_next_day`); BUG-030 and BUG-031 fixed in the order logic.
+Recipe `26` (a runner: `afts3.chapters._run_chapter26` on `_mean_reversion_result`, SP500_micro as the original's `__main__`). The original's other instruments (US10, US2) are kept as settings in `afts3.chapters.MEAN_REVERSION_SETTINGS`. BUG-028 fixed in every row that reads a daily series: daily values count as known from the next midnight (`afts3.timeseries.known_next_day`); BUG-030 and BUG-031 fixed in the order logic. The cost deflation keeps the unshifted vol (NOTE-001).
 
 | original | new | change | notes |
 |---|---|---|---|
@@ -638,7 +638,7 @@ Recipe `26` (a runner: `afts3.chapters._run_chapter26` on `_mean_reversion_resul
 | `fill_order` | `afts3.backtest.event.fills.fill_order` | same |  |
 | `fill_market_order` | `afts3.backtest.event.fills.fill_market_order` | same | NOTE-022 kept: the whole spread is paid. |
 | `fill_limit_order` | `afts3.backtest.event.fills.fill_limit_order` | same | NOTE-023 kept; a NaN limit cannot exist (BUG-031). |
-| `calculate_perc_returns_from_trade_list` | `afts3.backtest.event.pnl.perc_returns_from_trades` | renamed | `trades_frame` builds the frame; costs from `afts3.backtest.pnl.perc_returns_with_costs` (NOTE-001, NOTE-021 kept). |
+| `calculate_perc_returns_from_trade_list` | `afts3.backtest.event.pnl.perc_returns_from_trades` | renamed | `trades_frame` builds the frame; costs from `afts3.backtest.pnl.perc_returns_with_costs`, deflated by the unshifted final vol (NOTE-001, NOTE-021 kept); a missing, zero, negative or infinite final vol is a `ValueError`. |
 
 ## tactic4.py
 

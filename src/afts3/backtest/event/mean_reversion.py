@@ -19,6 +19,7 @@ from afts3.backtest.event.fills import round_to_tick
 from afts3.backtest.event.orders import ListOfOrders, Order, OrderType
 from afts3.backtest.event.pnl import perc_returns_from_trades, trades_frame
 from afts3.backtest.event.simulator import Bar, simulate_trades
+from afts3.constants import FORECAST_CAP
 from afts3.forecasts.rules.mean_reversion import (
     equilibrium,
     limit_price,
@@ -59,23 +60,23 @@ class MeanReversionSettings:
     idm: float = 1.4
 
     def __post_init__(self) -> None:
-        for name in (
+        positive = (
             "multiplier",
             "tick_size",
             "weight",
             "capital",
             "risk_target",
             "idm",
-        ):
+        )
+        for name in positive + ("commission", "spread"):
             value = _number(name, getattr(self, name))
-            if not (math.isfinite(value) and value > 0):
+            if name in positive and not (math.isfinite(value) and value > 0):
                 raise ValueError(f"{name} must be finite and positive, got {value!r}")
-        for name in ("commission", "spread"):
-            value = _number(name, getattr(self, name))
-            if not (math.isfinite(value) and value >= 0):
+            if name not in positive and not (math.isfinite(value) and value >= 0):
                 raise ValueError(
                     f"{name} must be finite and not negative, got {value!r}"
                 )
+            object.__setattr__(self, name, value)
 
 
 @dataclass(frozen=True, eq=False)
@@ -111,6 +112,17 @@ def prepare_mean_reversion(
     AFTS: ch26 · original: chapter26 (``__main__``, through chapter4's
     ``calculate_position_series_given_variable_risk_for_dict``)
     """
+    if not isinstance(hourly, pd.Series):
+        raise ValueError(f"hourly must be a Series of prices, got {type(hourly)}")
+    for column in ("adjusted", "current"):
+        if column not in daily.columns:
+            raise ValueError(f"daily needs an {column!r} column")
+    if not daily.index.is_unique:
+        raise ValueError("daily needs an index without duplicates")
+    if not fx.index.is_unique:
+        raise ValueError("fx needs an index without duplicates")
+    if (np.isinf(fx.to_numpy(dtype=float)) | (fx.to_numpy(dtype=float) <= 0)).any():
+        raise ValueError("fx values must be finite and positive (NaN is allowed)")
     adjusted, current = daily["adjusted"], daily["current"]
     fx_daily = align_to_index(fx, adjusted.index)
     vol = blended_vol(adjusted, current)
@@ -149,9 +161,10 @@ def _limit_orders(
 ) -> ListOfOrders:
     """Buy limit for ``position + 1`` and sell limit for ``position - 1`` contracts.
 
-    Prices are rounded to the tick. Limits that coincide after rounding are not
-    posted (BUG-030), nor is one whose price is not finite (BUG-031). The caller
-    passes finite positive ``vol``, ``average`` and ``attenuation``.
+    Prices are rounded to the tick. Nothing is posted when a price is not finite
+    (BUG-031). The pair may coincide: the caller filters first and then calls
+    ``_without_coinciding_limits`` (BUG-030). The caller passes finite positive
+    ``vol``, ``average`` and ``attenuation``.
 
     AFTS: ch26 · original: chapter26.calculate_orders_given_forecast_and_positions
     """
@@ -163,14 +176,30 @@ def _limit_orders(
         limit_price(position - 1, equilibrium_price, vol, average, attenuation),
         tick_size,
     )
-    if not _usable(buy, sell) or buy >= sell:
+    if not _usable(buy, sell):
         return ListOfOrders([])
     return ListOfOrders(
-        [
-            Order(OrderType.LIMIT, 1, buy),
-            Order(OrderType.LIMIT, -1, sell),
-        ]
+        [Order(OrderType.LIMIT, 1, buy), Order(OrderType.LIMIT, -1, sell)]
     )
+
+
+def _without_coinciding_limits(orders: ListOfOrders) -> ListOfOrders:
+    """Drop a buy and a sell limit that coincide (or cross); keep everything else.
+
+    Two limits at one level would both fill (BUG-030). A single remaining limit
+    is kept, as in the original.
+
+    AFTS: ch26 · original: chapter26.fill_list_of_orders (the check it lacked)
+    """
+    buys = [
+        o.limit_price for o in orders if o.order_type == OrderType.LIMIT and o.is_buy
+    ]
+    sells = [
+        o.limit_price for o in orders if o.order_type == OrderType.LIMIT and o.is_sell
+    ]
+    if buys and sells and max(buys) >= min(sells):
+        return ListOfOrders([o for o in orders if o.order_type == OrderType.MARKET])
+    return orders
 
 
 def mr_orders(bar: Bar, tick_size: float) -> ListOfOrders:
@@ -180,9 +209,10 @@ def mr_orders(bar: Bar, tick_size: float) -> ListOfOrders:
     position is the capped forecast times the average position over 10. More
     than one contract away: one market order to the rounded optimal position.
     Otherwise a buy limit for ``position + 1`` and a sell limit for
-    ``position - 1`` contracts, rounded to the tick (none when they coincide,
-    BUG-030). A forecast below -20 drops the sell limits, above 20 the buy
-    limits (NOTE-025: only the current forecast is capped). No order when an
+    ``position - 1`` contracts, rounded to the tick. A forecast below -20 drops
+    the sell limits, above 20 the buy limits (NOTE-025: only the current forecast
+    is capped); then a buy and a sell limit that coincide are not posted
+    (BUG-030), while a single remaining limit is. No order when an
     input is not finite or ``price_vol`` or ``average_position`` is not positive
     (BUG-031).
 
@@ -204,11 +234,11 @@ def mr_orders(bar: Bar, tick_size: float) -> ListOfOrders:
     if abs(to_optimal) > 1:
         return ListOfOrders([Order(OrderType.MARKET, to_optimal)])
     orders = _limit_orders(bar.position, center, vol, average, tick_size)
-    if forecast < -20:
-        return orders.drop_sell_limits()
-    if forecast > 20:
-        return orders.drop_buy_limits()
-    return orders
+    if forecast < -FORECAST_CAP:
+        orders = orders.drop_sell_limits()
+    elif forecast > FORECAST_CAP:
+        orders = orders.drop_buy_limits()
+    return _without_coinciding_limits(orders)
 
 
 @dataclass(frozen=True, eq=False)
