@@ -606,6 +606,40 @@ Recipe `25-costs-buffering`: `position_management` `cost_multiplier: 50`, `track
 | `calculate_cost_penalty` | `afts3.trading.optimisation.cost_penalty` | generalised | The hard-coded multiplier 50.0 became `cost_multiplier`. Sum of absolute trades from the previous portfolio times unit costs. |
 | `find_best_proposed_solution_with_costs_and_buffering` | `afts3.trading.optimisation.greedy_weights` | merged | BUG-024. |
 
+## chapter26.py
+
+Recipe `26` (a runner: `afts3.chapters._run_chapter26` on `_mean_reversion_result`, SP500_micro as the original's `__main__`). The original's other instruments (US10, US2) are kept as settings in `afts3.chapters.MEAN_REVERSION_SETTINGS`. BUG-028 fixed in every row that reads a daily series: daily values count as known from the next midnight (`afts3.timeseries.known_next_day`); BUG-030 and BUG-031 fixed in the order logic.
+
+| original | new | change | notes |
+|---|---|---|---|
+| `FORECAST_SCALAR` | `afts3.forecasts.rules.mean_reversion.MR_SCALAR` | renamed | 9.3. |
+| `AVG_ABS_FORECAST` | `afts3.constants.AVG_ABS_FORECAST` | same | 10. |
+| `get_data_dict_with_hourly_adjusted` | `afts3.data.parquet.ParquetRepository.hourly_prices` | replaced | CSV reading replaced by the repository: hourly prices, daily prices and FX are separate calls (BUG-027, MIG-001: the hourly prices are a Series). |
+| `generate_pandl_across_instruments_for_hourly_data` | `afts3.chapters._mean_reversion_result` | merged | The dict loop over instruments lives in the recipe runner, which runs one instrument. |
+| `calculate_pandl_series_for_instrument` | `afts3.backtest.event.mean_reversion.run_mean_reversion` | renamed | Returns an `EventResult` (trades, position, returns and the hourly series). |
+| `generate_list_of_mr_trades_for_instrument` | `afts3.backtest.event.mean_reversion.run_mean_reversion` | merged | Equilibrium and price vol on the hourly index, then the simulator. |
+| `OrderType` | `afts3.backtest.event.orders.OrderType` | same | `Enum` with MARKET and LIMIT (values `"market"`, `"limit"`). |
+| `Order` | `afts3.backtest.event.orders.Order` | same | Frozen; a limit order needs a finite price, `qty` an integer (BUG-031). |
+| `ListOfOrders` | `afts3.backtest.event.orders.ListOfOrders` | same |  |
+| `true_if_order_is_market_or_order_is_not_of_sign` | `afts3.backtest.event.orders.ListOfOrders.drop_signed_limit_orders` | merged | The predicate is the filter of `drop_signed_limit_orders`. |
+| `calculate_trades_for_instrument` | `afts3.backtest.event.simulator.simulate_trades` | renamed | The daily lookups are done once for all bars (`values_before`); NaN bars are skipped; sorted, unique stamps required (BUG-031, NOTE-020 kept). |
+| `required_orders_for_mr_system` | `afts3.backtest.event.mean_reversion.mr_orders` | renamed | No order from a non-finite input or a non-positive price vol or average position (BUG-031). NOTE-025 kept. |
+| `calculate_orders_given_forecast_and_positions` | `afts3.backtest.event.mean_reversion.mr_orders` | merged | Limits that coincide after rounding are not posted (BUG-030); the limit pair is a private helper shared with the overlays. |
+| `mr_forecast_unclipped` | `afts3.forecasts.rules.mean_reversion.mr_forecast` | renamed | Also works on series. |
+| `optimal_position_given_unclipped_forecast` | `afts3.forecasts.rules.mean_reversion.optimal_position` | renamed |  |
+| `get_limit_price_given_resulting_position_with_tick_size_applied` | `afts3.backtest.event.fills.round_to_tick` | split | `limit_price` (unrounded) then `round_to_tick`; a bad tick is a `ValueError`. |
+| `get_limit_price_given_resulting_position` | `afts3.forecasts.rules.mean_reversion.limit_price` | renamed | Optional attenuation (chapter 27). |
+| `generate_mr_forecast_series_for_instrument` | `afts3.forecasts.rules.mean_reversion.mr_forecast_series` | renamed |  |
+| `calculate_equilibrium` | `afts3.forecasts.rules.mean_reversion.equilibrium` | renamed | BUG-028 fixed (`known_next_day`); `align_to_index` instead of `reindex(method="ffill")`; BUG-006 open (`com=5` kept). |
+| `calculate_sigma_p` | `afts3.forecasts.rules.mean_reversion.price_vol` | renamed | BUG-028 fixed; takes a `VolEstimate`. |
+| `Trade` | `afts3.backtest.event.orders.Trade` | same | The field `current_price` is called `price`. |
+| `not_filled` | — | dropped | An unused sentinel object. |
+| `fill_list_of_orders` | `afts3.backtest.event.fills.fill_orders` | renamed | Two fills raise `ValueError` naming the date and prices (BUG-030 prevents them). |
+| `fill_order` | `afts3.backtest.event.fills.fill_order` | same |  |
+| `fill_market_order` | `afts3.backtest.event.fills.fill_market_order` | same | NOTE-022 kept: the whole spread is paid. |
+| `fill_limit_order` | `afts3.backtest.event.fills.fill_limit_order` | same | NOTE-023 kept; a NaN limit cannot exist (BUG-031). |
+| `calculate_perc_returns_from_trade_list` | `afts3.backtest.event.pnl.perc_returns_from_trades` | renamed | `trades_frame` builds the frame; costs from `afts3.backtest.pnl.perc_returns_with_costs` (NOTE-001, NOTE-021 kept). |
+
 ## tactic4.py
 
 Recipe `tactic4` (a runner: the chapter 11 backtest of SP500 and US10, plus portfolio risk). The script has no top-level function, class or constant: its `__main__` is the recipe runner `afts3.chapters._run_tactic4`, with the backtest configured in `examples/configs/tactic4.yaml` (BUG-004 fixed) and the added risk calculation in `afts3.portfolio.risk` (`position_weights`, `portfolio_risk`), hence the empty table. NOTE-018: the original imports the covariance functions and stops before any risk calculation; the risk calculation is ours (`AFTS: new`), built on those covariance functions, not the book's published method.
@@ -622,16 +656,23 @@ Which original files each new module serves, for going from the new code back to
 | `afts3.analytics.returns` | chapter1, chapter4 |
 | `afts3.analytics.stats` | chapter1 |
 | `afts3.backtest.engine` | chapter4, chapter5, chapter6, chapter7, chapter8, chapter9, chapter10, chapter11, chapter12, chapter13, chapter14, chapter17, chapter18, chapter20, chapter25objects_and_functions |
+| `afts3.backtest.event.fills` | chapter26 |
+| `afts3.backtest.event.mean_reversion` | chapter26 |
+| `afts3.backtest.event.orders` | chapter26 |
+| `afts3.backtest.event.pnl` | chapter26 |
+| `afts3.backtest.event.simulator` | chapter26 |
 | `afts3.backtest.pnl` | chapter5 |
+| `afts3.chapters` | chapter26 |
 | `afts3.config.models` | chapter4, chapter10, chapter13 |
-| `afts3.constants` | chapter1 |
-| `afts3.data.parquet` | chapter1, chapter4, chapter10 |
+| `afts3.constants` | chapter1, chapter26 |
+| `afts3.data.parquet` | chapter1, chapter4, chapter10, chapter26 |
 | `afts3.forecasts.combine` | chapter9, chapter10, chapter11, chapter12, chapter13 |
 | `afts3.forecasts.registry` | chapter11, chapter18, chapter20 |
 | `afts3.forecasts.rules.accel` | chapter23 |
 | `afts3.forecasts.rules.breakout` | chapter21 |
 | `afts3.forecasts.rules.carry` | chapter10, chapter15 |
 | `afts3.forecasts.rules.cross_sectional` | chapter19, chapter20 |
+| `afts3.forecasts.rules.mean_reversion` | chapter26 |
 | `afts3.forecasts.rules.prices` | chapter14, chapter17, chapter18, chapter19 |
 | `afts3.forecasts.rules.regime` | chapter13 |
 | `afts3.forecasts.rules.skew` | chapter24 |
@@ -652,7 +693,6 @@ Which original files each new module serves, for going from the new code back to
 
 ## Not yet ported
 
-- chapter26.py
 - chapter27.py
 - chapter28.py
 - chapter29.py

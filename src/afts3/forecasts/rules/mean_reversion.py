@@ -58,8 +58,8 @@ def mr_forecast(
     """Uncapped mean-reversion forecast: (equilibrium - price) / vol * scalar.
 
     The caller passes a finite, positive ``price_vol``: zero divides
-    (``ZeroDivisionError`` for Python floats, inf for numpy); Task 4's order
-    functions check before calling.
+    (``ZeroDivisionError`` for Python floats, inf for numpy); the order functions
+    of ``afts3.backtest.event.mean_reversion`` check before calling.
 
     AFTS: ch26 · original: chapter26.mr_forecast_unclipped
     """
@@ -102,7 +102,8 @@ def limit_price(
     it before sizing. Unrounded: the caller applies the tick size. The caller
     passes finite, positive ``price_vol``, ``average_position``, ``attenuation``
     and ``scalar``: a zero divides (``ZeroDivisionError`` for Python floats, inf
-    for numpy); Task 4's order functions check before calling.
+    for numpy); the order functions of ``afts3.backtest.event.mean_reversion``
+    check before calling.
 
     AFTS: ch26 · original: chapter26.get_limit_price_given_resulting_position;
     ch27 · original: chapter27.get_limit_price_given_resulting_position_with_overlay

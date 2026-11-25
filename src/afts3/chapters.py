@@ -1,13 +1,15 @@
 """Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.
 
-Recipes: each original chapter script (chapters 1 to 25) as a runnable recipe.
+Recipes: each original chapter script (chapters 1 to 26) as a runnable recipe.
 Chapters 1 to 3, 15, 16 and the portfolio recipes are small Python runners replicating
 the ``__main__`` blocks of the originals; chapters 4 to 14 and 17 to 24 are YAML
 strategy configurations run through the backtest engine. Recipes ``25`` and
 ``25-costs-buffering`` (chapter 25, dynamic optimisation) and ``tactic4`` (chapter 11
 backtest plus portfolio risk) are runners
 (``_run_chapter25``, ``_run_chapter25_costs``, both on ``_run_dynamic``) that run the
-YAML configuration and an unrounded comparison run. Outputs carry the names of the
+YAML configuration and an unrounded comparison run. Recipe ``26`` (fast mean reversion
+on the hourly event simulator, ``_run_chapter26`` on ``_mean_reversion_result``) is a
+runner too. Outputs carry the names of the
 golden masters under ``tests/fixtures/golden``.
 """  # noqa: E501
 
@@ -20,6 +22,13 @@ import pandas as pd
 from afts3.analytics.returns import perc_returns
 from afts3.analytics.stats import Frequency, calculate_stats
 from afts3.backtest.engine import BacktestResult, prepare_inputs, run_backtest
+from afts3.backtest.event.mean_reversion import (
+    EventResult,
+    MeanReversionInputs,
+    MeanReversionSettings,
+    prepare_mean_reversion,
+    run_mean_reversion,
+)
 from afts3.config.models import load_config
 from afts3.data.parquet import ParquetRepository
 from afts3.data.repository import MarketDataRepository
@@ -300,6 +309,78 @@ def _run_tactic4(repo: MarketDataRepository) -> ChapterResult:
     return ChapterResult(outputs=outputs, stats=stats, backtest=result)
 
 
+MEAN_REVERSION_SETTINGS: dict[str, MeanReversionSettings] = {
+    "SP500_micro": MeanReversionSettings(
+        multiplier=5, commission=0.6, spread=0.25, tick_size=0.25, weight=0.5
+    ),
+    "US10": MeanReversionSettings(
+        multiplier=1000, commission=1.51, spread=1 / 64, tick_size=1 / 64, weight=0.5
+    ),
+    "US2": MeanReversionSettings(
+        multiplier=2000,
+        commission=1.51,
+        spread=(1 / 8) * (1 / 32),
+        tick_size=(1 / 8) * (1 / 32),
+        weight=0.3333,
+    ),
+}
+"""Settings of the chapter 26 and 27 ``__main__`` blocks; recipes run SP500_micro."""
+_MEAN_REVERSION_CODE = "SP500_micro"
+
+
+def _mean_reversion_result(
+    repo: MarketDataRepository,
+    code: str,
+    simulate: Callable[[MeanReversionInputs], EventResult] = run_mean_reversion,
+) -> ChapterResult:
+    """Simulate a mean-reversion strategy on one instrument and name the outputs.
+
+    ``simulate`` runs the strategy (chapter 26 by default); the outputs carry the
+    names of the golden masters, the statistics are monthly (NOTE-021).
+
+    AFTS: ch26 · original: chapter26 (``__main__``)
+    """
+    instrument = repo.catalogue().get(code)
+    if instrument.currency is None:
+        raise ValueError(f"No currency for {code!r} in the instrument catalogue")
+    inputs = prepare_mean_reversion(
+        repo.daily_prices(code),
+        repo.hourly_prices(code),
+        repo.fx_rate(instrument.currency),
+        MEAN_REVERSION_SETTINGS[code],
+    )
+    result = simulate(inputs)
+    short = ORIGINAL_CODES[code]
+    outputs: dict[str, pd.Series | pd.DataFrame] = {
+        f"equilibrium__{short}": result.equilibrium,
+        f"price_vol__{short}": result.price_vol,
+        f"forecast__{short}": result.forecast,
+        f"average_position__{short}": inputs.average_position,
+        f"trade_qty__{short}": result.trades["qty"],
+        f"trade_price__{short}": result.trades["price"],
+        f"position__{short}": result.position,
+        f"perc_return__{short}": result.perc_return,
+    }
+    if result.trend_forecast is not None:
+        outputs[f"trend_forecast__{short}"] = result.trend_forecast
+    if result.attenuation is not None:
+        outputs[f"attenuation__{short}"] = result.attenuation
+    return ChapterResult(
+        outputs=outputs,
+        stats={"monthly": calculate_stats(result.perc_return, Frequency.MONTH)},
+    )
+
+
+def _run_chapter26(repo: MarketDataRepository) -> ChapterResult:
+    """Fast mean reversion of SP500_micro on the hourly event simulator.
+
+    Daily values count as known from the next midnight (BUG-028 fixed).
+
+    AFTS: ch26 · original: chapter26 (``__main__``)
+    """
+    return _mean_reversion_result(repo, _MEAN_REVERSION_CODE)
+
+
 def _code(short: str) -> str:
     return next(c for c, s in _CORRELATION_CODES.items() if s == short)
 
@@ -522,6 +603,14 @@ RECIPES["25-costs-buffering"] = Recipe(
     ("chapter25_with_costs_and_buffering.py",),
     None,
     _run_chapter25_costs,
+)
+RECIPES["26"] = Recipe(
+    "26",
+    "Fast mean reversion",
+    26,
+    ("chapter26.py",),
+    None,
+    _run_chapter26,
 )
 RECIPES["tactic4"] = Recipe(
     "tactic4",

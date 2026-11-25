@@ -1,0 +1,272 @@
+"""Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.
+
+Fast mean-reversion strategy on the hourly event simulator (chapter 26).
+
+Daily inputs (equilibrium, price vol, average position) count as known from the
+next midnight (BUG-028): a daily row holds a price from later that day
+(NOTE-026). A bar with a non-finite input, or a non-positive price vol or
+average position, posts no order (BUG-031).
+"""  # noqa: E501
+
+import math
+from dataclasses import dataclass
+from numbers import Real
+
+import numpy as np
+import pandas as pd
+
+from afts3.backtest.event.fills import round_to_tick
+from afts3.backtest.event.orders import ListOfOrders, Order, OrderType
+from afts3.backtest.event.pnl import perc_returns_from_trades, trades_frame
+from afts3.backtest.event.simulator import Bar, simulate_trades
+from afts3.forecasts.rules.mean_reversion import (
+    equilibrium,
+    limit_price,
+    mr_forecast,
+    mr_forecast_series,
+    optimal_position,
+    price_vol,
+)
+from afts3.risk.sizing import average_position
+from afts3.risk.volatility import VolEstimate, blended_vol
+from afts3.timeseries import align_to_index, known_next_day
+
+
+def _number(name: str, value: object) -> float:
+    if isinstance(value, bool) or not isinstance(value, Real):
+        raise ValueError(f"{name} must be a number, got {value!r}")
+    return float(value)
+
+
+@dataclass(frozen=True)
+class MeanReversionSettings:
+    """Instrument and portfolio settings of the fast mean-reversion strategy.
+
+    ``multiplier``, ``tick_size``, ``weight``, ``capital``, ``risk_target`` and
+    ``idm`` must be finite and positive, ``commission`` and ``spread`` finite and
+    not negative, otherwise ``ValueError`` naming the field.
+
+    AFTS: ch26 · original: chapter26 (``__main__`` settings)
+    """
+
+    multiplier: float
+    commission: float
+    spread: float
+    tick_size: float
+    weight: float = 0.5
+    capital: float = 100_000
+    risk_target: float = 0.2
+    idm: float = 1.4
+
+    def __post_init__(self) -> None:
+        for name in (
+            "multiplier",
+            "tick_size",
+            "weight",
+            "capital",
+            "risk_target",
+            "idm",
+        ):
+            value = _number(name, getattr(self, name))
+            if not (math.isfinite(value) and value > 0):
+                raise ValueError(f"{name} must be finite and positive, got {value!r}")
+        for name in ("commission", "spread"):
+            value = _number(name, getattr(self, name))
+            if not (math.isfinite(value) and value >= 0):
+                raise ValueError(
+                    f"{name} must be finite and not negative, got {value!r}"
+                )
+
+
+@dataclass(frozen=True, eq=False)
+class MeanReversionInputs:
+    """Everything one run needs: prices, FX, vol, average position, settings.
+
+    ``adjusted``, ``current``, ``fx`` and ``average_position`` are daily;
+    ``hourly_price`` is hourly.
+
+    AFTS: new
+    """
+
+    hourly_price: pd.Series
+    adjusted: pd.Series
+    current: pd.Series
+    fx: pd.Series
+    average_position: pd.Series
+    vol: VolEstimate
+    settings: MeanReversionSettings
+
+
+def prepare_mean_reversion(
+    daily: pd.DataFrame,
+    hourly: pd.Series,
+    fx: pd.Series,
+    settings: MeanReversionSettings,
+) -> MeanReversionInputs:
+    """Blended vol and average position from the daily frame; FX on its index.
+
+    ``daily`` has the columns ``adjusted`` and ``current``; ``fx`` is aligned to
+    its index with ``align_to_index``.
+
+    AFTS: ch26 · original: chapter26 (``__main__``, through chapter4's
+    ``calculate_position_series_given_variable_risk_for_dict``)
+    """
+    adjusted, current = daily["adjusted"], daily["current"]
+    fx_daily = align_to_index(fx, adjusted.index)
+    vol = blended_vol(adjusted, current)
+    average = average_position(
+        settings.capital,
+        settings.risk_target,
+        settings.idm,
+        settings.weight,
+        fx_daily,
+        settings.multiplier,
+        vol,
+    )
+    return MeanReversionInputs(
+        hourly_price=hourly,
+        adjusted=adjusted,
+        current=current,
+        fx=fx_daily,
+        average_position=average,
+        vol=vol,
+        settings=settings,
+    )
+
+
+def _usable(*values: float) -> bool:
+    """True when every value is finite (the caller checks signs)."""
+    return all(math.isfinite(value) for value in values)
+
+
+def _limit_orders(
+    position: int,
+    equilibrium_price: float,
+    vol: float,
+    average: float,
+    tick_size: float,
+    attenuation: float = 1.0,
+) -> ListOfOrders:
+    """Buy limit for ``position + 1`` and sell limit for ``position - 1`` contracts.
+
+    Prices are rounded to the tick. Limits that coincide after rounding are not
+    posted (BUG-030), nor is one whose price is not finite (BUG-031). The caller
+    passes finite positive ``vol``, ``average`` and ``attenuation``.
+
+    AFTS: ch26 · original: chapter26.calculate_orders_given_forecast_and_positions
+    """
+    buy = round_to_tick(
+        limit_price(position + 1, equilibrium_price, vol, average, attenuation),
+        tick_size,
+    )
+    sell = round_to_tick(
+        limit_price(position - 1, equilibrium_price, vol, average, attenuation),
+        tick_size,
+    )
+    if not _usable(buy, sell) or buy >= sell:
+        return ListOfOrders([])
+    return ListOfOrders(
+        [
+            Order(OrderType.LIMIT, 1, buy),
+            Order(OrderType.LIMIT, -1, sell),
+        ]
+    )
+
+
+def mr_orders(bar: Bar, tick_size: float) -> ListOfOrders:
+    """Orders of the fast mean-reversion strategy at one bar.
+
+    The forecast is ``(equilibrium - price) / price_vol * 9.3``; the optimal
+    position is the capped forecast times the average position over 10. More
+    than one contract away: one market order to the rounded optimal position.
+    Otherwise a buy limit for ``position + 1`` and a sell limit for
+    ``position - 1`` contracts, rounded to the tick (none when they coincide,
+    BUG-030). A forecast below -20 drops the sell limits, above 20 the buy
+    limits (NOTE-025: only the current forecast is capped). No order when an
+    input is not finite or ``price_vol`` or ``average_position`` is not positive
+    (BUG-031).
+
+    AFTS: ch26 · original: chapter26.required_orders_for_mr_system,
+    chapter26.calculate_orders_given_forecast_and_positions
+    """
+    seen = bar.values  # noqa: PD011 (a mapping, not a pandas ``.values``)
+    center, vol, average = (
+        seen["equilibrium"],
+        seen["price_vol"],
+        seen["average_position"],
+    )
+    if not _usable(bar.price, center, vol, average) or vol <= 0 or average <= 0:
+        return ListOfOrders([])
+    forecast = float(mr_forecast(bar.price, center, vol))
+    if not math.isfinite(forecast):
+        return ListOfOrders([])
+    to_optimal = int(np.round(optimal_position(forecast, average) - bar.position))
+    if abs(to_optimal) > 1:
+        return ListOfOrders([Order(OrderType.MARKET, to_optimal)])
+    orders = _limit_orders(bar.position, center, vol, average, tick_size)
+    if forecast < -20:
+        return orders.drop_sell_limits()
+    if forecast > 20:
+        return orders.drop_buy_limits()
+    return orders
+
+
+@dataclass(frozen=True, eq=False)
+class EventResult:
+    """Result of an event-simulated strategy.
+
+    ``trades`` has the fill date as index and ``qty`` and ``price`` columns;
+    ``position`` is the cumulative quantity on the trade dates; ``perc_return``
+    exists on trade dates only (NOTE-021). ``equilibrium``, ``price_vol`` and
+    ``forecast`` are on the hourly index; ``trend_forecast`` and ``attenuation``
+    (the overlays of chapter 27) are daily and unshifted.
+
+    AFTS: new
+    """
+
+    trades: pd.DataFrame
+    position: pd.Series
+    perc_return: pd.Series
+    equilibrium: pd.Series
+    price_vol: pd.Series
+    forecast: pd.Series
+    trend_forecast: pd.Series | None = None
+    attenuation: pd.Series | None = None
+
+
+def run_mean_reversion(inputs: MeanReversionInputs) -> EventResult:
+    """Simulate the fast mean-reversion strategy and compute its P&L.
+
+    The simulator sees the equilibrium and price vol on the hourly index and
+    the average position known from the next midnight (BUG-028).
+
+    AFTS: ch26 · original: chapter26.calculate_pandl_series_for_instrument
+    """
+    settings = inputs.settings
+    index = inputs.hourly_price.index
+    center = equilibrium(inputs.adjusted, index)
+    vol = price_vol(inputs.vol, index)
+    average = known_next_day(inputs.average_position.dropna())
+    trades = trades_frame(
+        simulate_trades(
+            inputs.hourly_price,
+            {"equilibrium": center, "price_vol": vol, "average_position": average},
+            lambda bar: mr_orders(bar, settings.tick_size),
+            settings.spread,
+        )
+    )
+    return EventResult(
+        trades=trades,
+        position=trades["qty"].cumsum(),
+        perc_return=perc_returns_from_trades(
+            trades,
+            inputs.fx,
+            settings.multiplier,
+            settings.capital,
+            inputs.vol,
+            settings.commission,
+        ),
+        equilibrium=center,
+        price_vol=vol,
+        forecast=mr_forecast_series(inputs.hourly_price, center, vol),
+    )
