@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 
 from afts3.backtest.event.fills import fill_orders
-from afts3.backtest.event.orders import ListOfOrders, Trade
+from afts3.backtest.event.orders import ListOfOrders, Order, Trade
 from afts3.timeseries import values_before
 
 
@@ -61,12 +61,19 @@ def simulate_trades(
     and the cost deflator, not for the price. Orders left pending after the last
     bar are never filled.
 
+    A price of plus or minus infinity raises ``ValueError`` naming the date, and so
+    does an order function that does not return a list of ``Order``.
+
     The hourly index must be sorted and free of duplicates and ``spread`` finite
     and not negative, otherwise ``ValueError``; fewer than two bars give ``[]``.
 
     AFTS: ch26 · original: chapter26.calculate_trades_for_instrument
     """
-    if not (np.isfinite(spread) and spread >= 0):
+    if (
+        isinstance(spread, bool)
+        or not isinstance(spread, (int, float, np.integer, np.floating))
+        or not (np.isfinite(spread) and spread >= 0)
+    ):
         raise ValueError(f"spread must be finite and not negative, got {spread!r}")
     index = hourly_price.index
     if not (index.is_monotonic_increasing and index.is_unique):
@@ -76,9 +83,14 @@ def simulate_trades(
 
     dates = index[1:]
     prices = values_before(hourly_price, dates).to_numpy()
-    series = {
-        name: values_before(series, dates).to_numpy() for name, series in values.items()
-    }
+    looked_up = {}
+    for name, series in values.items():
+        if not isinstance(series.index, pd.DatetimeIndex):
+            raise ValueError(f"values series {name!r} needs a DatetimeIndex")
+        try:
+            looked_up[name] = values_before(series, dates).to_numpy()
+        except (ValueError, TypeError) as error:
+            raise ValueError(f"values series {name!r}: {error}") from error
 
     trades: list[Trade] = []
     pending = ListOfOrders([])
@@ -87,6 +99,8 @@ def simulate_trades(
         price = float(prices[i])
         if np.isnan(price):
             continue
+        if not np.isfinite(price):
+            raise ValueError(f"hourly price before {date} is infinite: {price!r}")
         trade = fill_orders(pending, price, date, spread)
         if trade.filled:
             trades.append(trade)
@@ -95,7 +109,15 @@ def simulate_trades(
             date=date,
             price=price,
             position=position,
-            values={name: float(array[i]) for name, array in series.items()},
+            values={name: float(array[i]) for name, array in looked_up.items()},
         )
-        pending = order_function(bar)
+        posted = order_function(bar)
+        if not isinstance(posted, (list, tuple)) or not all(
+            isinstance(order, Order) for order in posted
+        ):
+            raise ValueError(
+                f"order_function must return a list of Order at {bar.date}, "
+                f"got {posted!r}"
+            )
+        pending = ListOfOrders(posted)
     return trades

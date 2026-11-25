@@ -9,11 +9,24 @@ import pandas as pd
 from afts3.backtest.event.orders import ListOfOrders, Order, OrderType, Trade
 
 
+def _check_price(price: float, fill_date: pd.Timestamp) -> None:
+    if not np.isfinite(price):
+        raise ValueError(f"price must be finite at {fill_date}, got {price!r}")
+
+
+def _check_spread(spread: float, fill_date: pd.Timestamp) -> None:
+    if not np.isfinite(spread):
+        raise ValueError(f"spread must be finite at {fill_date}, got {spread!r}")
+
+
 def round_to_tick(price: float, tick_size: float) -> float:
     """Round ``price`` to the nearest multiple of ``tick_size``.
 
-    AFTS: ch26 · original: chapter26.calculate_limit_prices
+    AFTS: ch26 · original:
+    chapter26.get_limit_price_given_resulting_position_with_tick_size_applied
     """
+    if not (np.isfinite(tick_size) and tick_size > 0):
+        raise ValueError(f"tick_size must be finite and positive, got {tick_size!r}")
     return float(np.round(price / tick_size) * tick_size)
 
 
@@ -26,6 +39,10 @@ def fill_market_order(
 
     AFTS: ch26 · original: chapter26.fill_market_order
     """
+    if order.order_type != OrderType.MARKET:
+        raise ValueError(f"fill_market_order needs a market order, got {order}")
+    _check_price(price, fill_date)
+    _check_spread(spread, fill_date)
     if order.is_buy:
         return Trade(qty=order.qty, fill_date=fill_date, price=price + spread)
     if order.is_sell:
@@ -42,6 +59,9 @@ def fill_limit_order(order: Order, price: float, fill_date: pd.Timestamp) -> Tra
 
     AFTS: ch26 · original: chapter26.fill_limit_order
     """
+    if order.order_type != OrderType.LIMIT:
+        raise ValueError(f"fill_limit_order needs a limit order, got {order}")
+    _check_price(price, fill_date)
     if order.is_buy and price > order.limit_price:
         return Trade(qty=0, fill_date=fill_date, price=price)
     if order.is_sell and price < order.limit_price:
@@ -73,6 +93,7 @@ def fill_orders(
 
     AFTS: ch26 · original: chapter26.fill_list_of_orders
     """
+    _check_price(price, fill_date)
     trades = [fill_order(order, price, fill_date, spread) for order in orders]
     filled = [trade for trade in trades if trade.filled]
     if not filled:

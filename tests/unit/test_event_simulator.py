@@ -63,9 +63,7 @@ def test_position_is_passed_back():
 def test_values_are_read_strictly_before():
     prices = hourly([100.0, 101.0, 102.0, 103.0])
     idx = prices.index
-    values = pd.Series(
-        [10.0, 11.0, 12.0, 13.0], index=idx + pd.Timedelta(minutes=0), name="v"
-    )
+    values = pd.Series([10.0, 11.0, 12.0, 13.0], index=idx, name="v")
     seen = []
 
     def order_function(bar: Bar) -> ListOfOrders:
@@ -96,6 +94,67 @@ def test_unsorted_values_index_raises():
     values = pd.Series([1.0, 2.0], index=prices.index[[2, 1]])
     with pytest.raises(ValueError):
         simulate_trades(prices, {"v": values}, lambda bar: ListOfOrders([]), spread=0.0)
+
+
+def test_values_error_names_the_series():
+    prices = hourly([100.0, 101.0, 102.0])
+    bad_index = pd.Series([1.0, 2.0], index=[0, 1])
+    with pytest.raises(ValueError, match="'wrong_type'"):
+        simulate_trades(
+            prices, {"wrong_type": bad_index}, lambda bar: ListOfOrders([]), 0.0
+        )
+    tz = pd.Series([1.0, 2.0], index=prices.index[:2].tz_localize("UTC"))
+    with pytest.raises(ValueError, match="'zoned'"):
+        simulate_trades(prices, {"zoned": tz}, lambda bar: ListOfOrders([]), 0.0)
+
+
+def test_unsorted_values_error_names_the_series():
+    prices = hourly([100.0, 101.0, 102.0])
+    values = pd.Series([1.0, 2.0], index=prices.index[[2, 1]])
+    with pytest.raises(ValueError, match="'unsorted'"):
+        simulate_trades(
+            prices, {"unsorted": values}, lambda bar: ListOfOrders([]), spread=0.0
+        )
+
+
+def test_spread_is_paid_by_market_orders():
+    prices = hourly([100.0, 100.0, 100.0, 100.0])
+    state = {"n": 0}
+
+    def order_function(bar: Bar) -> ListOfOrders:
+        state["n"] += 1
+        sign = {1: 1, 2: -1}.get(state["n"], 0)
+        return ListOfOrders([market(sign)] if sign else [])
+
+    trades = simulate_trades(prices, {}, order_function, spread=0.25)
+    assert [(t.qty, t.price) for t in trades] == [(1, 100.25), (-1, 99.75)]
+
+
+def test_infinite_price_raises_but_nan_skips():
+    prices = hourly([100.0, np.inf, 102.0, 103.0])
+    with pytest.raises(ValueError, match="2020-01-02 12:00"):
+        simulate_trades(prices, {}, lambda bar: ListOfOrders([]), spread=0.0)
+    prices = hourly([100.0, -np.inf, 102.0, 103.0])
+    with pytest.raises(ValueError, match="infinite"):
+        simulate_trades(prices, {}, lambda bar: ListOfOrders([]), spread=0.0)
+
+
+@pytest.mark.parametrize(
+    "result", [None, market(1), [market(1), None], "orders", [1]], ids=str
+)
+def test_order_function_must_return_a_list_of_orders(result):
+    prices = hourly([100.0, 101.0, 102.0])
+    with pytest.raises(ValueError, match="2020-01-02 11:00"):
+        simulate_trades(prices, {}, lambda bar: result, spread=0.0)
+
+
+@pytest.mark.parametrize("kind", [list, tuple, ListOfOrders])
+def test_order_function_may_return_list_tuple_or_list_of_orders(kind):
+    prices = hourly([100.0, 100.0, 100.0, 100.0])
+    trades = simulate_trades(
+        prices, {}, lambda bar: kind([market(1)]), spread=0.0  # type: ignore
+    )
+    assert [t.qty for t in trades] == [1, 1]
 
 
 def test_lookups_once_per_series_not_per_bar(monkeypatch):
@@ -182,16 +241,29 @@ def test_fewer_than_two_bars_is_empty():
 
 @pytest.mark.parametrize("spread", [-0.1, float("nan"), float("inf")])
 def test_bad_spread_raises(spread):
+    for prices in (hourly([100.0, 101.0]), hourly([100.0]), hourly([])):
+        with pytest.raises(ValueError, match="spread"):
+            simulate_trades(prices, {}, lambda bar: ListOfOrders([]), spread=spread)
+
+
+@pytest.mark.parametrize("spread", [None, "0.25", True])
+def test_non_numeric_spread_raises(spread):
     with pytest.raises(ValueError, match="spread"):
         simulate_trades(
             hourly([100.0, 101.0]), {}, lambda bar: ListOfOrders([]), spread=spread
         )
 
 
+def test_bad_index_raises_even_with_fewer_than_two_bars():
+    index = pd.DatetimeIndex(["2020-01-02 10:00", "2020-01-02 10:00"])
+    prices = pd.Series([100.0, 101.0], index=index)
+    with pytest.raises(ValueError, match="hourly_price"):
+        simulate_trades(prices, {}, lambda bar: ListOfOrders([]), spread=0.0)
+
+
 def test_simulator_is_causal():
     rng = np.random.default_rng(0)
     base = 100 + rng.normal(size=60).cumsum()
-    k = 30
 
     def decide(bar: Bar) -> ListOfOrders:
         if bar.price > 100 and bar.position == 0:
@@ -203,10 +275,18 @@ def test_simulator_is_causal():
     def run(prices):
         return simulate_trades(hourly(prices), {}, decide, spread=0.1)
 
-    changed = base.copy()
-    changed[k:] += 5.0
-    original, altered = run(base), run(changed)
-    stamp = hourly(base).index[k]
+    stamps = hourly(base).index
+    original = run(base)
+    # choose a bar k that has a fill stamped on it, so the test has teeth
+    k = next(
+        i for i in range(20, 50) if any(t.fill_date == stamps[i] for t in original)
+    )
+    stamp = stamps[k]
     before = [t for t in original if t.fill_date <= stamp]
-    assert before == [t for t in altered if t.fill_date <= stamp]
-    assert len(original) > 0
+    assert any(t.fill_date == stamp for t in before)
+    # a shift up and a shift down: a limit fill can survive a move in one direction
+    for shift in (5.0, -5.0):
+        changed = base.copy()
+        changed[k:] += shift
+        altered = run(changed)
+        assert before == [t for t in altered if t.fill_date <= stamp]

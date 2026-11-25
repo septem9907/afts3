@@ -1,3 +1,4 @@
+import dataclasses
 import math
 
 import numpy as np
@@ -65,6 +66,62 @@ def test_order_qty_must_be_integer(qty):
 def test_order_qty_accepts_numpy_integers():
     order = Order(OrderType.MARKET, np.int64(-3))
     assert order.qty == -3 and order.is_sell
+    assert type(order.qty) is int
+
+
+@pytest.mark.parametrize("price", [None, "100", pd.NA, True])
+def test_limit_price_must_be_a_number(price):
+    for order_type in OrderType:
+        with pytest.raises(ValueError, match="limit_price"):
+            Order(order_type, 1, price)
+
+
+@pytest.mark.parametrize("order_type", ["LIMIT", None, 1])
+def test_order_type_must_be_an_order_type(order_type):
+    with pytest.raises(ValueError, match="order_type"):
+        Order(order_type, 1, 100.0)
+
+
+def test_order_and_trade_are_frozen():
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        market(1).qty = 2  # type: ignore[misc]
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        Trade(1, DATE, 100.0).qty = 2  # type: ignore[misc]
+
+
+@pytest.mark.parametrize("tick", [0.0, -0.25, float("nan"), float("inf")])
+def test_round_to_tick_needs_positive_finite_tick(tick):
+    with pytest.raises(ValueError, match="tick_size"):
+        round_to_tick(100.0, tick)
+
+
+@pytest.mark.parametrize("price", [float("nan"), float("inf"), -float("inf")])
+def test_fills_reject_non_finite_price(price):
+    with pytest.raises(ValueError, match="price"):
+        fill_market_order(market(1), price, DATE, 0.25)
+    with pytest.raises(ValueError, match="price"):
+        fill_limit_order(limit(1, 99.0), price, DATE)
+    with pytest.raises(ValueError, match="price"):
+        fill_order(limit(1, 99.0), price, DATE, 0.25)
+    with pytest.raises(ValueError, match="price"):
+        fill_orders(ListOfOrders([limit(1, 99.0)]), price, DATE, 0.25)
+    with pytest.raises(ValueError, match="price"):
+        fill_orders(ListOfOrders([]), price, DATE, 0.25)
+
+
+@pytest.mark.parametrize("spread", [float("nan"), float("inf")])
+def test_market_fill_rejects_non_finite_spread(spread):
+    with pytest.raises(ValueError, match="spread"):
+        fill_market_order(market(1), 100.0, DATE, spread)
+    with pytest.raises(ValueError, match="spread"):
+        fill_orders(ListOfOrders([market(1)]), 100.0, DATE, spread)
+
+
+def test_fill_functions_reject_the_wrong_order_type():
+    with pytest.raises(ValueError, match="limit order"):
+        fill_limit_order(market(1), 100.0, DATE)
+    with pytest.raises(ValueError, match="market order"):
+        fill_market_order(limit(1, 99.0), 100.0, DATE, 0.25)
 
 
 def test_trade_filled():
@@ -111,10 +168,13 @@ def test_fill_order_dispatches_on_type():
 
 
 def test_fill_orders_rejects_two_fills():
-    orders = ListOfOrders([limit(1, 100.0), limit(-1, 100.0)])
-    with pytest.raises(ValueError, match="2020-01-02") as err:
+    orders = ListOfOrders([limit(1, 101.0), limit(-1, 99.0)])
+    with pytest.raises(ValueError) as err:
         fill_orders(orders, 100.0, DATE, 0.25)
-    assert "100" in str(err.value)
+    message = str(err.value)
+    assert "2020-01-02 10:00" in message
+    assert "price 100.0" in message
+    assert "[101.0, 99.0]" in message
 
 
 def test_fill_orders_none_filled():

@@ -37,9 +37,19 @@ class Order:
     limit_price: float = math.nan
 
     def __post_init__(self) -> None:
+        if not isinstance(self.order_type, OrderType):
+            raise ValueError(
+                f"order_type must be an OrderType, got {self.order_type!r}"
+            )
         if isinstance(self.qty, bool) or not isinstance(self.qty, (int, np.integer)):
             raise ValueError(f"qty must be an integer, got {self.qty!r}")
         object.__setattr__(self, "qty", int(self.qty))
+        price = self.limit_price
+        if isinstance(price, bool) or not isinstance(
+            price, (int, float, np.integer, np.floating)
+        ):
+            raise ValueError(f"limit_price must be a number, got {price!r}")
+        object.__setattr__(self, "limit_price", float(price))
         if self.order_type == OrderType.LIMIT and not math.isfinite(self.limit_price):
             raise ValueError(
                 f"a limit order needs a finite limit_price, got {self.limit_price!r}"
@@ -62,7 +72,7 @@ class Order:
         return self.qty < 0
 
 
-class ListOfOrders(list):  # type: ignore[type-arg]
+class ListOfOrders(list[Order]):
     """The orders posted for one bar (a ``list``, as in the original).
 
     AFTS: ch26 · original: chapter26.ListOfOrders
