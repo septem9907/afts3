@@ -616,13 +616,15 @@ per_year["look-ahead gain (net unlagged minus lagged)"] = per_year["net, unlagge
 per_year.index.name = "year"
 gain = per_year["look-ahead gain (net unlagged minus lagged)"]
 print("years where the unlagged run is better:", int((gain > 0).sum()), "of", len(gain), "| largest gain in", gain.idxmax(), "| smallest in", gain.idxmin())
+shift = per_year["median equilibrium shift (forecast units)"]
+print("median equilibrium shift: smallest", round(float(shift.min()), 2), "in", shift.idxmin(), "| largest", round(float(shift.max()), 2), "in", shift.idxmax(), "| ratio largest/smallest", round(float(shift.max() / shift.min()), 2))
 per_year.round(3)
 
 # %% [markdown]
 # **What is measured.** Read the gain column against the line printed above it. The unlagged run does better in the
-# years counted there, and the gain is largest in the year named. The "median equilibrium shift" column varies little from year to
-# year (compare its smallest and largest entries): moving the daily value one day changes the forecast by a similar amount whatever
-# the year, as you would expect of a moving average of daily prices.
+# years counted there, and the gain is largest in the year named. The "median equilibrium shift" column is the size of the
+# lookup's effect on the forecast: its smallest and largest entries and their ratio are printed above. The shift is of the same order in
+# every year but not constant, so a year's gain is not simply proportional to it.
 #
 # **What the gain is.** The unlagged run reads the daily value on its own date; the lagged run reads it one calendar day later. So the gap
 # is the look-ahead **plus** extra staleness of the lagged run: where the daily price is an early-morning price, the lagged run does not
@@ -639,8 +641,8 @@ per_year.round(3)
 # **One plausible reason, not tested here.** The gain of a year is the difference of two sums over the trades of the trade columns,
 # each trade a small loss or gain, so a year's number is noisy; the years with the most trades (see the trade columns, which follow the
 # hourly price counts of 07.1) have the most room for a difference. The best hour is also only an estimate from a match
-# (a gap that is zero in the last years and not in the early ones). The honest summary: the look-ahead helps the original in
-# every year of the table, by a margin that varies, and this table cannot say why it varies.
+# (a gap that is zero in the last years and not in the early ones). The honest summary: the unlagged run is better in
+# every year of the table (the gap is an upper bound on the look-ahead, see above), by a margin that varies, and this table cannot say why it varies.
 
 # %% [markdown]
 # ## Results and costs
