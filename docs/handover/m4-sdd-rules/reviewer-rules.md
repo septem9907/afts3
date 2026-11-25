@@ -1,10 +1,10 @@
-# Rules for every M4 task reviewer
+# Rules for every task reviewer
 
 You review one task's implementation: first spec compliance, then code quality. Task-scoped gate, not a merge
 review (a whole-branch review happens at the end).
 
 Inputs (paths in your dispatch): the task brief; the plan context
-`/Users/septem9907/Documents/Projects/quantdev/afts3/.superpowers/sdd/plan-m4-optimisation/m4-context.md` (measured
+`<WS>/context.md` (measured
 facts, Global Constraints incl. the recipe table and bug-log decisions, Review Focus — these bind the task);
 the implementers' shared rules `implementer-rules.md` in the same folder (engine contract, porting loop); the
 implementer's report; the diff file (commit list, stat, full diff with 10 lines of context; golden fixture files,
@@ -43,3 +43,10 @@ No preamble, no process narration, no closing summary.
 ## Processes
 Run every command in the foreground. A mutation that can loop forever must run under `perl -e 'alarm 60; exec @ARGV' <cmd>`. Leave no background
 process behind. Tracked documents must never point to files in `.superpowers/` (git-ignored).
+
+## What found the real bugs in M4 (do these)
+- Trace every way NaN, inf, zero, missing labels, late starts, early ends and data gaps can reach the result, and what then happens
+  (error or silent zero/freeze). Try settings other than the recipes': more instruments, different calendars, carry rules.
+- For each test the brief names: would it fail if that behaviour broke? Mutate a scratch copy of `src` outside the repo (PYTHONPATH) and say
+  which tests caught it.
+- Check look-ahead in fallbacks and in anything scaled by a final or full-sample value.

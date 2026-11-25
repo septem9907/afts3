@@ -1,4 +1,4 @@
-# Rules for every M4 book-notebook writer (the book tasks)
+# Rules for every book-notebook writer
 
 Repo `/Users/septem9907/Documents/Projects/quantdev/afts3`, branch `develop`. You write two notebooks of the AFTS3
 Book plus their solutions. The book is the owner's main learning tool: writing quality matters as much as code.
@@ -8,8 +8,8 @@ Book plus their solutions. The book is the owner's main learning tool: writing q
 - Spec template: `docs/spec/spec-afts3.md` §10.1–10.2 (sections: Where this comes from · Why this matters ·
   Learning objectives & prerequisites · Intuition first · The maths, explained · Build it yourself · The library way
   · Experiment · Pitfalls · Recap, glossary terms, further reading).
-- Style models (read fully before writing): `book/05_11_skew.py` and its solution
-  `book/solutions/05_11_skew_solution.py`; also skim `book/03_4_forecasts_scaling_capping.py`.
+- Style models (read fully before writing): `book/06_3_costs_and_buffering.py` and its solution
+  `book/solutions/06_3_costs_and_buffering_solution.py`; also skim `book/03_4_forecasts_scaling_capping.py`.
 - Helpers: `book/_helpers.py` (plot styling/display only — no trading logic), `book/_checks.py`
   (`check_close`, `check_true`). `tests/unit/test_book_hygiene.py` enforces book rules — read it.
 - The code you teach: the relevant modules in `src/afts3/` and recipes (`afts3.chapters.run_recipe("<id>")`),
@@ -49,6 +49,21 @@ Book plus their solutions. The book is the owner's main learning tool: writing q
 - Quote the original's own comments when they explain a choice; never claim "the original does not explain" without
   grepping the original file.
 
+## Lessons from the M4 book reviews (avoid these too)
+- **Typed numbers hide in opening paragraphs** ("Where this comes from", "Why this matters"): scan every markdown cell for digits. Data facts
+  (start dates, sample lengths, run times) count; print them.
+- **Explain only what you ran.** "Greedy cannot reach that combination" was false; run the algorithm before saying why it ended there.
+- **Counting trades:** `diff` on a series with NaN rows misses entries or invents round trips; use `ffill().fillna(0)` first, and
+  treat NaN as "not held" (`NaN != 0` is True).
+- **Compare like with like:** the same sample (NOTE-017) and the same information (a lagged position against what its decision could see,
+  NOTE-013). Label the column with what it compares.
+- **A condition in an exercise must change the answer:** check that the unrestricted answer fails.
+- A check through a function that rounds (or otherwise normalises) its input may prove only that the function rounds.
+- Do not give an exercise's point away in the text before it. No advice phrasing ("the method you need").
+- Search `glossary.md` before adding a term (no duplicates; alphabetical; "Next" pointers are links).
+- A claim about the original ("no name", "no comment") needs a grep of the original first.
+- Counts or dates in the bug log may come from another sample than yours: compute yours, and say why they differ.
+
 ## Mechanics
 - Write the `.py` (jupytext py:percent) first, then `uv run jupytext --sync book/<name>.py` (and the same for the
   solution) to create/update the `.ipynb`. Commit-ready notebooks have no outputs (`nbstripout`-clean; jupytext
@@ -79,8 +94,8 @@ exercises and their checks, numbers quoted and where they are computed, files ch
 self-review (audience, accuracy vs code and bug log), concerns. Reply ONLY: Status, file count + report path,
 one-line test summary, concerns, proposed commit subject.
 
-## M4 additions (Part VI)
-- Brief: `tasks-6-7-brief.md` in this folder (the row for your task). Constraints/bug decisions: `m4-context.md`.
+## Example of milestone additions: M4, Part VI (replace with the new milestone's APIs, recipes and bug-log entries)
+- Brief: the task's brief in `<WS>` (path in your dispatch). Constraints/bug decisions: `<WS>/context.md`.
 - Code you teach: `afts3.trading.optimisation` (`OptimisationInputs`, `tracking_error`, `cost_penalty`, `greedy_weights`,
   `buffer_adjustment_factor`, `buffered_weights`, `optimise_positions`, `optimise_position_path`), `afts3.timeseries.values_before`,
   `afts3.risk.sizing.weight_per_contract`, `afts3.portfolio.correlation` (`covariance_matrices`, `common_index`),

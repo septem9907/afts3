@@ -1,12 +1,13 @@
-# Rules for every M4 book-notebook reviewer (Tasks 6–7)
+# Rules for every book-notebook reviewer
 
 You review two new notebooks of the AFTS3 Book (jupytext `.py` sources in the diff; `.ipynb` files are excluded
 from the diff but listed in the stat) plus their solutions and the README/glossary/pointer updates. Task-scoped
-gate. Read-only: never modify files, the index, HEAD or branches. No subagents. Do not re-run the notebooks (the
-writer ran nbmake; see the report) unless a specific doubt needs one focused run.
+gate. Read-only: never modify files, the index, HEAD or branches. No subagents. **Run the
+notebooks and solutions on a scratch copy outside the repo** (that is how the M4 errors were found): compare the prose with the
+output, and test that each exercise's unrestricted or naive answer fails its check.
 
 Inputs (paths in your dispatch): the task brief; the writers' rules
-`/Users/septem9907/Documents/Projects/quantdev/afts3/.superpowers/sdd/plan-m4-optimisation/book-rules.md`
+`<WS>/book-rules.md`
 (audience, voice, template, mechanics — these bind the task); the writer's report; the diff file.
 
 Check, with file:line evidence:
