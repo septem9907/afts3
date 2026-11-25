@@ -64,7 +64,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-028 | chapter26.py:467-490 (`calculate_equilibrium`, `calculate_sigma_p`), :295-297; chapter27.py:180-190 | daily rows are stamped at midnight but hold a price from later that day, at a time of day that varies (NOTE-026), so every hourly bar of day t uses information not yet known: look-ahead | confirmed |
 | BUG-029 | chapter27.py:112-176 | with the forecast zeroed (trend and mean reversion disagree) limit orders are still posted on both sides, so positions open against the trend and are closed by a market order on the next bar | confirmed |
 | BUG-030 | chapter26.py:350-393, :514-536; chapter27.py:143-176 | buy and sell limits that round to the same price both fill and `fill_list_of_orders` raises "Impossible..." (us2 overlay) | confirmed |
-| BUG-031 | chapter26.py:585-597 (`fill_limit_order`), :364 | a NaN limit price fills at NaN; a NaN forecast dies in `int(np.round(nan))` | confirmed |
+| BUG-031 | chapter26.py:585-597 (`fill_limit_order`), :364 | a NaN limit price fills at NaN; a NaN forecast dies in `int(np.round(nan))` | fixed (Task 3: orders; Task 4: strategy inputs) |
 | NOTE-001 | chapter5.py:177-178, chapter26.py:600-628 | costs deflated by final vol (look-ahead, deliberate; reaches trading decisions in chapter 25, NOTE-015) | kept |
 | NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
 | NOTE-003 | `instrument_config.csv` | ETHANOL `SR_cost` = 14.38 is an outlier | kept |
@@ -446,8 +446,8 @@ Share of days the final combined forecast sits at +-20 (non-NaN days): recipe 17
 **Symptom:** A NaN limit price compares False both ways, so the order fills at NaN; a NaN forecast raises `ValueError: cannot convert float NaN to integer` with a message unrelated to the cause.
 **Intended behaviour:** An order is placed only from valid inputs; a bar with a missing equilibrium, vol or average position posts nothing and the position is held.
 **Root cause:** No input checks.
-**Resolution:** confirmed (to be fixed by Tasks 3 and 4)
-**Fix location:** `afts3.backtest.event.orders.Order` (`ValueError` for a limit order without a finite price), `afts3.backtest.event.mean_reversion.mr_orders` (no orders from a non-finite input); tests `test_limit_order_needs_finite_price` (Task 3) and `test_no_orders_without_valid_inputs` (Task 4).
+**Resolution:** fixed (order side in Task 3; strategy side to be completed by Task 4)
+**Fix location:** `afts3.backtest.event.orders.Order` (`ValueError` for a limit order without a finite price; tests `test_limit_order_needs_finite_price`, `test_order_qty_must_be_integer`), `afts3.backtest.event.simulator.simulate_trades` (a NaN hourly price skips the bar, `test_nan_price_keeps_pending_orders`), `afts3.backtest.event.mean_reversion.mr_orders` (no orders from a non-finite input; test `test_no_orders_without_valid_inputs`, Task 4).
 **Effect on results:** None on the recipes.
 
 ### NOTE-001 - costs deflated by final volatility
