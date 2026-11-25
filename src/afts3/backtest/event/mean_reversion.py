@@ -6,6 +6,9 @@ Daily inputs (equilibrium, price vol, average position) count as known from the
 next midnight (BUG-028): a daily row holds a price from later that day
 (NOTE-026). A bar with a non-finite input, or a non-positive price vol or
 average position, posts no order (BUG-031).
+
+The overlays of chapter 27 add the sign of the capped EWMAC(16, 64) forecast and
+the volatility attenuation, both known from the next midnight too (BUG-028).
 """  # noqa: E501
 
 import math
@@ -20,7 +23,9 @@ from afts3.backtest.event.orders import ListOfOrders, Order, OrderType
 from afts3.backtest.event.pnl import perc_returns_from_trades, trades_frame
 from afts3.backtest.event.simulator import Bar, simulate_trades
 from afts3.constants import FORECAST_CAP
+from afts3.forecasts.registry import RuleInputs
 from afts3.forecasts.rules.mean_reversion import (
+    apply_overlays,
     equilibrium,
     limit_price,
     mr_forecast,
@@ -28,6 +33,8 @@ from afts3.forecasts.rules.mean_reversion import (
     optimal_position,
     price_vol,
 )
+from afts3.forecasts.rules.regime import vol_attenuation
+from afts3.forecasts.rules.trend import ewmac_forecast
 from afts3.risk.sizing import average_position
 from afts3.risk.volatility import VolEstimate, blended_vol
 from afts3.timeseries import align_to_index, known_next_day
@@ -202,6 +209,38 @@ def _without_coinciding_limits(orders: ListOfOrders) -> ListOfOrders:
     return orders
 
 
+def _orders_for_forecast(
+    position: int,
+    forecast: float,
+    center: float,
+    vol: float,
+    average: float,
+    tick_size: float,
+    attenuation: float,
+) -> ListOfOrders:
+    """One market order to the optimal position, or the limit pair, for a forecast.
+
+    More than one contract away from the rounded optimal position: one market
+    order. Otherwise a buy limit for ``position + 1`` and a sell limit for
+    ``position - 1`` contracts; a forecast below -20 drops the sell limits, above
+    20 the buy limits (NOTE-025). Coinciding limits are not checked here: the
+    caller does, last (BUG-030). Shared by ``mr_orders`` and
+    ``mr_orders_with_overlays``; the inputs are finite and checked.
+
+    AFTS: ch26 · original: chapter26.calculate_orders_given_forecast_and_positions;
+    ch27 · original: chapter27.calculate_orders_given_forecast_and_positions_and_overlay
+    """  # noqa: E501
+    to_optimal = int(np.round(optimal_position(forecast, average) - position))
+    if abs(to_optimal) > 1:
+        return ListOfOrders([Order(OrderType.MARKET, to_optimal)])
+    orders = _limit_orders(position, center, vol, average, tick_size, attenuation)
+    if forecast < -FORECAST_CAP:
+        orders = orders.drop_sell_limits()
+    elif forecast > FORECAST_CAP:
+        orders = orders.drop_buy_limits()
+    return orders
+
+
 def mr_orders(bar: Bar, tick_size: float) -> ListOfOrders:
     """Orders of the fast mean-reversion strategy at one bar.
 
@@ -230,15 +269,69 @@ def mr_orders(bar: Bar, tick_size: float) -> ListOfOrders:
     forecast = float(mr_forecast(bar.price, center, vol))
     if not math.isfinite(forecast):
         return ListOfOrders([])
-    to_optimal = int(np.round(optimal_position(forecast, average) - bar.position))
-    if abs(to_optimal) > 1:
-        return ListOfOrders([Order(OrderType.MARKET, to_optimal)])
-    orders = _limit_orders(bar.position, center, vol, average, tick_size)
-    if forecast < -FORECAST_CAP:
-        orders = orders.drop_sell_limits()
-    elif forecast > FORECAST_CAP:
-        orders = orders.drop_buy_limits()
+    orders = _orders_for_forecast(
+        bar.position, forecast, center, vol, average, tick_size, 1.0
+    )
     return _without_coinciding_limits(orders)
+
+
+def mr_orders_with_overlays(bar: Bar, tick_size: float) -> ListOfOrders:
+    """Orders of the mean-reversion strategy with the trend and vol overlays.
+
+    Reads ``trend_sign`` and ``attenuation`` besides the inputs of ``mr_orders``.
+    In this order:
+
+    1. A non-finite input, a non-positive price vol, average position or
+       attenuation, or a NaN trend sign: no order, the position is held.
+    2. A position that is not of the trend's sign (including any position when
+       the sign is 0): one market order closing it.
+    3. A flat position with a trend sign of 0: no order.
+    4. Otherwise the forecast is zeroed when its sign differs from the trend's,
+       multiplied by the attenuation (``apply_overlays``) and sized as in
+       ``mr_orders``, with the limit prices widened by the attenuation. Orders
+       that would leave a position opposite to the trend are dropped (BUG-029; a
+       resulting position of 0 is allowed); then coinciding limits are not
+       posted (BUG-030), so a single remaining limit still is.
+
+    AFTS: ch27 · original: chapter27.required_orders_for_mr_system_with_overlays,
+    chapter27.calculate_orders_given_forecast_and_positions_and_overlay
+    """  # noqa: E501
+    seen = bar.values  # noqa: PD011 (a mapping, not a pandas ``.values``)
+    center, vol, average = (
+        seen["equilibrium"],
+        seen["price_vol"],
+        seen["average_position"],
+    )
+    trend, attenuation = seen["trend_sign"], seen["attenuation"]
+    if (
+        not _usable(bar.price, center, vol, average, trend, attenuation)
+        or vol <= 0
+        or average <= 0
+        or attenuation <= 0
+    ):
+        return ListOfOrders([])
+    position = bar.position
+    if position != 0 and np.sign(position) != trend:
+        return ListOfOrders([Order(OrderType.MARKET, -position)])
+    if trend == 0:
+        return ListOfOrders([])
+    forecast = float(mr_forecast(bar.price, center, vol))
+    if not math.isfinite(forecast):
+        return ListOfOrders([])
+    forecast = apply_overlays(forecast, trend, attenuation)
+    orders = _orders_for_forecast(
+        position, forecast, center, vol, average, tick_size, attenuation
+    )
+    allowed = ListOfOrders(
+        [
+            order
+            for order in orders
+            if order.order_type == OrderType.MARKET
+            or position + order.qty == 0
+            or np.sign(position + order.qty) == trend
+        ]
+    )
+    return _without_coinciding_limits(allowed)
 
 
 @dataclass(frozen=True, eq=False)
@@ -264,24 +357,49 @@ class EventResult:
     attenuation: pd.Series | None = None
 
 
-def run_mean_reversion(inputs: MeanReversionInputs) -> EventResult:
+def run_mean_reversion(
+    inputs: MeanReversionInputs, overlays: bool = False
+) -> EventResult:
     """Simulate the fast mean-reversion strategy and compute its P&L.
 
     The simulator sees the equilibrium and price vol on the hourly index and
-    the average position known from the next midnight (BUG-028).
+    the average position known from the next midnight (BUG-028). With
+    ``overlays`` (chapter 27) it also sees the sign of the capped EWMAC(16, 64)
+    forecast and the volatility attenuation (``vol_attenuation`` of the vol
+    series), both from the NaN-dropped daily series and known from the next
+    midnight; the result carries both series, daily and unshifted.
 
-    AFTS: ch26 · original: chapter26.calculate_pandl_series_for_instrument
+    AFTS: ch26 · original: chapter26.calculate_pandl_series_for_instrument;
+    ch27 · original: chapter27 (``__main__``, ``build_ewmac_storage_dict``,
+    ``build_vol_attenuation_dict``)
     """
     settings = inputs.settings
     index = inputs.hourly_price.index
     center = equilibrium(inputs.adjusted, index)
     vol = price_vol(inputs.vol, index)
     average = known_next_day(inputs.average_position.dropna())
+    values = {"equilibrium": center, "price_vol": vol, "average_position": average}
+    trend_forecast = attenuation = None
+    if overlays:
+        trend_forecast = ewmac_forecast(
+            RuleInputs(
+                adjusted_price=inputs.adjusted,
+                current_price=inputs.current,
+                vol=inputs.vol,
+            ),
+            fast_span=16,
+        )
+        attenuation = vol_attenuation(inputs.vol.values)
+        values["trend_sign"] = known_next_day(np.sign(trend_forecast).dropna())
+        values["attenuation"] = known_next_day(attenuation.dropna())
+        order_function = mr_orders_with_overlays
+    else:
+        order_function = mr_orders
     trades = trades_frame(
         simulate_trades(
             inputs.hourly_price,
-            {"equilibrium": center, "price_vol": vol, "average_position": average},
-            lambda bar: mr_orders(bar, settings.tick_size),
+            values,
+            lambda bar: order_function(bar, settings.tick_size),
             settings.spread,
         )
     )
@@ -299,4 +417,6 @@ def run_mean_reversion(inputs: MeanReversionInputs) -> EventResult:
         equilibrium=center,
         price_vol=vol,
         forecast=mr_forecast_series(inputs.hourly_price, center, vol),
+        trend_forecast=trend_forecast,
+        attenuation=attenuation,
     )

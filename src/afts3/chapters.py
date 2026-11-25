@@ -1,6 +1,6 @@
 """Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.
 
-Recipes: each original chapter script (chapters 1 to 26) as a runnable recipe.
+Recipes: each original chapter script (chapters 1 to 27) as a runnable recipe.
 Chapters 1 to 3, 15, 16 and the portfolio recipes are small Python runners replicating
 the ``__main__`` blocks of the originals; chapters 4 to 14 and 17 to 24 are YAML
 strategy configurations run through the backtest engine. Recipes ``25`` and
@@ -9,7 +9,8 @@ backtest plus portfolio risk) are runners
 (``_run_chapter25``, ``_run_chapter25_costs``, both on ``_run_dynamic``) that run the
 YAML configuration and an unrounded comparison run. Recipe ``26`` (fast mean reversion
 on the hourly event simulator, ``_run_chapter26`` on ``_mean_reversion_result``) is a
-runner too. Outputs carry the names of the
+runner too, as is recipe ``27`` (the same strategy with the trend and volatility
+overlays, ``_run_chapter27``). Outputs carry the names of the
 golden masters under ``tests/fixtures/golden``.
 """  # noqa: E501
 
@@ -381,6 +382,21 @@ def _run_chapter26(repo: MarketDataRepository) -> ChapterResult:
     return _mean_reversion_result(repo, _MEAN_REVERSION_CODE)
 
 
+def _run_chapter27(repo: MarketDataRepository) -> ChapterResult:
+    """Fast mean reversion with trend and vol overlays on SP500_micro.
+
+    Daily values, the trend sign and the attenuation count as known from the next
+    midnight (BUG-028); no order opposes the trend (BUG-029).
+
+    AFTS: ch27 · original: chapter27 (``__main__``)
+    """
+    return _mean_reversion_result(
+        repo,
+        _MEAN_REVERSION_CODE,
+        simulate=lambda inputs: run_mean_reversion(inputs, overlays=True),
+    )
+
+
 def _code(short: str) -> str:
     return next(c for c, s in _CORRELATION_CODES.items() if s == short)
 
@@ -611,6 +627,14 @@ RECIPES["26"] = Recipe(
     ("chapter26.py",),
     None,
     _run_chapter26,
+)
+RECIPES["27"] = Recipe(
+    "27",
+    "Fast mean reversion with overlays",
+    27,
+    ("chapter27.py",),
+    None,
+    _run_chapter27,
 )
 RECIPES["tactic4"] = Recipe(
     "tactic4",

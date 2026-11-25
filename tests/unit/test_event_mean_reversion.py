@@ -8,15 +8,19 @@ import pytest
 from afts3.backtest.event.mean_reversion import (
     MeanReversionSettings,
     mr_orders,
+    mr_orders_with_overlays,
     prepare_mean_reversion,
     run_mean_reversion,
 )
 from afts3.backtest.event.orders import ListOfOrders, OrderType, Trade
 from afts3.backtest.event.pnl import perc_returns_from_trades, trades_frame
 from afts3.backtest.event.simulator import Bar
+from afts3.forecasts.rules.mean_reversion import mr_forecast
 from afts3.risk.volatility import VolEstimate
+from afts3.timeseries import known_next_day, values_before
 
 TICK = 0.25
+
 GOOD = dict(multiplier=5, commission=0.6, spread=0.25, tick_size=0.25)
 POSITIVE = ["multiplier", "tick_size", "weight", "capital", "risk_target", "idm"]
 NON_NEGATIVE = ["commission", "spread"]
@@ -58,7 +62,11 @@ def bar(price, position=0, equilibrium=100.0, price_vol=4.0, average_position=2.
 
 
 def summary(orders):
-    return [(o.order_type, o.qty, o.limit_price) for o in orders]
+    """(type, qty, limit price); a market order has no price (None)."""
+    return [
+        (o.order_type, o.qty, None if math.isnan(o.limit_price) else o.limit_price)
+        for o in orders
+    ]
 
 
 def test_mr_orders_two_limits_hand_value():
@@ -152,6 +160,219 @@ def test_no_orders_without_valid_inputs_non_finite(name, bad):
 )
 def test_no_orders_without_valid_inputs_non_positive(name, bad):
     assert list(mr_orders(bar(100.0, **{name: bad}), TICK)) == []
+
+
+# ------------------------------------------------------------------ overlays
+def obar(price, position=0, trend=1.0, attenuation=1.0, **kwargs):
+    """A bar for ``mr_orders_with_overlays`` (default values as ``bar``)."""
+    plain = bar(price, position, **kwargs)
+    return Bar(
+        date=plain.date,
+        price=plain.price,
+        position=plain.position,
+        values={
+            **plain.values,  # noqa: PD011 (a mapping)
+            "trend_sign": trend,
+            "attenuation": attenuation,
+        },
+    )
+
+
+def test_overlay_closes_position_against_trend():
+    long = mr_orders_with_overlays(obar(100.0, position=2, trend=-1.0), TICK)
+    assert summary(long) == [(OrderType.MARKET, -2, None)]
+    short = mr_orders_with_overlays(obar(100.0, position=-1, trend=1.0), TICK)
+    assert summary(short) == [(OrderType.MARKET, 1, None)]
+    # the close comes before everything else, whatever the forecast says
+    deep = mr_orders_with_overlays(obar(80.0, position=2, trend=-1.0), TICK)
+    assert summary(deep) == [(OrderType.MARKET, -2, None)]
+
+
+def test_overlay_never_posts_order_against_trend():
+    # BUG-029: flat, price at the equilibrium (forecast 0)
+    up = mr_orders_with_overlays(obar(100.0, trend=1.0), TICK)
+    assert summary(up) == [(OrderType.LIMIT, 1, 97.75)]
+    down = mr_orders_with_overlays(obar(100.0, trend=-1.0), TICK)
+    assert summary(down) == [(OrderType.LIMIT, -1, 102.25)]
+    # long one contract in an up trend: buy to 2, and the sell to 0 is allowed
+    both = mr_orders_with_overlays(obar(100.0, position=1, trend=1.0), TICK)
+    assert summary(both) == [(OrderType.LIMIT, 1, 95.75), (OrderType.LIMIT, -1, 100.0)]
+    short = mr_orders_with_overlays(obar(100.0, position=-1, trend=-1.0), TICK)
+    assert summary(short) == [
+        (OrderType.LIMIT, 1, 100.0),
+        (OrderType.LIMIT, -1, 104.25),
+    ]
+
+
+def test_overlay_zero_forecast_when_signs_differ():
+    # long 4 in an up trend, price above the equilibrium: the mean-reversion
+    # forecast is negative, so it is zeroed and the optimal position is 0
+    orders = mr_orders_with_overlays(obar(104.0, position=4, trend=1.0), TICK)
+    assert summary(orders) == [(OrderType.MARKET, -4, None)]
+    orders = mr_orders_with_overlays(obar(96.0, position=-4, trend=-1.0), TICK)
+    assert summary(orders) == [(OrderType.MARKET, 4, None)]
+
+
+def test_attenuation_widens_limits():
+    # distance of the one-contract limit from the equilibrium: 2.15 plain, 4.30
+    # with attenuation 0.5 (10 * 4 / (9.3 * 0.5 * 2)); rounded to the tick
+    plain = mr_orders_with_overlays(obar(100.0, trend=1.0), TICK)
+    slim = mr_orders_with_overlays(obar(100.0, trend=1.0, attenuation=0.5), TICK)
+    assert summary(plain) == [(OrderType.LIMIT, 1, 97.75)]
+    assert summary(slim) == [(OrderType.LIMIT, 1, 95.75)]
+    sell = mr_orders_with_overlays(obar(100.0, trend=-1.0, attenuation=0.5), TICK)
+    assert summary(sell) == [(OrderType.LIMIT, -1, 104.25)]
+    # and the forecast is attenuated: price 96 gives 9.3 * 0.5 = 4.65 (0.93 of
+    # a contract) instead of 9.3 (1.86 contracts: a market order for 2)
+    assert summary(mr_orders_with_overlays(obar(96.0), TICK))[0][:2] == (
+        OrderType.MARKET,
+        2,
+    )
+    held = mr_orders_with_overlays(obar(96.0, attenuation=0.5), TICK)
+    assert summary(held) == [(OrderType.LIMIT, 1, 95.75)]
+
+
+def test_attenuation_scales_the_forecast_cap():
+    # unattenuated forecast 27.9 at price 88; attenuated by 0.5 it is 13.95, so
+    # the buy limit is no longer dropped; with attenuation 1.0 it is
+    capped = mr_orders_with_overlays(obar(88.0, position=4, trend=1.0), TICK)
+    assert [o.qty for o in capped] == [-1]
+    open_ = mr_orders_with_overlays(
+        obar(88.0, position=2, trend=1.0, attenuation=0.5), TICK
+    )
+    assert [o.qty for o in open_] == [1, -1]
+
+
+def _plain_equivalent(price, position, trend):
+    """``mr_orders`` minus the orders that end opposite to the trend."""
+    orders = mr_orders(bar(price, position), TICK)
+    return summary(
+        [
+            o
+            for o in orders
+            if o.order_type == OrderType.MARKET
+            or position + o.qty == 0
+            or np.sign(position + o.qty) == trend
+        ]
+    )
+
+
+def test_attenuation_one_and_agreeing_trend_equals_plain():
+    compared = 0
+    for price in (85.0, 92.0, 96.0, 99.0, 100.0, 101.0, 104.0, 108.0, 115.0):
+        for position in range(-4, 5):
+            for trend in (-1.0, 1.0):
+                if position != 0 and np.sign(position) != trend:
+                    continue  # closed by a market order, tested separately
+                forecast = float(mr_forecast(price, 100.0, 4.0))
+                if forecast != 0 and np.sign(forecast) != trend:
+                    continue  # zeroed by the overlay, tested separately
+                got = summary(
+                    mr_orders_with_overlays(obar(price, position, trend), TICK)
+                )
+                assert got == _plain_equivalent(price, position, trend), (
+                    price,
+                    position,
+                    trend,
+                )
+                compared += 1
+    assert compared > 40
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_overlay_no_orders_without_valid_inputs_trend(bad):
+    assert mr_orders_with_overlays(obar(100.0), TICK)  # the base case posts
+    assert list(mr_orders_with_overlays(obar(100.0, trend=bad), TICK)) == []
+    # even a position that would be closed is held: the trend is unknown
+    assert list(mr_orders_with_overlays(obar(100.0, position=2, trend=bad), TICK)) == []
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, 0.0, -0.5])
+def test_overlay_no_orders_without_valid_inputs_attenuation(bad):
+    assert list(mr_orders_with_overlays(obar(100.0, attenuation=bad), TICK)) == []
+    assert (
+        list(
+            mr_orders_with_overlays(
+                obar(100.0, position=2, trend=-1.0, attenuation=bad), TICK
+            )
+        )
+        == []
+    )
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, 0.0, -1.0])
+def test_overlay_no_orders_with_invalid_mean_reversion_inputs(bad):
+    assert list(mr_orders_with_overlays(obar(100.0, price_vol=bad), TICK)) == []
+    assert list(mr_orders_with_overlays(obar(100.0, average_position=bad), TICK)) == []
+    assert (
+        list(mr_orders_with_overlays(obar(100.0, position=2, price_vol=bad), TICK))
+        == []
+    )
+
+
+@pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf])
+def test_overlay_no_orders_with_non_finite_price_or_equilibrium(bad):
+    assert list(mr_orders_with_overlays(obar(100.0, equilibrium=bad), TICK)) == []
+    assert list(mr_orders_with_overlays(obar(bad), TICK)) == []
+
+
+def test_overlay_zero_trend_sign():
+    # a position is not of the sign of a zero trend: closed; from flat: nothing
+    closed = mr_orders_with_overlays(obar(100.0, position=2, trend=0.0), TICK)
+    assert summary(closed) == [(OrderType.MARKET, -2, None)]
+    assert list(mr_orders_with_overlays(obar(100.0, position=0, trend=0.0), TICK)) == []
+    assert list(mr_orders_with_overlays(obar(80.0, position=0, trend=0.0), TICK)) == []
+
+
+def test_overlay_single_limit_left_by_the_trend_is_posted():
+    # tick 10: the pair (buy 1, sell -1 contracts) rounds to 100 at both levels,
+    # the trend filter drops the sell, and the single buy is still posted
+    orders = mr_orders_with_overlays(obar(100.0, trend=1.0), 10.0)
+    assert summary(orders) == [(OrderType.LIMIT, 1, 100.0)]
+
+
+def test_overlay_pair_that_coincides_is_not_posted():
+    # position 1 in an up trend, tick 100: buy for 2 and sell for 0 contracts
+    # both round to 100 and both survive the trend filter
+    orders = mr_orders_with_overlays(obar(100.0, position=1, trend=1.0), 100.0)
+    assert list(orders) == []
+
+
+def synthetic_run(overlays):
+    daily, hourly = make_market(days=500, seed=5)
+    inputs = prepare_mean_reversion(daily, hourly, fx_for(daily), SETTINGS)
+    return inputs, run_mean_reversion(inputs, overlays=overlays)
+
+
+def test_run_without_overlays_has_no_overlay_series():
+    _, result = synthetic_run(False)
+    assert result.trend_forecast is None and result.attenuation is None
+
+
+def test_run_with_overlays_fills_trend_and_attenuation():
+    inputs, result = synthetic_run(True)
+    assert result.trend_forecast.index.equals(inputs.adjusted.index)
+    assert result.attenuation.index.equals(inputs.adjusted.index)
+    assert result.trend_forecast.abs().max() <= 20
+    assert (result.attenuation.dropna() > 0).all()
+    assert len(result.trades) > 20
+    # the overlay changes the strategy
+    _, plain = synthetic_run(False)
+    assert len(result.trades) != len(plain.trades)
+
+
+def test_overlay_positions_never_oppose_lagged_trend_synthetic():
+    inputs, result = synthetic_run(True)
+    sign = known_next_day(np.sign(result.trend_forecast).dropna())
+    index = inputs.hourly_price.dropna().index
+    posted = values_before(sign, pd.DatetimeIndex(index))
+    checked = 0
+    for date, position in result.position.items():
+        poster = index[index.get_loc(date) - 1]  # the bar that posted the order
+        seen = posted.loc[poster]
+        assert position == 0 or np.sign(position) == seen, (date, position, seen)
+        checked += 1
+    assert checked > 20 and (result.position != 0).any()
 
 
 # ---------------------------------------------------------------- the run

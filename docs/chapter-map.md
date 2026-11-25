@@ -640,6 +640,21 @@ Recipe `26` (a runner: `afts3.chapters._run_chapter26` on `_mean_reversion_resul
 | `fill_limit_order` | `afts3.backtest.event.fills.fill_limit_order` | same | NOTE-023 kept; a NaN limit cannot exist (BUG-031). |
 | `calculate_perc_returns_from_trade_list` | `afts3.backtest.event.pnl.perc_returns_from_trades` | renamed | `trades_frame` builds the frame; costs from `afts3.backtest.pnl.perc_returns_with_costs`, deflated by the unshifted final vol (NOTE-001, NOTE-021 kept); a missing, zero, negative or infinite final vol is a `ValueError`. |
 
+## chapter27.py
+
+Recipe `27` (a runner: `afts3.chapters._run_chapter27`, the same `_mean_reversion_result` as recipe `26` with `run_mean_reversion(inputs, overlays=True)`; SP500_micro as the original's `__main__`). The trend sign (capped EWMAC(16, 64) forecast) and the volatility attenuation count as known from the next midnight, like the other daily inputs (BUG-028, `afts3.timeseries.known_next_day`); an order that would leave a position against the trend is not posted (BUG-029); coinciding limits are not posted (BUG-030, checked after the trend filter so that a single remaining limit is posted); `current_prices=` / `current_price=` arguments do not exist in the port (BUG-003).
+
+| original | new | change | notes |
+|---|---|---|---|
+| `build_ewmac_storage_dict` | `afts3.backtest.event.mean_reversion.run_mean_reversion` | merged | The dict over instruments is the recipe runner's single instrument; the trend forecast is `ewmac_forecast` with `fast_span=16` and lands in `EventResult.trend_forecast` (BUG-003: no `current_price=` argument). |
+| `build_vol_attenuation_dict` | `afts3.backtest.event.mean_reversion.run_mean_reversion` | merged | `vol_attenuation` of the vol series (BUG-016) lands in `EventResult.attenuation`. |
+| `required_orders_for_mr_system_with_overlays` | `afts3.backtest.event.mean_reversion.mr_orders_with_overlays` | renamed | Reads `trend_sign` and `attenuation` from the bar; no order from a NaN sign or a non-finite or non-positive attenuation (position held); the overlay itself is `afts3.forecasts.rules.mean_reversion.apply_overlays`. NOTE-025 kept. |
+| `calculate_orders_given_forecast_and_positions_and_overlay` | `afts3.backtest.event.mean_reversion.mr_orders_with_overlays` | merged | Closes a position not of the trend's sign (a zero sign closes any position, and from flat posts nothing); the sizing and limit pair are the private helpers shared with `mr_orders`; orders ending against the trend are dropped (BUG-029); coinciding limits are not posted (BUG-030). |
+| `current_ewmac_sign` | `afts3.backtest.event.mean_reversion.run_mean_reversion` | replaced | The sign series is looked up once for all bars through the simulator (`values_before` on `known_next_day`, BUG-028: the original reads the row on its own date). |
+| `current_vol_atten` | `afts3.backtest.event.mean_reversion.run_mean_reversion` | replaced | As `current_ewmac_sign`, for the attenuation (BUG-028). |
+| `get_limit_price_given_resulting_position_with_tick_size_applied_for_overlay` | `afts3.backtest.event.fills.round_to_tick` | split | `limit_price` with `attenuation` (unrounded), then `round_to_tick`. |
+| `get_limit_price_given_resulting_position_with_overlay` | `afts3.forecasts.rules.mean_reversion.limit_price` | merged | The `attenuation` argument (default 1.0) of the chapter 26 function. |
+
 ## tactic4.py
 
 Recipe `tactic4` (a runner: the chapter 11 backtest of SP500 and US10, plus portfolio risk). The script has no top-level function, class or constant: its `__main__` is the recipe runner `afts3.chapters._run_tactic4`, with the backtest configured in `examples/configs/tactic4.yaml` (BUG-004 fixed) and the added risk calculation in `afts3.portfolio.risk` (`position_weights`, `portfolio_risk`), hence the empty table. NOTE-018: the original imports the covariance functions and stops before any risk calculation; the risk calculation is ours (`AFTS: new`), built on those covariance functions, not the book's published method.
@@ -656,8 +671,8 @@ Which original files each new module serves, for going from the new code back to
 | `afts3.analytics.returns` | chapter1, chapter4 |
 | `afts3.analytics.stats` | chapter1 |
 | `afts3.backtest.engine` | chapter4, chapter5, chapter6, chapter7, chapter8, chapter9, chapter10, chapter11, chapter12, chapter13, chapter14, chapter17, chapter18, chapter20, chapter25objects_and_functions |
-| `afts3.backtest.event.fills` | chapter26 |
-| `afts3.backtest.event.mean_reversion` | chapter26 |
+| `afts3.backtest.event.fills` | chapter26, chapter27 |
+| `afts3.backtest.event.mean_reversion` | chapter26, chapter27 |
 | `afts3.backtest.event.orders` | chapter26 |
 | `afts3.backtest.event.pnl` | chapter26 |
 | `afts3.backtest.event.simulator` | chapter26 |
@@ -672,7 +687,7 @@ Which original files each new module serves, for going from the new code back to
 | `afts3.forecasts.rules.breakout` | chapter21 |
 | `afts3.forecasts.rules.carry` | chapter10, chapter15 |
 | `afts3.forecasts.rules.cross_sectional` | chapter19, chapter20 |
-| `afts3.forecasts.rules.mean_reversion` | chapter26 |
+| `afts3.forecasts.rules.mean_reversion` | chapter26, chapter27 |
 | `afts3.forecasts.rules.prices` | chapter14, chapter17, chapter18, chapter19 |
 | `afts3.forecasts.rules.regime` | chapter13 |
 | `afts3.forecasts.rules.skew` | chapter24 |
@@ -693,7 +708,6 @@ Which original files each new module serves, for going from the new code back to
 
 ## Not yet ported
 
-- chapter27.py
 - chapter28.py
 - chapter29.py
 - chapter30.py
