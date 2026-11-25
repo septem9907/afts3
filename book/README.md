@@ -99,5 +99,6 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | **Part VII** | **Fast mean reversion** | | |
 | 07.1 | [Hourly data, orders and fills](07_1_hourly_data_orders_fills.ipynb) | 26 | `chapter26.py` (`Order`, `fill_*`, `calculate_trades_for_instrument`) |
 | 07.2 | [Fast mean reversion](07_2_fast_mean_reversion.ipynb) | 26 | `chapter26.py` |
+| 07.3 | [Safer mean reversion with overlays, and Part VII wrap-up](07_3_mean_reversion_overlays.ipynb) | 27 | `chapter27.py` |
 
 _Rows are added here as notebooks are written._

@@ -986,4 +986,4 @@ pd.DataFrame(rows).T.round(3)
 #
 # - Robert Carver, *Advanced Futures Trading Strategies*, Chapter 26.
 # - Previous: [07.1](07_1_hourly_data_orders_fills.ipynb), *Hourly data, orders and fills*.
-# - Next: 07.3, *Safer mean reversion with overlays* (coming next).
+# - Next: [07.3](07_3_mean_reversion_overlays.ipynb), *Safer mean reversion with overlays*.
