@@ -1442,6 +1442,265 @@ def harness_25_costs_buffering():
     return _dynamic_recipe("costs-buffering")
 
 
+# ---------------------------------------------------------- chapters 26-27 (M5)
+
+BUG_027_READ = (
+    "BUG-027: hourly CSVs are read with `%Y-%m-%d %H:%M:%S` (`chapter26.pd_readcsv` "
+    "is patched; every `*_hourly.csv` raises ValueError with the original's "
+    "`%Y-%m-%d`)"
+)
+MIG_001_SQUEEZE = (
+    "MIG-001: the hourly DataFrame is squeezed to a Series (`float()` of a "
+    "one-element array fails under numpy >= 2)"
+)
+BUG_003_CH27 = (
+    "BUG-003: `chapter27.py` `__main__` passes `current_prices=` to "
+    "`calculate_position_series_given_variable_risk_for_dict` (chapter27.py:262) "
+    "and `current_price=` to `calculate_forecast_for_ewmac` (chapter27.py:48); "
+    "neither function has that parameter (TypeError); harness drops both"
+)
+CH27_GLOBALS = (
+    "module globals chapter27 reads but defines only in `__main__` are set on the "
+    "module: `ewmac_dict` and `atten_dict`"
+)
+BUG_028_FIX = (
+    "BUG-028 fix applied: daily series count as known from the next calendar day "
+    "(`chapter26.calculate_equilibrium` and `calculate_sigma_p` are patched in "
+    "chapter26, which reads them, so that the daily series is stamped one calendar "
+    "day later before the original reindex; the average position, `ewmac_dict` and "
+    "`atten_dict` are passed one calendar day later; cost deflation keeps the "
+    "unshifted vol)"
+)
+BUG_029_FIX = (
+    "BUG-029 fix applied: `chapter27.calculate_orders_given_forecast_and_positions_"
+    "and_overlay` is wrapped (patched in chapter27, which reads it) to drop limit "
+    "orders with `position + qty != 0` and `sign(position + qty) != ewmac_sign`"
+)
+
+WORKAROUNDS.update(
+    {
+        "26": [BUG_027_READ, MIG_001_SQUEEZE],
+        "26@BUG-028": [BUG_027_READ, MIG_001_SQUEEZE, BUG_028_FIX],
+        "27": [BUG_027_READ, MIG_001_SQUEEZE, BUG_003_CH27, CH27_GLOBALS],
+        "27@BUG-028": [
+            BUG_027_READ,
+            MIG_001_SQUEEZE,
+            BUG_003_CH27,
+            CH27_GLOBALS,
+            BUG_028_FIX,
+        ],
+        "27@BUG-028+BUG-029": [
+            BUG_027_READ,
+            MIG_001_SQUEEZE,
+            BUG_003_CH27,
+            CH27_GLOBALS,
+            BUG_028_FIX,
+            BUG_029_FIX,
+        ],
+    }
+)
+
+MR_CODE = dict(
+    code="sp500",
+    multiplier=5,
+    weight=0.5,
+    commission=0.6,
+    spread=0.25,
+    tick=0.25,
+    capital=100000,
+    risk_target=0.2,
+    idm=1.4,
+)
+
+
+def _stamp_next_day(series: pd.Series) -> pd.Series:
+    """BUG-028: the same values stamped one calendar day later (a plain Series)."""
+    return pd.Series(
+        np.asarray(series, dtype=float), index=series.index + pd.Timedelta(days=1)
+    )
+
+
+def _apply_bug_028_fix() -> None:
+    """Daily values count as known from the next midnight (BUG-028).
+
+    `generate_list_of_mr_trades_for_instrument` reads `calculate_equilibrium` and
+    `calculate_sigma_p` from chapter26's globals, so they are patched there; each
+    patch calls the original function on daily series stamped one day later.
+    """
+    import chapter26
+
+    original_equilibrium = chapter26.calculate_equilibrium
+    original_sigma_p = chapter26.calculate_sigma_p
+
+    def calculate_equilibrium(adjusted_daily_prices, adjusted_hourly_prices):
+        return original_equilibrium(
+            adjusted_daily_prices=_stamp_next_day(adjusted_daily_prices),
+            adjusted_hourly_prices=adjusted_hourly_prices,
+        )
+
+    def calculate_sigma_p(current_daily_prices, adjusted_hourly_prices, daily_stdev):
+        return original_sigma_p(
+            current_daily_prices=_stamp_next_day(current_daily_prices),
+            adjusted_hourly_prices=adjusted_hourly_prices,
+            daily_stdev=_stamp_next_day(daily_stdev),
+        )
+
+    chapter26.calculate_equilibrium = calculate_equilibrium
+    chapter26.calculate_sigma_p = calculate_sigma_p
+
+
+def _apply_bug_029_fix() -> None:
+    """Do not post limit orders whose position is against the trend (BUG-029)."""
+    import chapter26
+    import chapter27
+
+    original = chapter27.calculate_orders_given_forecast_and_positions_and_overlay
+
+    def calculate_orders(**kwargs):
+        orders = original(**kwargs)
+        position = kwargs["current_position"]
+        trend = kwargs["ewmac_sign"]
+
+        def posted(order) -> bool:
+            if order.order_type == chapter26.OrderType.MARKET:
+                return True
+            resulting = position + order.qty
+            return resulting == 0 or np.sign(resulting) == trend
+
+        return chapter26.ListOfOrders([order for order in orders if posted(order)])
+
+    chapter27.calculate_orders_given_forecast_and_positions_and_overlay = (
+        calculate_orders
+    )
+
+
+def _mean_reversion(overlays: bool, causal: bool, trend_filtered: bool):
+    """Chapter 26 (and, with ``overlays``, chapter 27) ``__main__`` for sp500.
+
+    The harness calls the original functions; the loop is never re-implemented.
+    ``causal`` applies BUG-028, ``trend_filtered`` BUG-029 (see the workarounds).
+    """
+    import chapter1
+    import chapter4
+    import chapter7
+    import chapter13
+    import chapter26
+
+    cfg = MR_CODE
+    code = cfg["code"]
+
+    original_read = chapter1.pd_readcsv
+
+    def read_csv(filename, date_format=None, date_index_name="index"):
+        if filename.endswith("_hourly.csv"):
+            return original_read(
+                filename,
+                date_format="%Y-%m-%d %H:%M:%S",
+                date_index_name=date_index_name,
+            )
+        return original_read(filename)
+
+    chapter26.pd_readcsv = read_csv
+    if causal:
+        _apply_bug_028_fix()
+
+    hourly, daily, current = chapter26.get_data_dict_with_hourly_adjusted([code])
+    hourly = {key: frame.squeeze() for key, frame in hourly.items()}
+    fx = chapter4.create_fx_series_given_adjusted_prices_dict(daily)
+    std_dev = chapter4.calculate_variable_standard_deviation_for_risk_targeting_from_dict(  # noqa: E501
+        adjusted_prices=daily, current_prices=current
+    )
+    average_position = chapter4.calculate_position_series_given_variable_risk_for_dict(
+        capital=cfg["capital"],
+        risk_target_tau=cfg["risk_target"],
+        idm=cfg["idm"],
+        weights={code: cfg["weight"]},
+        std_dev_dict=std_dev,
+        fx_series_dict=fx,
+        multipliers={code: cfg["multiplier"]},
+    )
+
+    trend_forecast = attenuation = None
+    if overlays:
+        import chapter27
+
+        trend_forecast = chapter7.calculate_forecast_for_ewmac(
+            adjusted_price=daily[code],
+            stdev_ann_perc=std_dev[code],
+            fast_span=16,
+        )
+        attenuation = chapter13.get_attenuation(std_dev[code])
+        if causal:
+            chapter27.ewmac_dict = {code: _stamp_next_day(trend_forecast)}
+            chapter27.atten_dict = {code: _stamp_next_day(attenuation)}
+        else:
+            chapter27.ewmac_dict = {code: trend_forecast}
+            chapter27.atten_dict = {code: attenuation}
+        if trend_filtered:
+            _apply_bug_029_fix()
+        trade_function = chapter27.required_orders_for_mr_system_with_overlays
+    else:
+        trade_function = chapter26.required_orders_for_mr_system
+
+    average_position_seen = average_position[code]
+    if causal:
+        average_position_seen = _stamp_next_day(average_position_seen)
+
+    equilibrium = chapter26.calculate_equilibrium(
+        adjusted_daily_prices=daily[code], adjusted_hourly_prices=hourly[code]
+    )
+    price_vol = chapter26.calculate_sigma_p(
+        current_daily_prices=current[code],
+        adjusted_hourly_prices=hourly[code],
+        daily_stdev=std_dev[code],
+    )
+    forecast = chapter26.generate_mr_forecast_series_for_instrument(
+        daily_equilibrium_hourly=equilibrium,
+        adjusted_hourly_prices=hourly[code],
+        hourly_stdev_prices=price_vol,
+    )
+    trades = chapter26.generate_list_of_mr_trades_for_instrument(
+        adjusted_daily_prices=daily[code],
+        current_daily_prices=current[code],
+        adjusted_hourly_prices=hourly[code],
+        daily_stdev=std_dev[code],
+        average_position_daily=average_position_seen,
+        tick_size=cfg["tick"],
+        bid_ask_spread=cfg["spread"],
+        trade_calculation_function=trade_function,
+        instrument_code=code,
+    )
+    perc_return = chapter26.calculate_perc_returns_from_trade_list(
+        list_of_trades=trades,
+        capital=cfg["capital"],
+        fx_series=fx[code],
+        commission_per_contract=cfg["commission"],
+        current_price_series=current[code],
+        multiplier=cfg["multiplier"],
+        daily_stdev=std_dev[code],
+    )
+
+    fill_dates = pd.DatetimeIndex([trade.fill_date for trade in trades])
+    quantity = pd.Series([float(trade.qty) for trade in trades], index=fill_dates)
+    outputs = {
+        f"equilibrium__{code}": _plain(equilibrium),
+        f"price_vol__{code}": _plain(price_vol),
+        f"forecast__{code}": _plain(forecast),
+        f"average_position__{code}": _plain(average_position[code]),
+        f"trade_qty__{code}": quantity,
+        f"trade_price__{code}": pd.Series(
+            [float(trade.current_price) for trade in trades], index=fill_dates
+        ),
+        f"position__{code}": quantity.cumsum(),
+        f"perc_return__{code}": _plain(perc_return),
+    }
+    if overlays:
+        outputs[f"trend_forecast__{code}"] = _plain(trend_forecast)
+        outputs[f"attenuation__{code}"] = _plain(attenuation)
+    stats = {"monthly": _stats(perc_return, at_frequency=chapter1.MONTH)}
+    return outputs, stats
+
+
 HARNESSES: dict[str, Callable[[], tuple[dict, dict]]] = {
     str(i): globals()[f"harness_{i}"] for i in range(1, 12)
 }
@@ -1478,3 +1737,8 @@ HARNESSES["25"] = harness_25
 HARNESSES["25-costs-buffering"] = harness_25_costs_buffering
 HARNESSES["tactic4"] = harness_tactic4
 HARNESSES["tactic4@BUG-004"] = _with_bug_004_fix(harness_tactic4)
+HARNESSES["26"] = lambda: _mean_reversion(False, False, False)
+HARNESSES["26@BUG-028"] = lambda: _mean_reversion(False, True, False)
+HARNESSES["27"] = lambda: _mean_reversion(True, False, False)
+HARNESSES["27@BUG-028"] = lambda: _mean_reversion(True, True, False)
+HARNESSES["27@BUG-028+BUG-029"] = lambda: _mean_reversion(True, True, True)

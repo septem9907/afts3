@@ -49,6 +49,11 @@ ALL_RECIPES = [
     "24@BUG-017",
     "4-selection@BUG-012",
     "tactic4@BUG-004",
+    "26",
+    "26@BUG-028",
+    "27",
+    "27@BUG-028",
+    "27@BUG-028+BUG-029",
 ]
 
 

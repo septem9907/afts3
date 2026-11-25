@@ -1,0 +1,11 @@
+{
+  "generated": "2026-11-25T17:16:51+00:00",
+  "main_sha": "318bcaba95cdd86f47b867794d64f52663d724b8",
+  "pandas_version": "2.3.3",
+  "workarounds": [
+    "BUG-027: hourly CSVs are read with `%Y-%m-%d %H:%M:%S` (`chapter26.pd_readcsv` is patched; every `*_hourly.csv` raises ValueError with the original's `%Y-%m-%d`)",
+    "MIG-001: the hourly DataFrame is squeezed to a Series (`float()` of a one-element array fails under numpy >= 2)",
+    "BUG-003: `chapter27.py` `__main__` passes `current_prices=` to `calculate_position_series_given_variable_risk_for_dict` (chapter27.py:262) and `current_price=` to `calculate_forecast_for_ewmac` (chapter27.py:48); neither function has that parameter (TypeError); harness drops both",
+    "module globals chapter27 reads but defines only in `__main__` are set on the module: `ewmac_dict` and `atten_dict`"
+  ]
+}
