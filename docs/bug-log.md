@@ -90,7 +90,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | NOTE-023 | chapter26.py:585-597 | a limit order already beyond the market when posted fills at its limit, worse than the market price | kept (conservative) |
 | NOTE-024 | `data/prices/daily`, `data/prices/hourly` | daily SP500_micro and US10 data end 2022-09-30, hourly 2022-11-03; hourly data is sparse before 2018-03 | kept |
 | NOTE-025 | chapter26.py:342-345 | limits are dropped beyond +-20 only for the current forecast, so a fill can take the position one contract past the cap | kept |
-| NOTE-026 | `data/prices/daily`, `data/prices/hourly` | the time of day a daily price represents is not constant and differs by instrument: the last hourly price of the day only in 2021-22 (all three), a morning or evening snapshot in between | kept |
+| NOTE-026 | `data/prices/daily`, `data/prices/hourly` | the time of day a daily price represents is not constant and differs by instrument: the last hourly price of the day in 2021-22 for all three and for us10 also in 2018-19 (hour 23); in between early morning (sp500 2019-20, us2 2019) or another hour | kept |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
 ## Entries
@@ -416,10 +416,10 @@ Share of days the final combined forecast sits at +-20 (non-NaN days): recipe 17
 
 ### BUG-028 - daily values are used on their own date by the hourly bars
 **Location:** `chapter26.py:467-490` (`calculate_equilibrium`, `calculate_sigma_p`: daily series reindexed onto the hourly index with `method="ffill"`), `chapter26.py:295-297` (lookup of the average position); `chapter27.py:180-190` (`current_ewmac_sign`, `current_vol_atten`); AFTS chapters 26 and 27.
-**Symptom:** Daily rows are stamped at midnight but hold a price from later that day, at a time of day that varies by year and instrument (NOTE-026), so every hourly bar of day t sees day t's daily price, volatility, average position, EWMAC and attenuation before they exist: look-ahead of up to a day. How large it is depends on the year: in 2021-22 the daily price is the last hourly price of the day (sp500: equal on 97.6% and 95.7% of days, median gap 0.0), so the whole day is looked ahead; in 2018-20 the daily sp500 price is a morning price (best-matching hour 22:00, 04:00 and 07:00 of the day; correlation of its daily change with the previous day's last-hourly change 0.48, 0.46, 0.61), so the look-ahead is smaller; before 2018 the daily price matches no hourly price exactly (sp500 median gap 2.9 to 5.1 index points to the best hour, with a best hour of 15:00-17:00). The finding does not depend on the time of day: a daily value stamped at midnight of day t is a price from later on day t, and the bars before it cannot know it. The consequence is measured by the lagged result below (net -1.279 becomes -2.081): the original is flattered by information from the future.
-**Intended behaviour:** The code reads everything strictly before the bar (`get_row_of_series_before_date`), so a daily value should only count once its day is over: known from the next midnight. That is causal whatever the time of day, and more conservative than necessary where the daily price is an early snapshot (sp500 2018-20), because the information of that day's later hours is not used until the next day.
+**Symptom:** Daily rows are stamped at midnight but hold a price from later that day, at a time of day that varies by year and instrument (NOTE-026), so every hourly bar of day t sees day t's daily price, volatility, average position, EWMAC and attenuation before they exist: look-ahead of up to a day. How large it is depends on the year: in 2021-22 the daily price is the last hourly price of the day (sp500: equal on 97.6% and 95.7% of days, median gap 0.0), so the whole day is looked ahead; in 2019-20 the daily sp500 price is an early-morning price (best-matching hour 04:00 and 07:00; its daily change correlates 0.46 and 0.61 with the previous day's last-hourly change and 0.41 and 0.32 with the same day's), so the look-ahead is smaller than in 2021-22; 2018 is ambiguous (the nearest hour is 22:00, but the change also correlates 0.48 with the previous day's last-hourly change against 0.53 with the same day's, so the daily price may mix sources); before 2018 the daily price matches no hourly price exactly (sp500 median gap to the best-matching hour 2.9 to 5.1 index points for 2013-17, e.g. 3.1 in 2014 and 3.9 in 2016, with that hour at 15:00-17:00; the table is in NOTE-026). The finding does not depend on the time of day: a daily value stamped at midnight of day t is a price from later on day t, and the bars before it cannot know it. The consequence is measured by the lagged result below (net -1.279 becomes -2.081): the original is flattered by information from the future.
+**Intended behaviour:** The code reads everything strictly before the bar (`get_row_of_series_before_date`), so a daily value should only count once its day is over: known from the next midnight. That is causal whatever the time of day, and more conservative than necessary where the daily price is an early-morning price (sp500 2019-20), because the information of that day's later hours is not used until the next day.
 **Root cause:** Daily stamps at 00:00 are earlier than the price they carry.
-**Resolution:** confirmed (fixed by Tasks 2, 4 and 5: `known_next_day`)
+**Resolution:** confirmed (to be fixed by Tasks 2, 4 and 5: `known_next_day`)
 **Fix location:** `afts3.timeseries.known_next_day` used by `afts3.forecasts.rules.mean_reversion.equilibrium` and `price_vol` and by the strategy for the average position, trend sign and attenuation; tests `test_known_next_day_weekend_uses_friday`, `test_known_next_day_shifts_stamps_not_values` and `test_equilibrium_ignores_same_day_close` (Task 2, `tests/unit/test_timeseries.py`, `tests/unit/test_mean_reversion.py`) and `test_changing_a_day_does_not_change_that_days_orders` (Task 4). Variant goldens `26@BUG-028`, `27@BUG-028`, `27@BUG-028+BUG-029` stamp the series one calendar day later (the daily average position, EWMAC, attenuation and both patched functions; cost deflation keeps the unshifted vol).
 **Effect on results:** sp500 recipe 26 (golden, original with fixed capital 100 000): 9 371 trades, net -1.279, monthly SR -1.03 becomes 8 721 trades, net -2.081, SR -1.55 (us10: -2.466 / -1.82 becomes -3.199 / -2.06; us2: -1.412 / -1.28 becomes -1.867 / -1.44, with the series stamped one calendar day later as in the variant goldens; us10 and us2 come from a scratch replica of the original loop that reproduces the sp500 goldens exactly, trade counts and P&L). Recipe 27: 16 480 trades, net -11.553, SR -2.14 becomes 16 230, -14.247, -2.23 (goldens `27`, `27@BUG-028`). The fix removes a look-ahead that flattered the strategy.
 
@@ -428,7 +428,7 @@ Share of days the final combined forecast sits at +-20 (non-NaN days): recipe 17
 **Symptom:** With the forecast zeroed (mean reversion disagrees with the EWMAC sign) the function still posts a buy and a sell limit around the current position, so positions are opened against the trend; the next bar the position is "not of the trend's sign" and the function closes it with a market order. Measured on sp500 with the replica (counting the market orders posted by the first branch, which close a position against the trend): 6 620 closing market orders against 16 230 trades with BUG-028 fixed (net -14.247, SR -2.23), and 6 686 against 16 480 trades as written (net -11.553, SR -2.14).
 **Intended behaviour:** The overlay is meant to trade mean reversion only in the trend's direction: the same function closes any position against the trend at its start.
 **Root cause:** The limit orders are not filtered by the direction of the position they would create.
-**Resolution:** confirmed (fixed by Task 5)
+**Resolution:** confirmed (to be fixed by Task 5)
 **Fix location:** `afts3.backtest.event.mean_reversion.mr_orders_with_overlays` drops orders whose resulting position is opposite to the trend (a resulting position of 0 is allowed); test `test_overlay_never_posts_order_against_trend` (Task 5). The variant golden `27@BUG-028+BUG-029` drops limit orders with `position + qty != 0` and `sign(position + qty) != ewmac_sign`.
 **Effect on results:** sp500: 16 230 trades, net -14.247, SR -2.23 becomes 3 129 trades, net -0.586, SR -0.61 (both with BUG-028 fixed, the series stamped one calendar day later; us10 -26.489 / -2.56 becomes -0.742 / -1.05 and us2 -12.399 / -2.30 becomes -0.604 / -0.88, from the replica, which reproduces the sp500 goldens exactly; the replica posts no orders on bars with coinciding limits (BUG-030) so that us2 runs). The strategy still loses money.
 
@@ -437,7 +437,7 @@ Share of days the final combined forecast sits at +-20 (non-NaN days): recipe 17
 **Symptom:** When the tick is coarse against the spacing between position levels (us2: tick 1/256 against a level spacing of 0.014 price points on average, less with the overlay attenuation), the buy and sell limits round to the same price, both fill and the script raises (us2 with overlays, 2020-10-12 18:00, both limits at 108.93359375). Replica count: 314 such bars for us2 as written in chapter 27, 363 and 369 with BUG-028 and BUG-028+BUG-029 fixed; 0 for sp500 and us10.
 **Intended behaviour:** At most one fill per bar; two orders at one level are an error of the order logic, not a state to reach.
 **Root cause:** No check after rounding.
-**Resolution:** confirmed (fixed by Task 4)
+**Resolution:** confirmed (to be fixed by Task 4)
 **Fix location:** `afts3.backtest.event.mean_reversion.mr_orders` posts no limits when buy >= sell after rounding; test `test_coinciding_limits_are_not_posted` (Task 4).
 **Effect on results:** None on the recipes (sp500 has no such bar); us2 chapter 27 runs instead of raising.
 
@@ -446,7 +446,7 @@ Share of days the final combined forecast sits at +-20 (non-NaN days): recipe 17
 **Symptom:** A NaN limit price compares False both ways, so the order fills at NaN; a NaN forecast raises `ValueError: cannot convert float NaN to integer` with a message unrelated to the cause.
 **Intended behaviour:** An order is placed only from valid inputs; a bar with a missing equilibrium, vol or average position posts nothing and the position is held.
 **Root cause:** No input checks.
-**Resolution:** confirmed (fixed by Tasks 3 and 4)
+**Resolution:** confirmed (to be fixed by Tasks 3 and 4)
 **Fix location:** `afts3.backtest.event.orders.Order` (`ValueError` for a limit order without a finite price), `afts3.backtest.event.mean_reversion.mr_orders` (no orders from a non-finite input); tests `test_limit_order_needs_finite_price` (Task 3) and `test_no_orders_without_valid_inputs` (Task 4).
 **Effect on results:** None on the recipes.
 
@@ -718,10 +718,10 @@ on gives 1.27 for six rules.
 
 (2013, 2015 and 2017 are in line with 2014 and 2016: best hour 15-18. Hour of day as stamped in the files; the hourly feed has only one to five prices a day before 2018, so the earlier hours are weak evidence.) Measured with `chapter1.pd_readcsv`-read data as in the goldens, scratch script, last price per instrument hour and day.
 **Intended behaviour:** n/a (data property).
-**Root cause:** The daily file and the hourly file come from different sources and sampling times; the daily price is the last hourly price of the day in 2021-22 and otherwise some other time (a morning price for sp500 in 2019-20).
+**Root cause:** The daily file and the hourly file come from different sources and sampling times; the daily price is the last hourly price of the day in 2021-22 (all three instruments) and for us10 also in 2018-19 (hour 23:00, gap 0.0); otherwise it is some other time (an early-morning price for sp500 in 2019-20, a late hour or a mix of sources for sp500 in 2018).
 **Resolution:** kept
-**Fix location:** n/a. It shapes BUG-028: the look-ahead of the original is smaller for sp500 in 2018-20 (a morning price) than in 2021-22 (the last hourly price of the day), and the fix (known from the next midnight) is the same causal rule for every year.
-**Effect on results:** None by itself; it is why the BUG-028 fix is conservative in some years.
+**Fix location:** n/a. It shapes BUG-028: the look-ahead of the original is smaller for sp500 in 2019-20 (an early-morning price) than in 2021-22 (the last hourly price of the day); 2018 is ambiguous, and the fix (known from the next midnight) is the same causal rule for every year.
+**Effect on results:** None by itself; it is why the BUG-028 fix is conservative in some years (sp500 2019-20).
 
 ### MIG-001 - pandas-3 migrations (group)
 **Location:** throughout `legacy/afts_original/`.
