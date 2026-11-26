@@ -104,5 +104,8 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | 08.1 | [Cross-instrument spreads](08_1_cross_instrument_spreads.ipynb) | 28 | `chapter28.py` (`transform_into_RV_prices`) |
 | 08.2 | [Triplets](08_2_triplets.ipynb) | 29 | `chapter29.py` (uses `chapter28.transform_into_RV_prices`) |
 | 08.3 | [Calendar spreads (VIX), and Part VIII wrap-up](08_3_calendar_spreads_vix.ipynb) | 30 | `chapter30.py` (uses `chapter28.transform_into_RV_prices`) |
+| **Part IX** | **From backtest to real trading** | | |
+| 09.1 | [Running AFTS3 as an application](09_1_running_afts3.ipynb) | — | the application layer is new (`afts3.cli`, `afts3.config`, `afts3.reporting`) |
+| 09.2 | [Overfitting, look-ahead and how to trust a backtest](09_2_trusting_a_backtest.ipynb) | whole book | — (look-ahead cases of `chapter5.py`, `chapter15.py`, `chapter16.py`, `chapter25objects_and_functions.py`, `chapter26.py`) |
 
 _Rows are added here as notebooks are written._

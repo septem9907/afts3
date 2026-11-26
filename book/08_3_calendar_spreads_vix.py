@@ -677,4 +677,4 @@ print("recipes whose net Sharpe ratio is within one approximate standard error o
 #
 # - Robert Carver, *Advanced Futures Trading Strategies*, Chapter 30.
 # - Previous: [08.2](08_2_triplets.ipynb), *Triplets*.
-# - Next: Part IX (coming later).
+# - Next: [09.1](09_1_running_afts3.ipynb), *Running AFTS3 as an application* (Part IX).
