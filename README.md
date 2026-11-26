@@ -107,7 +107,8 @@ declare `synthetic` instruments (chapters 28 to 30). See `docs/architecture.md`.
 Rules live in `src/afts3/forecasts/rules/` and register themselves with a decorator. The
 function takes a `RuleInputs` plus keyword parameters (with type hints) and returns the
 rule's forecast as the original applies it before combination: scaled, and capped at
-+-20 only where the original caps at rule level. A forecast scalar is a
++-20 only where the original caps at rule level (that is the rule for ported rules; a new
+rule may cap at +-20 itself, as the example does). A forecast scalar is a
 `scalar: float | None = None` parameter. `needs=("carry",)` (or `"universe"`) asks for
 extra data; prices, volatility and the instrument are always provided. Its docstring needs
 an `AFTS:` line (`AFTS: new` or the original function). A small runnable example (the

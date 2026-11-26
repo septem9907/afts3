@@ -6,15 +6,24 @@ tests enforce. Paths are relative to `src/afts3/`.
 
 ## Layers
 
-Imports point left: a module never imports from a layer to its right. The exact allowed
-imports per package are the table in `tests/traceability/test_layers.py`.
+Each package may import only the packages listed here (and itself). The authority is the
+table in `tests/traceability/test_layers.py`, which scans every import.
 
 ```
-constants <- instruments <- data
-analytics, risk <- forecasts <- portfolio, trading <- config <- backtest <- chapters <- cli
-
-timeseries   depends on pandas only; every layer may import it
-reporting    depends on analytics only; used by cli and notebooks
+constants     (nothing)
+timeseries    constants
+instruments   constants, timeseries
+data          constants, instruments, timeseries
+analytics     constants, timeseries
+risk          constants, analytics, timeseries
+forecasts     constants, instruments, analytics, risk, timeseries
+portfolio     constants, instruments, analytics, risk, forecasts, timeseries
+trading       constants, instruments, analytics, risk, forecasts, timeseries
+config        constants, instruments, forecasts, trading, timeseries
+reporting     constants, analytics, timeseries
+backtest      every package above except reporting, and config
+chapters      every package above, including config and reporting
+cli           anything
 ```
 
 Calculation modules receive data as arguments. Only `backtest.engine`, `chapters`, `cli`
@@ -84,7 +93,7 @@ of all instruments (`portfolio.correlation.common_index`).
 
 **Optimisation** (`trading/optimisation.py`, `position_management.method =
 dynamic_optimisation`). The module is pure; the engine passes series and a covariance
-lookup (only `backtest.engine` imports `portfolio.correlation`). Every input is read
+lookup (`trading` does not import `portfolio.correlation`). Every input is read
 strictly before the date (`timeseries.values_before`); a missing pair correlation is 0; a
 direct NaN pair in the pure functions raises `ValueError`.
 
@@ -109,7 +118,8 @@ All data is Parquet (zstd), read through the `MarketDataRepository` Protocol in
 ```
 data/prices/daily/{code}.parquet     date, adjusted, current
 data/prices/hourly/{code}.parquet    datetime, price
-data/carry/{code}.parquet            date, price, carry, price_contract, carry_contract
+data/carry/{code}.parquet            date, price, carry, price_contract, carry_contract,
+                                     and optional forward, forward_contract
 data/fx/{ccy}usd.parquet             date, rate
 data/instruments/catalogue.parquet   instrument catalogue
 ```

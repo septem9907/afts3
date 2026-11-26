@@ -14,20 +14,47 @@ SRC = REPO_ROOT / "src" / "afts3"
 TOP_LEVEL_MODULES = ["chapters", "cli", "timeseries", "instruments", "constants"]
 
 
-def missing_recipes(text: str, ids: list[str]) -> list[str]:
-    """Recipe ids that do not appear in backticks in ``text``.
+def table_ids(text: str) -> list[str]:
+    """Ids in the first column of the table rows ``| `id` | ...``.
 
     AFTS: new
     """
-    return [rid for rid in ids if f"`{rid}`" not in text]
+    return re.findall(r"^\| `([^`|]+)` \|", text, re.M)
 
 
-def missing_names(text: str, names: list[str]) -> list[str]:
-    """Names that do not appear as a whole word in ``text``.
+def recipe_table_problems(text: str, ids: list[str]) -> list[str]:
+    """Recipe ids missing from, or extra in, the README recipe table.
 
     AFTS: new
     """
-    return [n for n in names if not re.search(rf"\b{re.escape(n)}\b", text)]
+    found = table_ids(text)
+    problems = [f"missing: {rid}" for rid in ids if rid not in found]
+    problems += [f"extra: {rid}" for rid in dict.fromkeys(found) if rid not in ids]
+    problems += [f"duplicate: {rid}" for rid in set(found) if found.count(rid) > 1]
+    return sorted(problems)
+
+
+def package_map_block(text: str) -> str:
+    """The first fenced block under the "Package map" heading.
+
+    AFTS: new
+    """
+    section = text.split("## Package map", 1)[1]
+    block = re.search(r"```\n(.*?)```", section, re.S)
+    assert block is not None, "no block under 'Package map'"
+    return block.group(1)
+
+
+def missing_from_package_map(text: str, names: list[str]) -> list[str]:
+    """Names that do not start an entry (``name/`` or ``name.py``) of the map block.
+
+    AFTS: new
+    """
+    entries = {
+        m.group(1)
+        for m in re.finditer(r"^(\w+)(?:/|\.py)", package_map_block(text), re.M)
+    }
+    return [n for n in names if n not in entries]
 
 
 def readme_rule_example() -> str:
@@ -42,15 +69,17 @@ def readme_rule_example() -> str:
 
 
 def test_readme_lists_every_recipe():
-    assert missing_recipes(README.read_text(), recipe_ids()) == []
+    assert recipe_table_problems(README.read_text(), recipe_ids()) == []
 
 
 def test_readme_check_detects_missing_recipe():
     ids = recipe_ids()
-    text = " ".join(f"`{rid}`" for rid in ids if rid != "30-spread")
-    assert missing_recipes(text, ids) == ["30-spread"]
-    # an id without backticks does not count
-    assert missing_recipes("30-spread tactic4", ["30-spread"]) == ["30-spread"]
+    rows = [f"| `{rid}` | title | 1 | runner |" for rid in ids if rid != "30-spread"]
+    prose = "The `30-spread` recipe is described here.\n"
+    text = prose + "\n".join(rows)
+    assert recipe_table_problems(text, ids) == ["missing: 30-spread"]
+    extra = text + "\n| `99` | x | 1 | runner |"
+    assert recipe_table_problems(extra, ids) == ["extra: 99", "missing: 30-spread"]
 
 
 def test_architecture_names_every_package():
@@ -59,11 +88,15 @@ def test_architecture_names_every_package():
     )
     assert "backtest" in packages and "forecasts" in packages
     names = packages + TOP_LEVEL_MODULES
-    assert missing_names(ARCHITECTURE.read_text(), names) == []
+    assert missing_from_package_map(ARCHITECTURE.read_text(), names) == []
 
 
 def test_architecture_check_detects_missing_package():
-    assert missing_names("trading and risk", ["trading", "portfolio"]) == ["portfolio"]
+    block = "```\ntrading/   x\ncli.py   y\n```\n"
+    text = "prose about portfolio\n\n## Package map\n\n" + block
+    assert missing_from_package_map(text, ["trading", "portfolio", "cli"]) == [
+        "portfolio"
+    ]
 
 
 def test_readme_rule_example_registers():
