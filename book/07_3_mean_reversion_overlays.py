@@ -1109,4 +1109,4 @@ wrap.round(3)
 #
 # - Robert Carver, *Advanced Futures Trading Strategies*, Chapter 27.
 # - Previous: [07.2](07_2_fast_mean_reversion.ipynb), *Fast mean reversion*.
-# - Next: Part VIII (coming later).
+# - Next: [08.1](08_1_cross_instrument_spreads.ipynb), *Cross-instrument spreads* (Part VIII).

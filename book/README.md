@@ -100,5 +100,8 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | 07.1 | [Hourly data, orders and fills](07_1_hourly_data_orders_fills.ipynb) | 26 | `chapter26.py` (`Order`, `fill_*`, `calculate_trades_for_instrument`) |
 | 07.2 | [Fast mean reversion](07_2_fast_mean_reversion.ipynb) | 26 | `chapter26.py` |
 | 07.3 | [Safer mean reversion with overlays, and Part VII wrap-up](07_3_mean_reversion_overlays.ipynb) | 27 | `chapter27.py` |
+| **Part VIII** | **Relative value** | | |
+| 08.1 | [Cross-instrument spreads](08_1_cross_instrument_spreads.ipynb) | 28 | `chapter28.py` (`transform_into_RV_prices`) |
+| 08.2 | [Triplets](08_2_triplets.ipynb) | 29 | `chapter29.py` (uses `chapter28.transform_into_RV_prices`) |
 
 _Rows are added here as notebooks are written._
