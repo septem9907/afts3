@@ -86,7 +86,7 @@ change_over_vol = price.diff() / vol_price.shift(1)
 
 def planted_forecast(price: pd.Series, vol_price: pd.Series) -> pd.Series:
     """Someone else's trend forecast (defined here so the notebook runs; do not read it, test it)."""
-    fast = price.shift(-1).ewm(span=16, min_periods=2).mean()
+    fast = price.shift(-2).ewm(span=16, min_periods=2).mean()
     slow = price.ewm(span=64, min_periods=2).mean()
     return ((fast - slow) / vol_price * 4.1).clip(-20, 20)
 
@@ -126,13 +126,13 @@ _checks.check_close(None if years_needed is None else round(years_needed, 1), ro
 # %% [markdown]
 # ### Exercise 2: find a planted look-ahead by shifting
 #
-# Below is `planted_forecast`, a trend forecast for the S&P 500 (an EWMAC like 03.4's) that **someone else wrote**. It contains one day of look-ahead. Treat it as a black box: **do not read its body**; find the leak with the shift test.
+# Below is `planted_forecast`, a trend forecast for the S&P 500 (an EWMAC like 03.4's) that **someone else wrote**. It contains look-ahead of a whole number of days. Treat it as a black box: **do not read its body**; find the leak with the shift test.
 # The profit series to use is `forecast.shift(1 + d) * change_over_vol`, where `change_over_vol` is the day's price change divided by the previous day's volatility in price points, and `d` is the number of **extra** days of delay (zero is the honest alignment the engine uses:
 # yesterday's forecast, today's change). Set:
 #
 # - `sr_leaky`: the yearly Sharpe ratio of that profit series with `d = 0`;
 # - `sr_delayed`: the same with `d = 1`;
-# - `lead_days`: how many days ahead the forecast peeks, i.e. the smallest `d` for which the Sharpe ratio drops back to the level of the larger delays (try `d` from zero to three).
+# - `lead_days`: how many days ahead the forecast peeks, i.e. the smallest `d` for which the Sharpe ratio has dropped to the level of the larger delays (try `d` from zero to four).
 
 # %%
 def profit_sharpe(d: int) -> float:
@@ -140,11 +140,11 @@ def profit_sharpe(d: int) -> float:
     return float(profit.mean() / profit.std() * np.sqrt(N_DAYS))
 
 
-by_delay = {d: profit_sharpe(d) for d in range(4)}
+by_delay = {d: profit_sharpe(d) for d in range(5)}
 print({d: round(v, 3) for d, v in by_delay.items()})
 sr_leaky, sr_delayed = by_delay[0], by_delay[1]
-# one extra day of delay removes nearly all of it, and delays two and three change little further: the forecast peeks one day ahead
-lead_days = 1
+# delays 0 and 1 are still leaky, delay 2 removes it and later delays change little: the forecast peeks two days ahead
+lead_days = next(d for d in range(1, 5) if by_delay[d] < 0.5 * by_delay[0])
 
 # %%
 def _profit_sharpe(delay: int) -> float:
@@ -153,28 +153,29 @@ def _profit_sharpe(delay: int) -> float:
     return float(daily.mean() / daily.std(ddof=1) * np.sqrt(N_DAYS))
 
 
-_by_delay = [_profit_sharpe(d) for d in range(4)]
-_leak = next(d for d in range(1, 4) if _by_delay[d] < 0.5 * _by_delay[0])  # first delay at which at least half of the Sharpe ratio is gone
+_by_delay = [_profit_sharpe(d) for d in range(5)]
+_leak = next(d for d in range(1, 5) if _by_delay[d] < 0.5 * _by_delay[0])  # first delay at which at least half of the Sharpe ratio is gone
 _checks.check_close(sr_leaky, _by_delay[0], "sr_leaky")
 _checks.check_close(sr_delayed, _by_delay[1], "sr_delayed")
 _checks.check_close(lead_days, _leak, "lead_days")
 
 # %% [markdown]
-# ### Exercise 3: count the lucky ones
+# ### Exercise 3: count the extreme ones
 #
 # Use `sharpes` from the simulation above (a thousand zero-edge strategies of `YEARS_SIM` years) and the threshold `GOOD`. Set:
 #
-# - `n_lucky`: how many strategies have a Sharpe ratio **above** `GOOD`;
+# - `n_extreme`: how many strategies have a Sharpe ratio **beyond `GOOD` in either direction** (above `GOOD` or below minus `GOOD`);
 # - `typical_best_of_13`: split the first 988 strategies, in order, into 76 groups of 13 (as if each group were a Part V of thirteen tries), take the best Sharpe ratio in each group, and report the **median** of those 76 bests.
 
 # %%
-n_lucky = int((sharpes > GOOD).sum())
+n_extreme = int((np.abs(sharpes) > GOOD).sum())
 groups = sharpes[:988].reshape(76, 13)  # one row per group of thirteen tries
 typical_best_of_13 = float(np.median(groups.max(axis=1)))
-print(n_lucky, round(typical_best_of_13, 3), "| one try would give a typical value near zero")
+print(n_extreme, round(typical_best_of_13, 3), "| one try would give a typical value near zero")
 
 # %%
-_checks.check_close(n_lucky, len(np.flatnonzero(sharpes > GOOD)), "n_lucky")
+_sorted = np.sort(sharpes)
+_checks.check_close(n_extreme, (len(_sorted) - np.searchsorted(_sorted, GOOD, side="right")) + np.searchsorted(_sorted, -GOOD, side="left"), "n_extreme")
 _reference = np.median(np.random.default_rng(12345).normal(0.0, se_zero, size=(20000, 13)).max(axis=1))
 _checks.check_true(
     None if typical_best_of_13 is None else abs(typical_best_of_13 / _reference - 1) < 0.2,

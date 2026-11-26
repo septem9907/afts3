@@ -217,7 +217,7 @@ number in brackets is the notebook where the term is introduced.
 - **Span**: the setting that controls how fast an EWMA forgets; Carver uses 32 days for volatility. (00.1, 01.4)
 - **Spot trend**: the EWMAC trend rule applied to the synthetic spot price instead of the adjusted price (chapter 14). (05.3)
 - **Spread**: a synthetic instrument of two components, such as -1 x US10 + 1.5 x US5; you hold it by holding its legs. (08.1)
-- **Standard error (of the Sharpe ratio)**: the approximate size of the random error of an estimated yearly Sharpe ratio, $\sqrt{(1+\mathrm{SR}^2/2)/\text{years}}$ for independent daily returns; real returns clump, so the true error is probably larger. (08.2, 08.3, 09.2)
+- **Standard error (of the Sharpe ratio)**: the approximate size of the random error of an estimated yearly Sharpe ratio, $\sqrt{(1+\mathrm{SR}^2/2)/\text{years}}$, a slightly conservative approximation that assumes independent (i.i.d.) returns (the exact daily-data second term is $\mathrm{SR}^2/(2N)$); real returns clump, so the true error can be larger. (08.2, 08.3, 09.2)
 - **Static instrument selection**: choosing once, up front, which instruments an account will trade (Carver's greedy search on costs, minimum capital and correlations). (02.4)
 - **Stopping rule**: the selection keeps adding instruments while the expected Sharpe ratio stays above 90% of the best seen so far. (02.4)
 - **Sub-strategy**: the part of a portfolio that trades one instrument with its own share (weight) of the capital; the account return is the sum of the sub-strategies' contributions. (02.1)

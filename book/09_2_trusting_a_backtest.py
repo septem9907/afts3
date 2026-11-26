@@ -23,7 +23,7 @@ _helpers.setup_plotting()
 #
 # ## Where this comes from
 #
-# Nearly every notebook of the book ended with a warning: a Sharpe ratio from two to four instruments is noisy; a number that looks too good may contain look-ahead; do not rank recipes by a table. This notebook collects those warnings in one place and
+# Many notebooks of the book carry a warning of this kind: a Sharpe ratio from two to four instruments is noisy; a number that looks too good may contain look-ahead; do not rank recipes by a table. This notebook collects those warnings in one place and
 # **measures** them. It has no chapter of its own: it draws on the whole book, and on the bug log, which is where the original scripts' look-ahead is recorded.
 #
 # It does three things. First, an **inventory of look-ahead** met in the book: five places where a calculation used information from after the moment it was supposed to be known, each shown with a few lines of code. Second, the **standard error of a Sharpe ratio**: how much of a
@@ -152,7 +152,7 @@ seasonal_table
 
 # %% [markdown]
 # **Read the table.** With `lookahead=True` the values on dates up to the cut **do** change when only later data change (the middle column): the adjustment of a past day depends on the future. With `lookahead=False` none change.
-# The cost of the causal version is also visible: it has fewer dates with a value, because the first causal seasonal needs a complete year of earlier data (05.4). Removing look-ahead removes both bias and some data.
+# The cost of the causal version is also visible: it has fewer dates with a value, because the first causal seasonal needs a 365-day detrend followed by 365 complete days of earlier data, so it starts two to three years into the data (05.4, BUG-007). Removing look-ahead removes both bias and some data.
 #
 # ### 2. Cost deflation by the final volatility (spec section 13, item C2; NOTE-001)
 #
@@ -182,7 +182,7 @@ both.loc["2008-09-29":"2008-10-03"].round(3)
 #
 # The dynamic optimisation of 06.3 uses a **cost penalty** in choosing whole-contract positions, and the penalty uses the same deflated cost. Now the future-dependent number sits inside a **decision**, so decisions in the past change when later data arrive
 # ([NOTE-015](../docs/bug-log.md)). We test it on recipe 25-costs-buffering's configuration by truncating the daily prices (a small wrapper repository that cuts every instrument's prices after a date) and comparing the positions on the dates both runs have.
-# The control is the same configuration with the cost penalty switched off (`cost_multiplier` zero): the plain optimiser, which the bug log says is causal.
+# The control is the same configuration with the cost penalty switched off (`cost_multiplier` zero, **cost penalty off, tracking-error buffer kept**): the plain optimiser, which the bug log says is causal.
 
 # %%
 class TruncatedRepository:
@@ -251,7 +251,7 @@ bug020
 
 # %% [markdown]
 # **Read the table.** With `lag=0` the weight of the bumped day moves (the weight knows the day's return); with `lag=1` it does not. The Sharpe ratio is higher with the leak, but the difference between the two rows is small next to the sampling error
-# of either (we compute that error properly below): the leak flatters the result, and still the result with the leak is nowhere near distinguishable from the one without. A small look-ahead is dangerous not because it is big but because
+# of either (we compute that error properly below): the leak flatters the result. Compare the gap between the two Sharpe ratios with the standard errors computed in the next section (the "years" column here gives the length of the sample). A small look-ahead is dangerous not because it is big but because
 # **you cannot see it in the number**; only the test finds it.
 #
 # ### 5. BUG-028: daily values used before they exist
@@ -377,7 +377,7 @@ plt.show()
 # %% [markdown]
 # **Read the table.** Recipe 11 uses the whole of the data; recipe 28 starts later (the "years" column), so its error is a little larger. The bootstrap standard error is within a few percent of the formula's (the SE columns; here a little smaller), and
 # the daily variant is hardly different. For recipe 11 the Sharpe ratio is **positive** and its two-standard-error band only just clears zero (the lower bound in the table); recipe 28's band **contains zero**
-# (and its Sharpe ratio is negative, 08.1 to 08.3). The width of the band is the point: even for recipe 11, with decades of data on **two** instruments, the band is wide enough to hold Sharpe ratios that would make a very different strategy.
+# (and its Sharpe ratio is negative, 08.1 to 08.3). The width of the band is the point: even for recipe 11, with the years of data in the table, on **two** instruments, the band is wide enough to hold Sharpe ratios that would make a very different strategy.
 # And this is the *statistical* error alone: it says nothing of look-ahead, nothing of the choices made after looking at the data, and nothing of whether the future looks like the sample.
 
 # %% [markdown]
@@ -416,7 +416,7 @@ _checks.check_close(None if years_needed is None else round(years_needed, 1), ro
 #
 # ### The thirteen recipes of Part V
 #
-# Part V (05.1 to 05.11) tried **thirteen** recipes, numbered 12 to 24, each changing one thing about the trend-and-carry forecast, on a handful of instruments. The wrap-up table printed their Sharpe ratios and warned against ranking. Here is the ranking problem in numbers.
+# Part V (05.1 to 05.11) tried **thirteen** recipes, numbered 12 to 24 (twelve of them have a Sharpe ratio: recipe 15 computes a forecast and runs no backtest, so it has none; the table below has twelve rows), each changing one thing about the trend-and-carry forecast, on a handful of instruments. The wrap-up table printed their Sharpe ratios and warned against ranking. Here is the ranking problem in numbers.
 # We run them again and put each Sharpe ratio next to its standard error.
 
 # %%
@@ -523,13 +523,13 @@ assert best_se > np.percentile(draws, 95)
 # %% [markdown]
 # ### Exercise 2: find a planted look-ahead by shifting
 #
-# Below is `planted_forecast`, a trend forecast for the S&P 500 (an EWMAC like 03.4's) that **someone else wrote**. It contains one day of look-ahead. Treat it as a black box: **do not read its body**; find the leak with the shift test.
+# Below is `planted_forecast`, a trend forecast for the S&P 500 (an EWMAC like 03.4's) that **someone else wrote**. It contains look-ahead of a whole number of days. Treat it as a black box: **do not read its body**; find the leak with the shift test.
 # The profit series to use is `forecast.shift(1 + d) * change_over_vol`, where `change_over_vol` is the day's price change divided by the previous day's volatility in price points, and `d` is the number of **extra** days of delay (zero is the honest alignment the engine uses:
 # yesterday's forecast, today's change). Set:
 #
 # - `sr_leaky`: the yearly Sharpe ratio of that profit series with `d = 0`;
 # - `sr_delayed`: the same with `d = 1`;
-# - `lead_days`: how many days ahead the forecast peeks, i.e. the smallest `d` for which the Sharpe ratio drops back to the level of the larger delays (try `d` from zero to three).
+# - `lead_days`: how many days ahead the forecast peeks, i.e. the smallest `d` for which the Sharpe ratio has dropped to the level of the larger delays (try `d` from zero to four).
 
 # %%
 price = sp500["adjusted"]
@@ -539,7 +539,7 @@ change_over_vol = price.diff() / vol_price.shift(1)
 
 def planted_forecast(price: pd.Series, vol_price: pd.Series) -> pd.Series:
     """Someone else's trend forecast (defined here so the notebook runs; do not read it, test it)."""
-    fast = price.shift(-1).ewm(span=16, min_periods=2).mean()
+    fast = price.shift(-2).ewm(span=16, min_periods=2).mean()
     slow = price.ewm(span=64, min_periods=2).mean()
     return ((fast - slow) / vol_price * 4.1).clip(-20, 20)
 
@@ -549,7 +549,7 @@ print("daily S&P 500 prices end on", price.index[-1].date(), "| US10 ends on", r
 
 # %%
 sr_leaky = None  # TODO: Sharpe ratio of forecast.shift(1) * change_over_vol
-sr_delayed = None  # TODO: Sharpe ratio with one more day of delay
+sr_delayed = None  # TODO: Sharpe ratio with one more day of delay (d = 1)
 lead_days = None  # TODO: how many days ahead the forecast peeks
 
 # %%
@@ -559,8 +559,8 @@ def _profit_sharpe(delay: int) -> float:
     return float(daily.mean() / daily.std(ddof=1) * np.sqrt(N_DAYS))
 
 
-_by_delay = [_profit_sharpe(d) for d in range(4)]
-_leak = next(d for d in range(1, 4) if _by_delay[d] < 0.5 * _by_delay[0])  # first delay at which at least half of the Sharpe ratio is gone
+_by_delay = [_profit_sharpe(d) for d in range(5)]
+_leak = next(d for d in range(1, 5) if _by_delay[d] < 0.5 * _by_delay[0])  # first delay at which at least half of the Sharpe ratio is gone
 _checks.check_close(sr_leaky, _by_delay[0], "sr_leaky")
 _checks.check_close(sr_delayed, _by_delay[1], "sr_delayed")
 _checks.check_close(lead_days, _leak, "lead_days")
@@ -568,7 +568,7 @@ _checks.check_close(lead_days, _leak, "lead_days")
 # %% [markdown]
 # ## An experiment: choose on the first half, judge on the second
 #
-# **An experiment, not a recommendation.** We take one instrument (the S&P 500, chosen in advance because it has the longest history) and the existing EWMAC rule at each speed the package offers (`fast_span` 2, 4, 8, 16, 32, 64). The question: if you had to choose a speed, and chose
+# **An experiment, not a recommendation.** We take one instrument (the S&P 500, a long-history instrument picked before any result was looked at) and the existing EWMAC rule at each speed the package offers (`fast_span` 2, 4, 8, 16, 32, 64). The question: if you had to choose a speed, and chose
 # the one with the best Sharpe ratio on the **first half** of the history, how would that choice do on the **second half**, which it never saw? We use the package's own config machinery (`StrategyConfig`, `with_updates`), a single instrument with its weight, no buffering and the instrument's catalogue costs.
 
 # %%
@@ -590,11 +590,13 @@ print(f"returns from {speed_returns.index[0].date()} to {speed_returns.index[-1]
 print(f"approximate standard error of one half's Sharpe ratio (at the largest first-half ratio): {se_half:.3f}")
 print(f"chosen on the first half: fast_span {chosen}")
 print(f"its second-half Sharpe ratio {split.loc[chosen, 'second half']:.3f} | average second-half Sharpe ratio over all speeds {split['second half'].mean():.3f} | rank of the chosen speed out of sample (1 is best): {int(split['second half'].rank(ascending=False)[chosen])}")
+gaps = split["first half"].sort_values().diff().dropna()
+print(f"gaps between neighbouring speeds' first-half Sharpe ratios that are smaller than the standard error of a half: {int((gaps < se_half).sum())} of {len(gaps)}")
 split.round(3)
 
 # %% [markdown]
-# **What is measured.** The first-half Sharpe ratios rise as the speed slows, and the second-half ratios rise in the same order: slow trend did better than fast trend in both halves, so the choice made on the first half is also the best on the second, and its second-half
-# Sharpe ratio is **not** lower than its first-half one. In this one case the selection survived. That is not a general result: it is one instrument, one split, and the gaps between neighbouring speeds are within the error of a half (the standard error printed above).
+# **What is measured.** Read the table and the two lines above it: the speed chosen on the first half, its Sharpe ratio on each half, its rank out of sample and the average over all speeds. The printed share of gaps between neighbouring speeds that are smaller than the standard error of a half
+# says how well the data separates one speed from the next. Whatever the choice shows out of sample, it is **one instrument and one split**: it cannot say whether the choice generalises.
 #
 # One split can look kind or unkind by luck, so we repeat the choice at three split points (a quarter, a half, three quarters of the history). The three are **not independent** (they share data), so this is a robustness check, not three experiments.
 
@@ -613,10 +615,12 @@ for share in (0.25, 0.5, 0.75):
         "average out of sample, all speeds": float(out.mean()),
         "out-of-sample rank": int(out.rank(ascending=False)[pick]),
     }
-pd.DataFrame(rows).T
+splits_table = pd.DataFrame(rows).T
+print(f"splits at which the chosen speed ranks in the top two out of sample: {int((splits_table['out-of-sample rank'] <= 2).sum())} of {len(splits_table)}")
+splits_table
 
 # %% [markdown]
-# **Read the table.** The choice is the slowest speed at two of the splits and the next one at the first split (where every speed lost money in sample, the in-sample column), and it ranks first or second out of sample each time. A pick that keeps doing well on shared data is consistent with a **real** difference between speeds on this instrument, and equally with one long-lasting episode of the history;
+# **Read the table.** For each split: the speed chosen, its in-sample and out-of-sample Sharpe ratio, its rank out of sample and the average over all speeds (compare the last two columns with the in-sample one). A pick that does well out of sample on shared data is consistent with a **real** difference between speeds on this instrument, and equally with one long-lasting episode of the history;
 # the experiment cannot tell which. What it does show is how to ask the question: *the choice must be made without the data it is judged on*. Next, the same procedure on strategies where we **know** there is no edge, to see what the procedure does by itself.
 
 # %%
@@ -636,19 +640,20 @@ print(f"average in-sample Sharpe ratio of the chosen one: {winner_in.mean():+.3f
 # This is **selection bias** at work (the "winner's curse"): the winner was chosen *because* its error was lucky. The real speeds above are correlated with each other (they all follow trends), so the bias in real life is smaller than in this independent toy, and the real result need not show it. The toy shows what **the procedure** does when there is nothing to find; the real result shows what happened once.
 
 # %% [markdown]
-# ### Exercise 3: count the lucky ones
+# ### Exercise 3: count the extreme ones
 #
 # Use `sharpes` from the simulation above (a thousand zero-edge strategies of `YEARS_SIM` years) and the threshold `GOOD`. Set:
 #
-# - `n_lucky`: how many strategies have a Sharpe ratio **above** `GOOD`;
+# - `n_extreme`: how many strategies have a Sharpe ratio **beyond `GOOD` in either direction** (above `GOOD` or below minus `GOOD`);
 # - `typical_best_of_13`: split the first 988 strategies, in order, into 76 groups of 13 (as if each group were a Part V of thirteen tries), take the best Sharpe ratio in each group, and report the **median** of those 76 bests.
 
 # %%
-n_lucky = None  # TODO: number of strategies with a Sharpe ratio above GOOD
+n_extreme = None  # TODO: number of strategies with a Sharpe ratio above GOOD or below minus GOOD
 typical_best_of_13 = None  # TODO: median over the 76 groups of the best Sharpe ratio in a group
 
 # %%
-_checks.check_close(n_lucky, len(np.flatnonzero(sharpes > GOOD)), "n_lucky")
+_sorted = np.sort(sharpes)
+_checks.check_close(n_extreme, (len(_sorted) - np.searchsorted(_sorted, GOOD, side="right")) + np.searchsorted(_sorted, -GOOD, side="left"), "n_extreme")
 _reference = np.median(np.random.default_rng(12345).normal(0.0, se_zero, size=(20000, 13)).max(axis=1))
 _checks.check_true(
     None if typical_best_of_13 is None else abs(typical_best_of_13 / _reference - 1) < 0.2,
@@ -681,7 +686,7 @@ _checks.check_true(
 # - **A standard error describes noise only.** It is silent on bias: look-ahead, selection and a changing market are all outside it.
 # - **The formula assumes independent days.** Clustered volatility and fat tails make the true error larger; use the bootstrap as a second opinion, and remember it makes the same independence assumption.
 # - **Out of sample once.** A hold-out set judged repeatedly, with a choice made each time, becomes in-sample.
-# - **One split is one draw.** The experiment above found the choice held; a different instrument or a different split could say otherwise.
+# - **One split is one draw.** The experiment above is one split of one instrument (read its table); a different instrument or a different split could say otherwise.
 # - **Not financial advice.** Nothing here says that any strategy works. Paper trade anything you build before risking money.
 
 # %% [markdown]
@@ -689,7 +694,7 @@ _checks.check_true(
 #
 # - **Look-ahead** is information from after the decision. The book met five cases: the whole-sample seasonal (BUG-007), the cost level set by the last volatility (NOTE-001, spec C2), the same inside the optimiser's trades (NOTE-015), the same-day allocation weight (BUG-020), and daily values used on their own date by hourly bars (BUG-028). The package fixes BUG-020 and BUG-028, offers a switch for BUG-007 (the default reproduces the original) and keeps the two cost cases as book methods.
 # - Two tests find look-ahead: **edit the future** (earlier results must not move) and the **shift test** (a leaky signal collapses when delayed).
-# - The **standard error** of a Sharpe ratio is about $\sqrt{(1+\text{SR}^2/2)/Y}$ under the assumption of independent daily returns; with $Y$ years of data it shrinks as $1/\sqrt{Y}$; a backtest of a few instruments leaves a wide band, and a **bootstrap** gives a second opinion.
+# - The **standard error** of a Sharpe ratio is about $\sqrt{(1+\text{SR}^2/2)/Y}$ (a slightly conservative approximation, valid under independent returns); with $Y$ years of data it shrinks as $1/\sqrt{Y}$; a backtest of a few instruments leaves a wide band, and a **bootstrap** gives a second opinion.
 # - **Multiple testing**: among many zero-edge strategies, some look good by chance; the best of $K$ tries typically sits more than two standard errors above zero for a hundred tries (the table), and roughly $\sqrt{2\ln K}$ is a crude upper rule of thumb. **Selection bias** (the winner's curse) means the chosen strategy's in-sample number overstates what comes next.
 # - An in-sample choice must be judged out of sample; one such split is one draw and shows only what happened once.
 # - A backtest is where ideas are found. **Paper trade** (09.3) before risking money. Not financial advice.

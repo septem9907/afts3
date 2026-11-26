@@ -208,7 +208,7 @@ plt.show()
 # %% [markdown]
 # The two charts the command wrote: the **cumulative sum** of the daily returns (a fixed-capital equity curve, 01.1) and the **drawdown** below it, drawn as a negative area. Both are plain pictures, ready to paste into notes.
 #
-# Not every recipe has returns. Recipe `15` (the seasonal carry of 05.4) computes a forecast and runs **no backtest**; its report has no Sample, no Plots and no `returns.parquet`, and
+# Not every recipe has returns. Recipe `15` (the seasonal carry of 05.4) computes a forecast and runs **no backtest**; its report has no Sample, no Plots and no `returns.parquet` (its Statistics section is there but says *none*, because there is no return series to describe), and
 # a section the others do not have: **Other results**, a short table of summary numbers a result may carry next to its series.
 
 # %%
@@ -296,8 +296,7 @@ print("\nrebuilt values agree with the report to its printed precision: asserted
 # %% [markdown]
 # ## Build it yourself
 #
-# Three exercises. The first writes a configuration and predicts what it does, the second reads a statistic from the file a report wrote, the third sorts the recipes. The anatomy of a configuration, which exercise 1 needs, comes
-# first in the next section; read it, then come back. (The exercises are numbered in the order of the checks.)
+# Three exercises. One sorts the recipes into configs and runners, one writes a configuration and predicts what it does, one reads a statistic from the file a report wrote. They sit in the sections they belong to (the anatomy of a configuration, which the second needs, comes first in the next section), in the order of their numbers.
 
 # %% [markdown]
 # ## The library way
@@ -417,7 +416,32 @@ print("a report folder was created:", (WORK / "never-written").exists())
 # %% [markdown]
 # ### Which recipes are configs, and which are runners?
 #
-# Every recipe is a `Recipe` object with a `config` (a YAML file) **or** a `runner` (a Python function), never both. We count and list them from `RECIPES`.
+# Every recipe is a `Recipe` object with a `config` (a YAML file) **or** a `runner` (a Python function), never both. Try the exercise below before you run the next cells, which print the answer to its first part.
+
+# %% [markdown]
+# ### Exercise 1: sort the recipes
+#
+# Before we print the table: from `RECIPES` and the YAML files themselves, set
+#
+# - `runner_ids`: the list of the ids of the recipes that are runners, in the order `recipe_ids()` gives;
+# - `most_rules`: the largest number of **rules** listed in the YAML file of any config recipe (read the files; the `rules:` list of each).
+
+# %%
+runner_ids = None  # TODO: list of the ids of the runner recipes, in recipe_ids() order
+most_rules = None  # TODO: the largest length of the `rules:` list over the config recipes' YAML files
+
+# %%
+_expected_runners = [rid for rid in recipe_ids() if RECIPES[rid].runner is not None]
+_raw_rules = [len(yaml.safe_load(RECIPES[rid].config.read_text()).get("rules", [])) for rid in RECIPES if RECIPES[rid].config is not None]
+_checks.check_true(
+    None if runner_ids is None else list(runner_ids) == _expected_runners,
+    "runner_ids",
+    "a recipe has either a YAML config or a Python function; which attribute is empty for the ones you want?",
+)
+_checks.check_close(most_rules, max(_raw_rules), "most_rules")
+
+# %% [markdown]
+# Now the table, and the reasons.
 
 # %%
 kinds = pd.DataFrame(
@@ -480,7 +504,7 @@ path = write_report(
     gross_result,
     out_py,
     "Recipe 11 without costs",
-    {"Why": "the same config with costs_enabled false", "Capital": config.capital},
+    {"Why": "the same config with costs_enabled false", "Capital": f"{config.capital:,.0f}"},
     yaml.safe_dump(variant.model_dump(mode="json"), sort_keys=False),
 )
 print("wrote", tidy(str(path)))
@@ -526,10 +550,11 @@ sweep.round(4)
 # %% [markdown]
 # **What is measured.** The realised standard deviation follows the risk target closely (the last column is nearly constant), the mean return follows it too, and the **Sharpe ratio hardly moves**: the risk target is the dial of the **size** of the bet, not of its quality.
 # The maximum drawdown grows with it, and at the largest target it is above one: a loss of more than all the capital is possible in this table because the books keep the capital **fixed** and add up daily returns (a drawdown is a sum of losses of a fraction of the starting capital, not of what is left).
-# The realised standard deviation is also not the risk target exactly (the last column is a little off one): the volatility estimate is a forecast of risk, not a promise, and the real months differ from it.
+# The realised standard deviation is **above** the risk target at every target, by about the same factor (the last column: about 1.09 each time). That is a systematic excess, not noise, and it is not specific to this config:
+# the same kind of excess shows in the Part VIII recipes (08.3) and the bug log records it as unexplained. One plausible reason is that the volatility estimate lags and misses fast changes; **this notebook did not investigate it**.
 
 # %% [markdown]
-# ### Exercise 1: halve the risk target
+# ### Exercise 2: halve the risk target
 #
 # Write a configuration identical to `config` (recipe 11's) except that its **risk target is half** of it, and **predict** the ratio
 #
@@ -540,7 +565,7 @@ sweep.round(4)
 # - `half_config`: the new `StrategyConfig` (a validated copy, made with the tool of this section);
 # - `predicted_std_ratio`: your prediction of the ratio, **before** you look at the measurement the next cell prints.
 #
-# The next cell runs both backtests and measures the ratio. The checks accept a prediction that is within `TOLERANCE` of the measurement; the Experiment section after the exercises explains why a tolerance is needed at all and why this size.
+# **Predict first, then run the next cell:** it runs both backtests and prints the measured ratio, above the checks. The checks accept a prediction that is within `TOLERANCE` of the measurement; the Experiment section after the exercises explains why a tolerance is needed at all and why this size.
 
 # %%
 half_config = None  # TODO: a copy of `config` with half the risk target
@@ -575,7 +600,7 @@ _checks.check_true(
 )
 
 # %% [markdown]
-# ### Exercise 2: read a statistic from `returns.parquet`
+# ### Exercise 3: read a statistic from `returns.parquet`
 #
 # The folder `out11` holds the files `afts3 chapter 11` wrote. Read **its** `returns.parquet` (not a fresh backtest) and find the **worst day** of the aggregate portfolio. Set:
 #
@@ -596,31 +621,9 @@ _checks.check_true(
 )
 
 # %% [markdown]
-# ### Exercise 3: list the runner recipes
-#
-# From `RECIPES` and the folder `examples/configs`, set:
-#
-# - `runner_ids`: the list of the ids of the recipes that are runners, in the order `recipe_ids()` gives;
-# - `n_unclaimed_yaml`: the number of YAML files in `examples/configs` that **no config recipe** points at.
-
-# %%
-runner_ids = None  # TODO: list of the ids of the runner recipes, in recipe_ids() order
-n_unclaimed_yaml = None  # TODO: how many YAML files no config recipe uses
-
-# %%
-_expected_runners = [rid for rid in recipe_ids() if RECIPES[rid].runner is not None]
-_claimed = {RECIPES[rid].config.stem for rid in RECIPES if RECIPES[rid].config is not None}
-_checks.check_true(
-    None if runner_ids is None else list(runner_ids) == _expected_runners,
-    "runner_ids",
-    "a recipe has either a YAML config or a Python function; which attribute is empty for the ones you want?",
-)
-_checks.check_close(n_unclaimed_yaml, len({p.stem for p in CONFIG_DIR.glob("*.yaml")} - _claimed), "n_unclaimed_yaml")
-
-# %% [markdown]
 # ## Experiment, continued: why the ratio is not exactly one half
 #
-# The measured ratio of exercise 1 is close to one half but not equal to it, and the checks needed a tolerance. Two things in the pipeline are not proportional to the risk target. We find them by switching them off one at a time (a **controlled** comparison:
+# The measured ratio of exercise 2 is close to one half but not equal to it, and the checks needed a tolerance. Two things in the pipeline are not proportional to the risk target. We find them by switching them off one at a time (a **controlled** comparison:
 # each row changes only what its label says).
 #
 # - **Buffering rounds.** The no-trade band around the optimal position has edges rounded to whole contracts (03.5). Halving the target halves the unrounded edges, but rounding a halved number is not half of rounding the whole one.

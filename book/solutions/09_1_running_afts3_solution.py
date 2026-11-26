@@ -35,6 +35,7 @@ import tempfile
 from pathlib import Path
 
 import pandas as pd
+import yaml
 
 from afts3.backtest.engine import run_backtest
 from afts3.chapters import CONFIG_DIR, RECIPES, recipe_ids, run_recipe
@@ -51,7 +52,30 @@ with contextlib.redirect_stdout(io.StringIO()):
     assert main(["chapter", "11", "--out", str(out11)]) == 0
 
 # %% [markdown]
-# ### Exercise 1: halve the risk target
+# ### Exercise 1: sort the recipes
+#
+# Before we print the table: from `RECIPES` and the YAML files themselves, set
+#
+# - `runner_ids`: the list of the ids of the recipes that are runners, in the order `recipe_ids()` gives;
+# - `most_rules`: the largest number of **rules** listed in the YAML file of any config recipe (read the files; the `rules:` list of each).
+
+# %%
+runner_ids = [rid for rid in recipe_ids() if RECIPES[rid].config is None]
+most_rules = max(len(yaml.safe_load(RECIPES[rid].config.read_text()).get("rules", [])) for rid in RECIPES if RECIPES[rid].config is not None)
+print(runner_ids, most_rules)
+
+# %%
+_expected_runners = [rid for rid in recipe_ids() if RECIPES[rid].runner is not None]
+_raw_rules = [len(yaml.safe_load(RECIPES[rid].config.read_text()).get("rules", [])) for rid in RECIPES if RECIPES[rid].config is not None]
+_checks.check_true(
+    None if runner_ids is None else list(runner_ids) == _expected_runners,
+    "runner_ids",
+    "a recipe has either a YAML config or a Python function; which attribute is empty for the ones you want?",
+)
+_checks.check_close(most_rules, max(_raw_rules), "most_rules")
+
+# %% [markdown]
+# ### Exercise 2: halve the risk target
 #
 # Write a configuration identical to `config` (recipe 11's) except that its **risk target is half** of it, and **predict** the ratio
 #
@@ -62,7 +86,7 @@ with contextlib.redirect_stdout(io.StringIO()):
 # - `half_config`: the new `StrategyConfig` (a validated copy, made with the tool of this section);
 # - `predicted_std_ratio`: your prediction of the ratio, **before** you look at the measurement the next cell prints.
 #
-# The next cell runs both backtests and measures the ratio. The checks accept a prediction that is within `TOLERANCE` of the measurement.
+# **Predict first, then run the next cell:** it runs both backtests and prints the measured ratio, above the checks. The checks accept a prediction that is within `TOLERANCE` of the measurement.
 
 # %%
 # with_updates merges and re-validates; positions are proportional to the risk target, so are returns
@@ -98,7 +122,7 @@ _checks.check_true(
 )
 
 # %% [markdown]
-# ### Exercise 2: read a statistic from `returns.parquet`
+# ### Exercise 3: read a statistic from `returns.parquet`
 #
 # The folder `out11` holds the files `afts3 chapter 11` wrote. Read **its** `returns.parquet` (not a fresh backtest) and find the **worst day** of the aggregate portfolio. Set:
 #
@@ -119,30 +143,6 @@ _checks.check_true(
     "worst_date",
     "the date is the index of the row where the minimum sits",
 )
-
-# %% [markdown]
-# ### Exercise 3: list the runner recipes
-#
-# From `RECIPES` and the folder `examples/configs`, set:
-#
-# - `runner_ids`: the list of the ids of the recipes that are runners, in the order `recipe_ids()` gives;
-# - `n_unclaimed_yaml`: the number of YAML files in `examples/configs` that **no config recipe** points at.
-
-# %%
-runner_ids = [rid for rid in recipe_ids() if RECIPES[rid].config is None]
-used = {RECIPES[rid].config.name for rid in RECIPES if RECIPES[rid].config is not None}
-n_unclaimed_yaml = sum(1 for p in CONFIG_DIR.glob("*.yaml") if p.name not in used)
-print(runner_ids, n_unclaimed_yaml)
-
-# %%
-_expected_runners = [rid for rid in recipe_ids() if RECIPES[rid].runner is not None]
-_claimed = {RECIPES[rid].config.stem for rid in RECIPES if RECIPES[rid].config is not None}
-_checks.check_true(
-    None if runner_ids is None else list(runner_ids) == _expected_runners,
-    "runner_ids",
-    "a recipe has either a YAML config or a Python function; which attribute is empty for the ones you want?",
-)
-_checks.check_close(n_unclaimed_yaml, len({p.stem for p in CONFIG_DIR.glob("*.yaml")} - _claimed), "n_unclaimed_yaml")
 
 # %%
 TMP.cleanup()

@@ -466,7 +466,7 @@ print("\nthe package reads the multiplier from the catalogue for every series:",
 # ### The two recipes
 #
 # Recipe 30 trades VIX123 from its configured start date, recipe 30-spread trades VIX12 from the start of the data. Both use the pipeline of 04.2, price-difference volatility, buffering of 0.1 and a cost of 30 per synthetic contract. We summarise each with
-# the approximate standard error of its Sharpe ratio: $\text{SE}\approx\sqrt{(1+\text{SR}^2/2)/\text{years}}$, a standard approximation for the Sharpe ratio of independent daily returns
+# the approximate standard error of its Sharpe ratio: $\text{SE}\approx\sqrt{(1+\text{SR}^2/2)/\text{years}}$, a slightly conservative approximation for the Sharpe ratio under independent returns
 # (it ignores the clumping of real returns, so the true error is probably larger).
 
 # %%
