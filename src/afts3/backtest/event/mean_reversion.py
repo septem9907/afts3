@@ -363,7 +363,11 @@ def run_mean_reversion(
     """Simulate the fast mean-reversion strategy and compute its P&L.
 
     The simulator sees the equilibrium and price vol on the hourly index and
-    the average position known from the next midnight (BUG-028). With
+    the average position known from the next midnight (BUG-028). The
+    equilibrium and price vol are read at the previous hourly stamp, so the
+    first bar of each day sees the daily row before the latest known one (as in
+    the original, conservative, no look-ahead); the average position, trend
+    sign and attenuation are read directly. With
     ``overlays`` (chapter 27) it also sees the sign of the capped EWMAC(16, 64)
     forecast and the volatility attenuation (``vol_attenuation`` of the vol
     series), both from the NaN-dropped daily series and known from the next

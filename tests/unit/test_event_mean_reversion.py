@@ -20,7 +20,6 @@ from afts3.risk.volatility import VolEstimate
 from afts3.timeseries import known_next_day, values_before
 
 TICK = 0.25
-
 GOOD = dict(multiplier=5, commission=0.6, spread=0.25, tick_size=0.25)
 POSITIVE = ["multiplier", "tick_size", "weight", "capital", "risk_target", "idm"]
 NON_NEGATIVE = ["commission", "spread"]

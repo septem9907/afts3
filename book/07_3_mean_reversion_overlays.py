@@ -460,7 +460,7 @@ _checks.check_close(spread_dollars, _contracts * EX3["spread"] * EX3["multiplier
 #
 # ### The overlay order function, written here
 #
-# We write the overlay order function in the notebook with three switches: `trend` (the trend filter and the trend-based close),
+# We write the overlay order function in the notebook with four switches: `trend` (the trend filter and the trend-based close),
 # `atten` (the attenuation), `filter_new` (BUG-029's filter on new orders) and `drop_coinciding` (BUG-030's check). With every switch on it should be recipe 27; with
 # `trend` and `atten` off it should be recipe 26. The same ladder, market-order and coinciding-limit rules are used in every
 # variant, so the variants differ only in the switches. The check is made against the library's own result, trade for trade.
@@ -1077,7 +1077,7 @@ wrap.round(3)
 #
 # - **A zero forecast is not "no orders".** The original still posts limits around the position when the forecast is zeroed, so positions open against
 #   the trend and are closed by a market order (BUG-029); in this sample the loss is largely limits filled at their own price when the market was far away (NOTE-023); the what-if of the experiment table reprices all marketable-limit fills, so the split is not clean.
-# - **A pair of limits can coincide after rounding** when the tick is coarse against the spacing of the ladder; the original stops with an error
+# - **A pair of limits can coincide after rounding** when the tick is coarse against the spacing of the ladder; the original stops with an error when the next price sits on that level
 #   (BUG-030). Check that the prices of an order list differ before filling it.
 # - **A daily sign with a NaN row** is a missing value to a bar that looks it up unless the NaN rows are dropped first: dropped, the bar carries the last known value.
 # - **An overlay changes two things at once**: whether to trade and how much. Run each alone before saying which one helped.
@@ -1094,7 +1094,7 @@ wrap.round(3)
 # - **BUG-029:** the original still posts both limits when the forecast is zeroed, creating **opposing-trend round trips**; the notebook's copy without the filter reproduces
 #   the original (BUG-028 fixed) and measures their count and cost. In this sample, by the what-if (which reprices all marketable-limit fills, so not a clean split), most of the loss is limits filled at their own price when the market was far away (NOTE-023); a filter on
 #   new orders removes the round trips.
-# - **BUG-030:** with a coarse tick, **coinciding limits** round to one price and the original raises; the package does not post them.
+# - **BUG-030:** with a coarse tick, **coinciding limits** round to one price and the original raises when the next price sits on that level; the package does not post them.
 # - Of the overlays, the trend filter takes most of the trades and most of the loss away; the vol overlay on its own moves the result less, by an amount we cannot clearly distinguish from noise. Every version still loses money,
 #   and the comparison of any two versions is a comparison inside one instrument and one history.
 # - Losses above 100 per cent of **fixed capital** (NOTE-021) mean the account would have been closed. Data from the next midnight (**known from the next midnight**) is what keeps the daily inputs causal.

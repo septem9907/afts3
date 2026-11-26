@@ -34,7 +34,7 @@ def test_equilibrium_hand_value():
     assert out.iloc[2] == pytest.approx(expected)
 
 
-def test_equilibrium_ignores_same_day_close():
+def test_equilibrium_ignores_same_day_price():
     # business days Wed 01-01 .. Mon 01-06: Friday 01-03 is day t, Monday follows
     days = pd.bdate_range("2020-01-01", periods=4)
     base = pd.Series([100.0, 101.0, 102.0, 103.0], index=days)

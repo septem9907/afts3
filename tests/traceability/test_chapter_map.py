@@ -119,6 +119,17 @@ def test_parser_rejects_malformed_row_in_ported_section(tmp_path):
         parse(p)
 
 
+def test_parser_rejects_duplicate_section_heading(tmp_path):
+    section = (
+        "## chapter1.py\n\n| original | new | change | notes |\n|---|---|---|---|\n"
+        "| `foo` | `afts3.constants.EPS` | renamed | n |\n\n"
+    )
+    p = tmp_path / "m.md"
+    p.write_text(section + section)
+    with pytest.raises(ValueError, match=r"duplicate section heading.*chapter1\.py"):
+        parse(p)
+
+
 def test_parser_ignores_tables_outside_ported_sections(tmp_path):
     md = (
         "## chapter1.py\n\n| original | new | change | notes |\n|---|---|---|---|\n"

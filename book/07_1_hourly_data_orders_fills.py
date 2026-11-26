@@ -233,6 +233,7 @@ def daily_price_hour(code: str) -> pd.DataFrame:
         best = per_hour["gap"].idxmin()
         rows[year] = {"best hour": int(best), "median gap": float(per_hour.loc[best, "gap"])}
     last_of_day = frame.groupby("date")["price"].last()
+    last_of_day = last_of_day[last_of_day.index.isin(daily_prices.dropna().index)]  # only dates that have a daily price
     equal = ((last_of_day - daily_prices.reindex(last_of_day.index)).abs() < 1e-9)
     shares = equal.groupby(last_of_day.index.year).mean()
     table = pd.DataFrame(rows).T

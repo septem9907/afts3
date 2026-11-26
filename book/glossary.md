@@ -41,7 +41,7 @@ number in brackets is the notebook where the term is introduced.
 - **Channel**: the band between the highest and lowest price of the last N days (a Donchian channel). (05.8)
 - **Channel position**: $40 \times (P - M)/(H - L)$ for price $P$, channel top $H$, bottom $L$ and middle $M$; between −20 (at the bottom) and +20 (at the top), `NaN` when the window is flat. (05.8)
 - **Clipping**: forcing a number into a range, for example a weight into [0, 1], so extreme inputs stop having more effect. (04.3)
-- **Coinciding limits**: a buy limit and a sell limit that round to the same price when the ladder's spacing is small against the tick; in the original both fill and the script stops (BUG-030); the package does not post them. (07.3)
+- **Coinciding limits**: a buy limit and a sell limit that round to the same price when the ladder's spacing is small against the tick; in the original, when the next price sits on that level, both fill and the script stops (BUG-030); the package does not post them. (07.3)
 - **Combined FDM table**: Carver's FDM table for mixed sets of rules (trend and carry together), 1.29 for seven rules (`get_fdm(n)`). (04.2)
 - **Commission**: the fee a broker charges per trade. (00.4)
 - **Common sample**: the days on which every run being compared has a return; Sharpe ratios of runs with different start dates are only comparable on it (NOTE-017). (06.1)

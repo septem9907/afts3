@@ -61,8 +61,10 @@ are excluded from linting. The original `chapterN.py` scripts live in
   `dynamic_optimisation` (whole portfolio, common index); `round_positions` rounds any.
 - Configs: change a `StrategyConfig` with `config.with_updates(...)` (deep merge plus
   re-validation), never `model_copy(update=...)`, which skips validation.
-- Event simulator (`backtest/event`, ch26-27): `simulate_trades` calls an order function per hourly
-  bar; daily inputs reach it through `known_next_day` (known from the next midnight, BUG-028); a bar
-  with a non-finite input posts no order. Recipes `26` and `27` (the overlays: `mr_orders_with_overlays`, `run_mean_reversion(overlays=True)`) are runners in
-  `afts3.chapters`, not configs.
+- Event simulator (`backtest/event`, ch26-27): `simulate_trades` calls an order function per
+  hourly bar; daily inputs reach it through `known_next_day` (known from the next midnight,
+  BUG-028); a bar with a non-finite input posts no order. Recipes `26` and `27` (the overlays:
+  `mr_orders_with_overlays`, `run_mean_reversion(overlays=True)`) are runners in
+  `afts3.chapters`, not configs. `forecasts/rules/mean_reversion.py` is deliberately not a
+  registered rule: its functions serve the event simulator, not the daily engine.
 - Work on `develop`; never commit to `main`.

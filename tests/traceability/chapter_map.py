@@ -41,6 +41,10 @@ def parse(path: Path) -> ChapterMap:
             # sections (e.g. the reverse index) are free-form documentation.
             current = heading if heading == NOT_YET or heading.endswith(".py") else None
             if current is not None and current != NOT_YET:
+                if current in cmap.sections:
+                    raise ValueError(
+                        f"{path.name}: duplicate section heading {current!r}"
+                    )
                 cmap.sections[current] = []
             continue
         if current is None:
