@@ -502,6 +502,21 @@ Recipe `27` (a runner: `afts3.chapters._run_chapter27`, the same `_mean_reversio
 | `get_limit_price_given_resulting_position_with_tick_size_applied_for_overlay` | `afts3.backtest.event.fills.round_to_tick` | split | `limit_price` with `attenuation` (unrounded), then `round_to_tick`. |
 | `get_limit_price_given_resulting_position_with_overlay` | `afts3.forecasts.rules.mean_reversion.limit_price` | merged | The `attenuation` argument (default 1.0) of the chapter 26 function. |
 
+## chapter28.py
+
+Recipe `28` (`examples/configs/ch28_relative_value_bonds.yaml`): the US10 and US5 spread through the chapter 11 pipeline. The script's `__main__` builds the synthetic instrument with `transform_into_RV_prices` and runs the chapter 11 functions on it; the port declares it under `synthetic:` in the config and `afts3.backtest.engine.prepare_inputs` builds it with the pure functions of `afts3.backtest.synthetic` (BUG-004 fixed, BUG-032: price-difference vol required).
+
+| original | new | change | notes |
+|---|---|---|---|
+| `transform_into_RV_prices` | `afts3.backtest.synthetic.synthetic_prices` | split | Three functions: `synthetic_prices` (adjusted and current price), `synthetic_carry` (carry frame) and `synthetic_instrument` (the base's multiplier, currency and metadata, no costs); `afts3.backtest.engine.prepare_inputs` calls them from the config's `synthetic` section and reads FX from the base's currency. Components keep their own calendars (a price only where every component has one). NOTE-027, NOTE-028, BUG-008. |
+
+## chapter29.py
+
+Recipe `29` (`examples/configs/ch29_triplet_bonds.yaml`): the US5, US2 and US10 triplet. The script has no top-level function, class or constant: its `__main__` is the recipe runner `afts3.chapters._run_chapter29` (a synthetic of three components from the same config section as recipe `28`), hence the empty table. NOTE-027: ratios are in price points, so one synthetic contract is -1 US5, +0.75 US2 and +0.25 US10.
+
+| original | new | change | notes |
+|---|---|---|---|
+
 ## tactic4.py
 
 Recipe `tactic4` (a runner: the chapter 11 backtest of SP500 and US10, plus portfolio risk). The script has no top-level function, class or constant: its `__main__` is the recipe runner `afts3.chapters._run_tactic4`, with the backtest configured in `examples/configs/tactic4.yaml` (BUG-004 fixed) and the added risk calculation in `afts3.portfolio.risk` (`position_weights`, `portfolio_risk`), hence the empty table. NOTE-018: the original imports the covariance functions and stops before any risk calculation; the risk calculation is ours (`AFTS: new`), built on those covariance functions, not the book's published method.
@@ -524,6 +539,7 @@ Which original files each new module serves, for going from the new code back to
 | `afts3.backtest.event.pnl` | chapter26 |
 | `afts3.backtest.event.simulator` | chapter26 |
 | `afts3.backtest.pnl` | chapter5 |
+| `afts3.backtest.synthetic` | chapter28 |
 | `afts3.chapters` | chapter26 |
 | `afts3.config.models` | chapter4, chapter10, chapter13 |
 | `afts3.constants` | chapter1, chapter26 |
@@ -555,6 +571,4 @@ Which original files each new module serves, for going from the new code back to
 
 ## Not yet ported
 
-- chapter28.py
-- chapter29.py
 - chapter30.py

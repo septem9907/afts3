@@ -127,7 +127,7 @@ afts3/
 │   ├── backtest/
 │   │   ├── pnl.py            # vectorised daily P&L with costs and FX
 │   │   ├── engine.py         # run_backtest(StrategyConfig, repo) → BacktestResult
-│   │   ├── synthetic.py      # relative-value instruments (spreads, triplets, calendars)
+│   │   ├── synthetic.py      # synthetic instruments (config `synthetic`): weighted sums of component prices and carry
 │   │   └── event/            # hourly event-driven simulation
 │   │       ├── orders.py     # Order, OrderType, ListOfOrders, Trade
 │   │       ├── fills.py      # market/limit fill rules, tick size
@@ -320,7 +320,21 @@ position_management: {method: buffering, buffer_fraction: 0.1}
 #   `costs_enabled: false` switches off the P&L costs, not the optimiser's penalty)
 round_positions: false       # true: round every method's held positions to whole contracts (C3)
 vol: {use_perc_returns: true, span: 32, long_run_weight: 0.3}
+synthetic:                   # optional: relative-value instruments (ch28-30), see below
+  US10_US5:
+    components:              # base first; ratios in price points, never zero
+      - {code: US10, ratio: -1}
+      - {code: US5, ratio: 1.5}
+    start: 2008-01-01        # optional: the adjusted price starts here
 ```
+
+`synthetic` defines instruments that are weighted sums of other series, built by `afts3.backtest.engine.prepare_inputs`
+with the pure functions of `afts3.backtest.synthetic` and used under `instruments` like any other code. The synthetic
+takes the base (first) component's multiplier, currency and asset class; it has no catalogue costs, so
+`cost_per_contract` must be set on its `instruments` entry unless `costs_enabled: false`. A component is a data
+code (`US10`, or a series such as `VIX_C2`, which resolves to the catalogue's `VIX`) and cannot itself be
+synthetic; a synthetic code must not be a catalogue code. A synthetic's price can be at or below zero, so a config that
+uses one must set `vol.use_perc_returns: false` (BUG-032).
 
 Defaults equal the book's values; overrides make experiments in notebooks one-liners with
 `cfg.with_updates(...)` (deep-merge then full re-validation; `model_copy(update=...)` skips validation and

@@ -476,6 +476,45 @@ def _chapter_result(result: BacktestResult) -> ChapterResult:
     return ChapterResult(outputs=outputs, stats=stats, backtest=result)
 
 
+def _run_synthetic(config_name: str, repo: MarketDataRepository) -> ChapterResult:
+    """A backtest of synthetic instruments, with their built price and carry.
+
+    Adds ``adjusted__X``, ``current__X`` and ``carry__X`` (the synthetic's own
+    series, from ``prepare_inputs``) to the usual outputs. Every output stays on the
+    synthetic's own dates (NOTE-011, NOTE-028: the original shows positions on the
+    base component's calendar instead).
+
+    AFTS: ch28 · original: chapter28 (``__main__``)
+    """
+    config = load_config(CONFIG_DIR / config_name)
+    result = _chapter_result(run_backtest(config, repo))
+    inputs = prepare_inputs(config, repo)
+    outputs = dict(result.outputs)
+    for code in config.synthetic:
+        item = inputs[code]
+        outputs[f"adjusted__{code}"] = item.adjusted
+        outputs[f"current__{code}"] = item.current
+        if item.carry is not None:
+            outputs[f"carry__{code}"] = item.carry
+    return ChapterResult(outputs=outputs, stats=result.stats, backtest=result.backtest)
+
+
+def _run_chapter28(repo: MarketDataRepository) -> ChapterResult:
+    """Relative value: the US10 and US5 spread through the chapter 11 pipeline.
+
+    AFTS: ch28 · original: chapter28 (``__main__``)
+    """
+    return _run_synthetic("ch28_relative_value_bonds.yaml", repo)
+
+
+def _run_chapter29(repo: MarketDataRepository) -> ChapterResult:
+    """Relative value: the US5, US2 and US10 triplet.
+
+    AFTS: ch29 · original: chapter29 (``__main__``)
+    """
+    return _run_synthetic("ch29_triplet_bonds.yaml", repo)
+
+
 def _run_dynamic(config_name: str, repo: MarketDataRepository) -> ChapterResult:
     """Dynamically optimised positions and the unrounded comparison run.
 
@@ -635,6 +674,22 @@ RECIPES["27"] = Recipe(
     ("chapter27.py",),
     None,
     _run_chapter27,
+)
+RECIPES["28"] = Recipe(
+    "28",
+    "Relative value: bond spread",
+    28,
+    ("chapter28.py",),
+    None,
+    _run_chapter28,
+)
+RECIPES["29"] = Recipe(
+    "29",
+    "Relative value: bond triplet",
+    29,
+    ("chapter29.py", "chapter28.py"),
+    None,
+    _run_chapter29,
 )
 RECIPES["tactic4"] = Recipe(
     "tactic4",

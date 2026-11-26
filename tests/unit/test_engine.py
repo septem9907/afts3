@@ -12,6 +12,11 @@ from afts3.backtest.engine import (
     prepare_inputs,
     run_backtest,
 )
+from afts3.backtest.synthetic import (
+    synthetic_carry,
+    synthetic_instrument,
+    synthetic_prices,
+)
 from afts3.config.models import StrategyConfig
 from afts3.forecasts import registry
 from afts3.timeseries import align_to_index
@@ -599,3 +604,162 @@ def test_instrument_that_ended_does_not_freeze_the_others():
     after = held.loc[held.index >= bbb_start + pd.Timedelta(weeks=12)]
     assert (after["BBB"] != 0).any()
     assert (after.diff().abs().sum(axis=1) > 0).sum() > 5
+
+
+class SyntheticRepository(FakeRepository):
+    """AAA and CCC (USD, 10 and 20), VIX_C1/VIX_C2 (one catalogue record VIX)."""
+
+    def __init__(self, multipliers=(10.0, 20.0)):
+        super().__init__()
+        rng = np.random.default_rng(9)
+        days = pd.DatetimeIndex(
+            pd.bdate_range("2020-01-01", periods=300).to_numpy(), name="date"
+        )
+        self._daily = {}
+        for code, first in (("AAA", 0), ("CCC", 20), ("VIX_C1", 0), ("VIX_C2", 5)):
+            price = 100 + np.cumsum(rng.normal(0, 1, len(days) - first))
+            self._daily[code] = pd.DataFrame(
+                {"adjusted": price, "current": price + 0.5},
+                index=days[first:],
+            )
+        self._catalogue = pd.DataFrame(
+            {
+                "instrument_code": ["AAA", "CCC", "VIX"],
+                "currency": ["USD", "USD", "USD"],
+                "multiplier": [multipliers[0], multipliers[1], 1000.0],
+                "cost_per_contract": [1.0, 2.0, 3.0],
+                "asset_class": ["Bond", "Bond", "Vol"],
+            }
+        )
+
+
+def _synth_cfg(components, code="AAA_CCC", cost=1.5, **changes):
+    return StrategyConfig(
+        **{
+            "name": "rv",
+            "capital": 1e6,
+            "risk_target": 0.1,
+            "instruments": {
+                code: {
+                    "weight": 1,
+                    **({} if cost is None else {"cost_per_contract": cost}),
+                }
+            },
+            "forecast_mode": "rules",
+            "rules": [{"rule": "carry", "span": 5}],
+            "vol": {"use_perc_returns": False},
+            "synthetic": {
+                code: {"components": [{"code": c, "ratio": r} for c, r in components]}
+            },
+            **changes,
+        }
+    )
+
+
+def test_synthetic_inputs_match_pure_functions():
+    repo = SyntheticRepository()
+    pairs = [("AAA", -1.0), ("CCC", 1.5)]
+    item = prepare_inputs(_synth_cfg(pairs), repo)["AAA_CCC"]
+    adjusted = {c: repo.daily_prices(c)["adjusted"] for c, _ in pairs}
+    current = {c: repo.daily_prices(c)["current"] for c, _ in pairs}
+    prices = synthetic_prices(adjusted, current, pairs, code="AAA_CCC")
+    pd.testing.assert_series_equal(item.adjusted, prices["adjusted"])
+    pd.testing.assert_series_equal(item.current, prices["current"])
+    carry = synthetic_carry(
+        {c: repo.carry(c) for c, _ in pairs}, pairs, prices.index, code="AAA_CCC"
+    )
+    pd.testing.assert_frame_equal(item.carry, carry)
+    catalogue = repo.catalogue()
+    expected = synthetic_instrument(
+        "AAA_CCC", [(catalogue.get(c), r) for c, r in pairs]
+    )
+    assert item.instrument == expected
+    assert item.multiplier == 10.0  # the base's
+    assert item.cost_per_contract == 1.5
+    assert (item.fx == 1.0).all()
+    assert item.adjusted.index[0] == repo.daily_prices("CCC").index[0]
+
+
+def test_synthetic_start_cuts_the_adjusted_price():
+    cfg = _synth_cfg([("AAA", -1.0), ("CCC", 1.5)]).with_updates(
+        synthetic={"AAA_CCC": {"start": "2020-06-01"}}
+    )
+    item = prepare_inputs(cfg, SyntheticRepository())["AAA_CCC"]
+    assert item.adjusted.index[0] >= pd.Timestamp("2020-06-01")
+
+
+def test_synthetic_code_shadowing_catalogue_raises():
+    with pytest.raises(ValueError, match="VIX.*catalogue"):
+        prepare_inputs(
+            _synth_cfg([("AAA", -1.0), ("CCC", 1.5)], code="VIX"), SyntheticRepository()
+        )
+
+
+def test_unknown_instrument_message_lists_synthetic_codes():
+    cfg = _synth_cfg([("AAA", -1.0), ("CCC", 1.5)])
+    cfg = StrategyConfig.model_validate(
+        {**cfg.model_dump(), "instruments": {"NOPE": {"weight": 1}}}
+    )
+    with pytest.raises(ValueError, match="AAA_CCC"):
+        prepare_inputs(cfg, SyntheticRepository())
+
+
+def test_vix_series_components_resolve():
+    repo = SyntheticRepository()
+    for first in ("VIX_C1", "VIX_C2"):
+        other = "VIX_C2" if first == "VIX_C1" else "VIX_C1"
+        item = prepare_inputs(_synth_cfg([(first, -1.0), (other, 1.0)]), repo)[
+            "AAA_CCC"
+        ]
+        assert item.multiplier == 1000.0
+        assert item.instrument.asset_class == "Vol"
+
+
+def test_unknown_component_raises():
+    with pytest.raises(KeyError, match="NOPE"):
+        prepare_inputs(
+            _synth_cfg([("AAA", -1.0), ("NOPE", 1.0)]), SyntheticRepository()
+        )
+
+
+def test_synthetic_base_without_multiplier_raises():
+    repo = SyntheticRepository(multipliers=(float("nan"), 20.0))
+    with pytest.raises(ValueError, match="multiplier"):
+        prepare_inputs(_synth_cfg([("AAA", -1.0), ("CCC", 1.5)]), repo)
+    # the config can supply it
+    cfg = _synth_cfg([("AAA", -1.0), ("CCC", 1.5)])
+    cfg = StrategyConfig.model_validate(
+        {
+            **cfg.model_dump(),
+            "instruments": {
+                "AAA_CCC": {"weight": 1, "multiplier": 7, "cost_per_contract": 1}
+            },
+        }
+    )
+    assert prepare_inputs(cfg, repo)["AAA_CCC"].multiplier == 7.0
+
+
+def test_synthetic_without_cost_raises_when_costs_enabled():
+    repo = SyntheticRepository()
+    cfg = _synth_cfg([("AAA", -1.0), ("CCC", 1.5)], cost=None)
+    inputs = prepare_inputs(cfg, repo)
+    assert inputs["AAA_CCC"].cost_per_contract is None
+    with pytest.raises(ValueError, match="cost_per_contract.*AAA_CCC"):
+        run_backtest(cfg, repo)
+    free = run_backtest(cfg.with_updates(costs_enabled=False), repo)
+    assert free.portfolio_returns.notna().any()
+
+
+def test_synthetic_backtest_runs_with_ordinary_instrument():
+    cfg = _synth_cfg([("AAA", -1.0), ("CCC", 1.5)])
+    cfg = StrategyConfig.model_validate(
+        {
+            **cfg.model_dump(),
+            "instruments": {
+                "AAA_CCC": {"weight": 0.5, "cost_per_contract": 1.5},
+                "AAA": {"weight": 0.5},
+            },
+        }
+    )
+    result = run_backtest(cfg, SyntheticRepository())
+    assert {"AAA_CCC", "AAA"} <= set(result.instrument_returns.columns)

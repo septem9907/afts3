@@ -76,7 +76,9 @@ def _fetch(
 
 def _weighted_sum(legs: Sequence[pd.Series], ratios: Sequence[float]) -> pd.Series:
     """Sum of ratio x leg on the union of dates; NaN where any leg is missing."""
-    frame = pd.concat([s * r for s, r in zip(legs, ratios, strict=True)], axis=1)
+    frame = pd.concat(
+        [s * r for s, r in zip(legs, ratios, strict=True)], axis=1, sort=True
+    )
     return frame.sum(axis=1, skipna=False).dropna()
 
 
@@ -104,7 +106,9 @@ def synthetic_prices(
     ``ValueError`` (naming ``code`` and the component or date) for fewer than two
     components, a repeated code, a zero or non-finite ratio, a component missing
     from the mappings, an unsorted or duplicated index, an infinite price, no
-    common date, or a constant adjusted price (legs that cancel exactly).
+    common date, only one common date, a constant adjusted price (legs that
+    cancel to within rounding), or a current price with no common date at all
+    (all-NaN current).
 
     AFTS: ch28 · original: chapter28.transform_into_RV_prices
     """
@@ -202,7 +206,9 @@ def synthetic_carry(
     out = pd.DataFrame(
         {
             col: pd.concat(
-                [f[col] * r for f, r in zip(frames, ratios, strict=True)], axis=1
+                [f[col] * r for f, r in zip(frames, ratios, strict=True)],
+                axis=1,
+                sort=True,
             ).sum(axis=1, skipna=False)
             for col in _CARRY_COLUMNS
         }

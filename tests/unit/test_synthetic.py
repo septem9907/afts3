@@ -317,3 +317,41 @@ def test_start_after_all_data_reports_uncut_spans():
         ValueError, match="RV1.*2021-01-01.*US10.*2020-01-01.*2020-01-03"
     ):
         synthetic_prices(adj, cur, COMP, start=pd.Timestamp("2021-01-01"), code="RV1")
+
+
+def _later_base_prices():
+    # the base (first component) starts two days after the other leg
+    base = _s([100, 101, 102], days=pd.date_range("2020-01-03", periods=3))
+    other = _s([80, 80.5, 81, 81.5, 82], start="2020-01-01")
+    return {"US10": base, "US5": other}
+
+
+def test_base_starting_later_gives_sorted_index_and_same_sum():
+    legs = _later_base_prices()
+    out = synthetic_prices(legs, legs, COMP)
+    assert out.index.is_monotonic_increasing
+    assert list(out.index) == list(pd.date_range("2020-01-03", periods=3))
+    np.testing.assert_allclose(out["adjusted"], [21.5, 21.25, 21.0])
+
+
+def test_carry_with_base_starting_later_is_sorted_and_unchanged():
+    def frame(start, price, periods):
+        idx = pd.date_range(start, periods=periods)
+        return pd.DataFrame(
+            {
+                "price": price + np.arange(periods, dtype=float),
+                "carry": price - 1 + np.arange(periods, dtype=float),
+                "price_contract": pd.array([202003] * periods, dtype="Int64"),
+                "carry_contract": pd.array([202006] * periods, dtype="Int64"),
+            },
+            index=idx,
+        )
+
+    car = {"US10": frame("2020-01-03", 100, 3), "US5": frame("2020-01-01", 80, 5)}
+    index = pd.date_range("2020-01-01", periods=5)
+    out = synthetic_carry(car, COMP, index)
+    assert out.index.is_monotonic_increasing
+    assert out["price"].iloc[:2].isna().all()
+    np.testing.assert_allclose(
+        out["price"].iloc[2:], [-100 + 1.5 * 82, -101 + 1.5 * 83, -102 + 1.5 * 84]
+    )

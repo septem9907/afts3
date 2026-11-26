@@ -4,7 +4,7 @@ Daily backtest engine: wires volatility, sizing, forecasts, position management
 and P&L as the chapter 4 to 11 ``__main__`` blocks do.
 """  # noqa: E501
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 import pandas as pd
@@ -12,7 +12,12 @@ import pandas as pd
 from afts3.analytics.returns import aggregate_returns, perc_returns
 from afts3.analytics.stats import calculate_stats
 from afts3.backtest.pnl import perc_returns_with_costs
-from afts3.config.models import StrategyConfig
+from afts3.backtest.synthetic import (
+    synthetic_carry,
+    synthetic_instrument,
+    synthetic_prices,
+)
+from afts3.config.models import StrategyConfig, SyntheticSpec
 from afts3.data.repository import MarketDataRepository
 from afts3.forecasts.combine import combine_forecasts
 from afts3.forecasts.registry import RuleInputs, Universe, get_rule
@@ -90,6 +95,20 @@ def _needs(config: StrategyConfig, need: str) -> bool:
     )
 
 
+def _carry(
+    repo: MarketDataRepository,
+    code: str,
+    synthetic: SyntheticSpec | None,
+    index: pd.Index,
+) -> pd.DataFrame:
+    if synthetic is None:
+        return repo.carry(code)
+    pairs = synthetic.pairs
+    return synthetic_carry(
+        {c: repo.carry(c) for c, _ in pairs}, pairs, index, code=code
+    )
+
+
 def prepare_inputs(
     config: StrategyConfig, repo: MarketDataRepository
 ) -> dict[str, InstrumentInputs]:
@@ -102,20 +121,51 @@ def prepare_inputs(
     """
     catalogue = repo.catalogue()
     available = catalogue.codes()
-    unknown = [c for c in config.instruments if c not in available]
+    shadowed = [c for c in config.synthetic if c in available]
+    if shadowed:
+        raise ValueError(
+            f"synthetic code(s) {shadowed} are also instrument catalogue codes; "
+            "choose another name"
+        )
+    unknown = [
+        c
+        for c in config.instruments
+        if c not in available and c not in config.synthetic
+    ]
     if unknown:
-        raise ValueError(f"Unknown instrument(s) {unknown}; available: {available}")
+        raise ValueError(
+            f"Unknown instrument(s) {unknown}; available: {available}; "
+            f"synthetic: {list(config.synthetic)}"
+        )
 
     needs_carry = _needs(config, "carry")
     vol_kwargs = config.vol.model_dump()
     inputs: dict[str, InstrumentInputs] = {}
     for code, spec in config.instruments.items():
-        instrument: Instrument = catalogue.get(code)
+        synthetic = config.synthetic.get(code)
+        if synthetic is None:
+            instrument: Instrument = catalogue.get(code)
+            prices = repo.daily_prices(code)
+            adjusted, current = prices["adjusted"], prices["current"]
+        else:
+            pairs = synthetic.pairs
+            instrument = synthetic_instrument(
+                code,
+                [(replace(catalogue.get(c), instrument_code=c), r) for c, r in pairs],
+            )
+            daily = {c: repo.daily_prices(c) for c, _ in pairs}
+            start = None if synthetic.start is None else pd.Timestamp(synthetic.start)
+            prices = synthetic_prices(
+                {c: d["adjusted"] for c, d in daily.items()},
+                {c: d["current"] for c, d in daily.items()},
+                pairs,
+                start,
+                code=code,
+            )
+            adjusted, current = prices["adjusted"], prices["current"]
         multiplier = _resolve(
             spec.multiplier, instrument.multiplier, "multiplier", code
         )
-        prices = repo.daily_prices(code)
-        adjusted, current = prices["adjusted"], prices["current"]
         if instrument.currency is None:
             raise ValueError(f"No currency for {code!r} in the instrument catalogue")
         fx = align_to_index(repo.fx_rate(instrument.currency), adjusted.index)
@@ -144,7 +194,9 @@ def prepare_inputs(
             current=current,
             fx=fx,
             vol=vol,
-            carry=repo.carry(code) if needs_carry else None,
+            carry=(
+                _carry(repo, code, synthetic, adjusted.index) if needs_carry else None
+            ),
             average_position=average,
         )
     return inputs

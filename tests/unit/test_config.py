@@ -228,3 +228,75 @@ def test_optimiser_settings_are_free_for_other_methods():
         position_management={"method": "buffering"},
     )
     assert cfg.position_management.method == "buffering"
+
+
+SYNTH = dict(
+    name="rv",
+    capital=1e6,
+    risk_target=0.1,
+    forecast_mode="none",
+    instruments={"US10_US5": {"weight": 1}},
+    vol={"use_perc_returns": False},
+)
+
+
+def test_synthetic_parses():
+    from datetime import date
+
+    cfg = StrategyConfig(
+        **SYNTH,
+        synthetic={
+            "US10_US5": {
+                "components": [
+                    {"code": "US10", "ratio": -1},
+                    {"code": "US5", "ratio": 1.5},
+                ],
+                "start": "2008-01-01",
+            }
+        },
+    )
+    spec = cfg.synthetic["US10_US5"]
+    assert spec.pairs == [("US10", -1.0), ("US5", 1.5)]
+    assert spec.start == date(2008, 1, 1)
+    assert StrategyConfig(**BASE, forecast_mode="none").synthetic == {}
+
+
+def _comp(*pairs):
+    return [{"code": c, "ratio": r} for c, r in pairs]
+
+
+@pytest.mark.parametrize(
+    "synthetic, match",
+    [
+        ({"S": {"components": _comp(("US10", 1))}}, "components"),
+        ({"S": {"components": _comp(("US10", 1), ("US10", 2))}}, "US10"),
+        ({"S": {"components": _comp(("US10", 0), ("US5", 1))}}, "ratio"),
+        ({"S": {"components": _comp(("US10", float("nan")), ("US5", 1))}}, "ratio"),
+        ({"S": {"components": _comp(("US10", float("inf")), ("US5", 1))}}, "ratio"),
+        (
+            {
+                "S": {"components": _comp(("US10", 1), ("US5", 1))},
+                "T": {"components": _comp(("S", 1), ("US2", 1))},
+            },
+            "'S'",
+        ),
+        ({"S": {"components": _comp(("US10", 1), ("US5", 1)), "extra": 1}}, "extra"),
+    ],
+)
+def test_config_rejects_bad_synthetic(synthetic, match):
+    with pytest.raises(ValidationError, match=match):
+        StrategyConfig(
+            **{**SYNTH, "instruments": {"S": {"weight": 1}}}, synthetic=synthetic
+        )
+
+
+def test_synthetic_requires_price_vol():
+    synthetic = {"US10_US5": {"components": _comp(("US10", -1), ("US5", 1.5))}}
+    for vol in ({}, {"use_perc_returns": True}):
+        with pytest.raises(ValidationError, match="BUG-032.*use_perc_returns: false"):
+            StrategyConfig(**{**SYNTH, "vol": vol}, synthetic=synthetic)
+    # an ordinary instrument next to an unused definition is not constrained
+    StrategyConfig(
+        **{**SYNTH, "vol": {}, "instruments": {"US10": {"weight": 1}}},
+        synthetic=synthetic,
+    )

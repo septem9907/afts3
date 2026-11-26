@@ -67,4 +67,8 @@ are excluded from linting. The original `chapterN.py` scripts live in
   `mr_orders_with_overlays`, `run_mean_reversion(overlays=True)`) are runners in
   `afts3.chapters`, not configs. `forecasts/rules/mean_reversion.py` is deliberately not a
   registered rule: its functions serve the event simulator, not the daily engine.
+- Synthetic instruments (ch28-30): config section `synthetic` (components base first, price-point ratios);
+  `prepare_inputs` builds them with `afts3.backtest.synthetic`. A config using one must set
+  `vol.use_perc_returns: false` (BUG-032: its price can be at or below zero) and give
+  `cost_per_contract` on the instrument entry (no catalogue costs).
 - Work on `develop`; never commit to `main`.

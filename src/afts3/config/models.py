@@ -4,6 +4,8 @@ Strategy configuration: the settings the original chapter scripts hard-code in
 their ``__main__`` blocks, as validated pydantic models.
 """  # noqa: E501
 
+import datetime
+import math
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -91,6 +93,53 @@ class InstrumentSpec(BaseModel):
     multiplier: PositiveFloat | None = None
 
 
+class ComponentSpec(BaseModel):
+    """One leg of a synthetic instrument: a data code and its price ratio.
+
+    AFTS: ch28 · original: chapter28.transform_into_RV_prices (``ratio_list``)
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str
+    ratio: float
+
+    @field_validator("ratio")
+    @classmethod
+    def _check_ratio(cls, value: float) -> float:
+        if not math.isfinite(value) or value == 0:
+            raise ValueError(f"ratio must be finite and non-zero, got {value!r}")
+        return value
+
+
+class SyntheticSpec(BaseModel):
+    """A synthetic instrument: a weighted sum of component prices (base first).
+
+    Ratios are in price points; the synthetic takes the base's multiplier and
+    currency (NOTE-027). ``start`` cuts the adjusted price (NOTE-028).
+
+    AFTS: ch28 · original: chapter28.transform_into_RV_prices
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    components: list[ComponentSpec] = Field(min_length=2)
+    start: datetime.date | None = None
+
+    @property
+    def pairs(self) -> list[tuple[str, float]]:
+        """``(code, ratio)`` pairs, base first."""
+        return [(c.code, c.ratio) for c in self.components]
+
+    @model_validator(mode="after")
+    def _check_unique(self) -> "SyntheticSpec":
+        codes = [c.code for c in self.components]
+        repeated = sorted({c for c in codes if codes.count(c) > 1})
+        if repeated:
+            raise ValueError(f"components repeat code(s) {repeated}")
+        return self
+
+
 class VolSpec(BaseModel):
     """Volatility estimator settings (book defaults)."""
 
@@ -143,6 +192,7 @@ class StrategyConfig(BaseModel):
     round_positions: bool = False
     asset_classes: dict[str, str] = Field(default_factory=dict)
     vol: VolSpec = Field(default_factory=VolSpec)
+    synthetic: dict[str, SyntheticSpec] = Field(default_factory=dict)
 
     @field_validator("risk_target")
     @classmethod
@@ -182,7 +232,24 @@ class StrategyConfig(BaseModel):
                 )
         if self.position_management.method == "dynamic_optimisation":
             self._check_optimiser()
+        self._check_synthetic()
         return self
+
+    def _check_synthetic(self) -> None:
+        for code, spec in self.synthetic.items():
+            nested = sorted(c.code for c in spec.components if c.code in self.synthetic)
+            if nested:
+                raise ValueError(
+                    f"synthetic {code!r} uses synthetic {nested!r} as a component; "
+                    "components must be data codes"
+                )
+        used = sorted(set(self.instruments) & set(self.synthetic))
+        if used and self.vol.use_perc_returns:
+            raise ValueError(
+                f"synthetic instrument(s) {used} (BUG-032): set "
+                "vol.use_perc_returns: false; their price can be at or below zero, "
+                "so percentage-return volatility is meaningless"
+            )
 
     def _check_optimiser(self) -> None:
         if len(self.instruments) < 2:
