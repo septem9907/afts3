@@ -119,6 +119,8 @@ def test_vix12_realised_vol_near_target():
     realises 2.76 a year; the port 0.158.
     """
     realised = _run("30-spread").outputs["perc_return__VIX12"].std() * 16
+    # measured: 0.158 with both fixes, 2.76 for the original as written; 0.25 lies
+    # well between them and does not pin an unexplained number (BUG-032)
     assert realised < 0.25
     written = load_golden("30-spread").series("perc_return__VIX12").std() * 16
     assert written > 2.0

@@ -517,16 +517,16 @@ Recipe `29` (`examples/configs/ch29_triplet_bonds.yaml`): the US5, US2 and US10 
 | original | new | change | notes |
 |---|---|---|---|
 
-## tactic4.py
+## chapter30.py
 
-Recipe `tactic4` (a runner: the chapter 11 backtest of SP500 and US10, plus portfolio risk). The script has no top-level function, class or constant: its `__main__` is the recipe runner `afts3.chapters._run_tactic4`, with the backtest configured in `examples/configs/tactic4.yaml` (BUG-004 fixed) and the added risk calculation in `afts3.portfolio.risk` (`position_weights`, `portfolio_risk`), hence the empty table. NOTE-018: the original imports the covariance functions and stops before any risk calculation; the risk calculation is ours (`AFTS: new`), built on those covariance functions, not the book's published method.
+Recipes `30` and `30-spread` (`examples/configs/ch30_calendar_vix.yaml`, `examples/configs/ch30_calendar_vix_spread.yaml`): the VIX calendar spread triplet (-1 `VIX_C2`, +0.5 `VIX_C1`, +0.5 `VIX_C3`, from 2008) and the spread (-1 `VIX_C2`, +1 `VIX_C1`). The script has no top-level function, class or constant: its `__main__` runs two backtests, the recipe runners `afts3.chapters._run_chapter30` and `afts3.chapters._run_chapter30_spread` (synthetics from the same config section as recipe `28`, built with `transform_into_RV_prices`' port), hence the empty table. BUG-008: the original's `edollar3` multiplier key is a typo that is never read; the port takes every multiplier from the catalogue. BUG-032: the spread block of the original omits `use_perc_returns=False`; the port requires price-difference vol for a synthetic. The module docstring says "Chapter twenty nine", a slip for chapter thirty.
 
 | original | new | change | notes |
 |---|---|---|---|
 
-## chapter30.py
+## tactic4.py
 
-Recipes `30` and `30-spread` (`examples/configs/ch30_calendar_vix.yaml`, `examples/configs/ch30_calendar_vix_spread.yaml`): the VIX calendar spread triplet (-1 `VIX_C2`, +0.5 `VIX_C1`, +0.5 `VIX_C3`, from 2008) and the spread (-1 `VIX_C2`, +1 `VIX_C1`). The script has no top-level function, class or constant: its `__main__` runs two backtests, the recipe runners `afts3.chapters._run_chapter30` and `afts3.chapters._run_chapter30_spread` (synthetics from the same config section as recipe `28`, built with `transform_into_RV_prices`' port), hence the empty table. BUG-008: the original's `edollar3` multiplier key is a typo that is never read; the port takes every multiplier from the catalogue. BUG-032: the spread block of the original omits `use_perc_returns=False`; the port requires price-difference vol for a synthetic. The module docstring says "Chapter twenty nine", a slip for chapter thirty.
+Recipe `tactic4` (a runner: the chapter 11 backtest of SP500 and US10, plus portfolio risk). The script has no top-level function, class or constant: its `__main__` is the recipe runner `afts3.chapters._run_tactic4`, with the backtest configured in `examples/configs/tactic4.yaml` (BUG-004 fixed) and the added risk calculation in `afts3.portfolio.risk` (`position_weights`, `portfolio_risk`), hence the empty table. NOTE-018: the original imports the covariance functions and stops before any risk calculation; the risk calculation is ours (`AFTS: new`), built on those covariance functions, not the book's published method.
 
 | original | new | change | notes |
 |---|---|---|---|
