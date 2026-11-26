@@ -14,6 +14,7 @@ overlays, ``_run_chapter27``). Outputs carry the names of the
 golden masters under ``tests/fixtures/golden``.
 """  # noqa: E501
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -741,13 +742,22 @@ RECIPES.update(
 
 
 def recipe_ids() -> list[str]:
-    """Recipe ids: numeric chapters first in order, then the named recipes.
+    """Recipe ids by leading integer, then suffix; named recipes come last.
+
+    ``4``, ``4-handcrafting``, ``4-selection``, ``5``, ..., ``25``,
+    ``25-costs-buffering``, ``26``, ..., ``30``, ``30-spread``, ``correlation``,
+    ``tactic4``.
 
     AFTS: new
     """
-    return sorted(
-        RECIPES, key=lambda r: (not r.isdigit(), int(r) if r.isdigit() else 0, r)
-    )
+
+    def key(recipe_id: str) -> tuple[bool, int, str]:
+        match = re.match(r"\d+", recipe_id)
+        if match is None:
+            return (True, 0, recipe_id)
+        return (False, int(match.group()), recipe_id[match.end() :])
+
+    return sorted(RECIPES, key=key)
 
 
 def run_recipe(

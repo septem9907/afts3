@@ -20,7 +20,7 @@ from pydantic import ValidationError
 
 from afts3 import __version__
 
-MAX_TITLE_WIDTH = 40  # longer recipe titles are truncated with "..."
+MAX_TITLE_WIDTH = 48  # longer recipe titles are truncated with "..."
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -106,7 +106,10 @@ def _run_chapter(args: argparse.Namespace) -> int:
         "AFTS chapter": _chapter_label(recipe.afts_chapter),
         "Original files": ", ".join(recipe.original_files),
     }
-    path = write_report(result, out, f"Chapter {recipe.id}: {recipe.title}", info)
+    config_text = recipe.config.read_text() if recipe.config is not None else None
+    path = write_report(
+        result, out, f"Chapter {recipe.id}: {recipe.title}", info, config_text
+    )
     print(f"wrote {path}")
     return 0
 
@@ -129,6 +132,7 @@ def _run_backtest(args: argparse.Namespace) -> int:
         out,
         f"Backtest: {args.config.stem}",
         {"Config": str(args.config)},
+        args.config.read_text(),
     )
     print(f"wrote {path}")
     return 0

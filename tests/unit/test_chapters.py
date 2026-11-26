@@ -5,18 +5,15 @@ from afts3.config.models import load_config
 from tests.conftest import LEGACY_DIR
 
 
-def test_recipe_ids_numeric_then_named():
+def test_recipe_ids_natural_order():
     ids = recipe_ids()
-    numeric = [str(i) for i in range(1, 31)]
-    assert ids[: len(numeric)] == numeric
-    assert set(ids[len(numeric) :]) == {
-        "25-costs-buffering",
-        "30-spread",
-        "4-handcrafting",
-        "4-selection",
-        "correlation",
-        "tactic4",
-    }
+    assert ids.index("4") < ids.index("4-handcrafting") < ids.index("4-selection")
+    assert ids.index("4-selection") < ids.index("5")
+    assert ids.index("25") + 1 == ids.index("25-costs-buffering")
+    assert ids.index("25-costs-buffering") + 1 == ids.index("26")
+    assert ids.index("30") + 1 == ids.index("30-spread")
+    assert ids[-3:] == ["30-spread", "correlation", "tactic4"]
+    assert ids[0] == "1" and len(ids) == 36
 
 
 @pytest.mark.parametrize("rid", recipe_ids())

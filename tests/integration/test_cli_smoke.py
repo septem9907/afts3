@@ -113,3 +113,13 @@ def test_chapters_lists_portfolio_recipes(capsys):
     assert main(["chapters"]) == 0
     out = capsys.readouterr().out
     assert all(i in out for i in ["correlation", "4-handcrafting", "4-selection"])
+
+
+@pytest.mark.integration
+def test_backtest_report_embeds_config(tmp_path):
+    cfg = "examples/configs/ch11_trend_and_carry.yaml"
+    assert main(["backtest", cfg, "--out", str(tmp_path)]) == 0
+    text = (tmp_path / "report.md").read_text()
+    config = text.split("## Config")[1]
+    assert "```yaml" in config and "afts_chapter" in config
+    assert "## Sample" in text and "2022-" in text

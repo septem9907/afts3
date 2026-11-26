@@ -1,5 +1,5 @@
 from afts3 import __version__
-from afts3.cli import main
+from afts3.cli import MAX_TITLE_WIDTH, main
 
 
 def test_version_flag(capsys):
@@ -59,7 +59,7 @@ def test_chapters_long_titles_do_not_overflow(capsys, monkeypatch):
 
     from afts3.chapters import RECIPES
 
-    long_title = "A recipe title that is much longer than the title column"
+    long_title = "A recipe title that is much longer than the title column, even at 48"
     monkeypatch.setitem(
         RECIPES, "4", dataclasses.replace(RECIPES["4"], title=long_title)
     )
@@ -68,7 +68,7 @@ def test_chapters_long_titles_do_not_overflow(capsys, monkeypatch):
     header, rows = lines[0], lines[1:]
     files_col = header.index("original files")
     assert long_title not in "\n".join(lines)
-    assert any(long_title[:37] + "..." in r for r in rows)
+    assert any(long_title[: MAX_TITLE_WIDTH - 3] + "..." in r for r in rows)
     # real titles are printed in full, even the longest one
     assert any("Correlation and covariance estimation" in r for r in rows)
     # every row keeps the AFTS-chapter and original-files columns aligned
@@ -87,7 +87,7 @@ def test_chapters_table_prints_dash_for_no_chapter(capsys):
 def test_chapter_report_prints_dash_for_no_chapter(tmp_path, monkeypatch):
     seen = {}
 
-    def fake_report(result, out, title, info):
+    def fake_report(result, out, title, info, config_text=None):
         seen.update(info)
         return out / "report.md"
 
@@ -95,3 +95,14 @@ def test_chapter_report_prints_dash_for_no_chapter(tmp_path, monkeypatch):
     monkeypatch.setattr("afts3.chapters.run_recipe", lambda rid: object())
     assert main(["chapter", "tactic4", "--out", str(tmp_path)]) == 0
     assert seen["AFTS chapter"] == "-"
+
+
+def test_chapters_titles_not_truncated(capsys):
+    from afts3.chapters import RECIPES
+
+    assert main(["chapters"]) == 0
+    out = capsys.readouterr().out
+    assert "..." not in out
+    for recipe in RECIPES.values():
+        assert len(recipe.title) <= MAX_TITLE_WIDTH
+        assert recipe.title in out
