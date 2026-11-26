@@ -120,6 +120,7 @@ number in brackets is the notebook where the term is introduced.
 - **Known from the next midnight**: the rule that a daily value, stamped at midnight of its date but holding a price from later that day, counts from midnight of the next day (`known_next_day`); it removes the look-ahead of BUG-028 whatever the time of day of the price. (07.2)
 - **Lag**: the delay with which a smoothed signal such as a moving average reacts to a change. (03.1)
 - **Leg**: one complete strategy, with its own positions and costs, run on its own before being combined with another (04.3); in 08.1 and 08.2, also one component of a synthetic instrument.
+- **Leg ratio**: the number a leg's price is multiplied by in a synthetic price, in price points (not contracts); a negative ratio means the leg is sold when the synthetic is bought (NOTE-027). (08.1)
 - **Leverage**: exposure (notional value held) divided by capital. (00.2, 00.4)
 - **Limit order**: an order to buy at a given price or lower, or sell at a given price or higher; it may never fill. The simulator fills it at its limit price when the tested price is at or beyond it (chapter 26). (07.1)
 - **Limit-price ladder**: the prices $P(n)=E-n\cdot10\sigma/(9.3A)$ at which the unclipped wanted position equals $n$ contracts; the strategy posts limits at the rungs one above and one below its position. (07.2)
@@ -211,7 +212,7 @@ number in brackets is the notebook where the term is introduced.
 - **Sub-strategy**: the part of a portfolio that trades one instrument with its own share (weight) of the capital; the account return is the sum of the sub-strategies' contributions. (02.1)
 - **Substitute effect**: an instrument is held although its own wanted position rounds to zero, because it moves with another instrument whose position is short of its wanted size. (06.2)
 - **Sum of stand-alone risks**: $\sum_i |w_i|\sigma_i$, the portfolio risk if every pair were perfectly correlated in the unfavourable direction; the upper bound of the expected portfolio risk. (06.4)
-- **Synthetic instrument (relative-value instrument)**: a weighted sum of the prices and carry of two or more futures (its components, base first), traded with the ordinary rules as if it were one instrument; the synthetic price is $\sum_i r_i P^{(i)}$ (chapter 28). Also called a component's *leg*; the ratio $r_i$ is in price points. (08.1)
+- **Synthetic instrument (relative-value instrument)**: a weighted sum of the prices and carry of two or more futures (its components, base first), traded with the ordinary rules as if it were one instrument; the synthetic price is $\sum_i r_i P^{(i)}$ (chapter 28). Its components are also called legs; the ratio $r_i$ is in price points. (08.1)
 - **Synthetic spot price**: the adjusted price minus the cumulated carry, a reconstruction of the underlying's price movement without the carry. (05.3)
 - **Tail ratio (quantile ratio)**: how extreme the 1% worst (or best) returns are relative to ordinary ones, compared with a normal distribution (1 = normal). (01.1)
 - **Test of intent**: a test that checks what the output must do (for example, attenuation falls as vol rises), not just that code runs and returns numbers in a sane range; it would have caught BUG-016. (05.2)

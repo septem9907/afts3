@@ -191,10 +191,8 @@ plt.show()
 #
 # ### Why 1.5?
 #
-# The original hard-codes the ratio and does not say how it was chosen. A reader might wonder whether it is the ratio of the two
-# legs' volatilities, the number that would make the two sides of the trade equally risky. The next cell computes that ratio, on the
-# dates both legs have a price. It lies near the recipe's ratio, but it uses the whole history (including data that was not known
-# at the start), and nothing in the code says that this is how the author chose. We note the number; we do not claim a method.
+# The original hard-codes the ratio and does not say how it was chosen. The next cell prints one measured number for reference, the ratio of the two
+# legs' daily-change standard deviations on the dates both have a price. We make no claim about how the original's ratio was chosen.
 
 # %%
 leg_vol_ratio = changes[BASE].std() / changes["US5"].std()
@@ -275,10 +273,15 @@ lost_table = pd.Series(
 print("the youngest leg starts on", youngest_start.date(), "and the first leg to end does so on", oldest_end.date())
 lost_table
 
+# %%
+both_tables = prices[CODES[0]].index.intersection(prices[CODES[1]].index)
+print("dates present in both legs' tables:", len(both_tables), "| of which both legs have a finite adjusted price:", int(adjusted.loc[both_tables].notna().all(axis=1).sum()))
+
 # %% [markdown]
 # Most of the dates lost are the early years of the older leg (US10 has data from before US5 existed), plus a few holidays on which only one
-# of the two markets has a price. NOTE-028 counts the same thing on the original's CSV files and quotes slightly different
-# totals; the counts above are computed here, from the repository's tables. The synthetic's calendar is the intersection, so **adding a younger leg shortens the
+# of the two markets has a price. A count of "dates present in both tables" is slightly larger than the synthetic's dates (the last printout): on a few
+# dates both tables have a row but one leg's adjusted price is missing, and such a date has no synthetic price. NOTE-028 counts the dates present
+# in every table; the notebook counts those with a price on every leg, which is what the synthetic needs. The synthetic's calendar is the intersection, so **adding a younger leg shortens the
 # spread's history** (08.2 shows it for US2).
 #
 # ### Carry of a spread
@@ -412,8 +415,8 @@ except ValueError as error:
 # - **Position.** The average position is $\bar N_t = \dfrac{K\,\tau\,\text{IDM}\,w}{M_{\text{base}}\cdot \text{FX}\cdot\sigma^{\text{syn}}_t}$ with capital $K$, risk target $\tau$ (01.3), IDM and
 #   weight $w$ (02.1); the forecast scales it as in 03.4; buffering holds it inside a band (03.5). The position is in **synthetic contracts**.
 #
-# For a trader: a small-volatility synthetic means a large position in it, and a large position in the legs. A synthetic that is
-# quiet most of the time and then jumps (a leg rolling, a data error) is exactly where a position sized to the quiet days is hurt.
+# For a trader: a small-volatility synthetic means a large position in it, and a large position in the legs. (General intuition, not measured here: a position
+# sized to quiet days is exposed if the synthetic suddenly moves more.)
 
 # %% [markdown]
 # ## Build it yourself
@@ -595,8 +598,8 @@ cost_table.round(3)
 
 # %% [markdown]
 # Without costs the Sharpe ratio is still negative: the costs make the loss larger but they are **not** its cause. The cost per contract (19.75) is
-# the config's, not a derived figure; the number of trades is large because the synthetic's volatility is small and its positions are large (the printout above), so each wobble of the forecast
-# moves many contracts. The cost drag per year is printed.
+# the config's, not a derived figure. The positions are large (the printout above) and the buffered position changes on many days; one plausible reason is that each wobble of the forecast moves many contracts,
+# but that is not tested here. The cost drag per year is printed.
 #
 # ### 2. The legs traded outright with the same rules
 #
@@ -604,6 +607,10 @@ cost_table.round(3)
 # weight 1, carry and EWMAC as in the recipe, buffering 0.1, blended volatility on **percentage** returns (the book's default for an ordinary instrument).
 # The catalogue has a cost per contract for US10 only; for US5 we **assume** the same figure. It is an assumption, and the gross column needs none.
 # We compare on the **common sample**: the days on which all three runs have a return (06.1). The spread's Sharpe ratio on it differs a little from the full-run figure above, because some of its days are not in the sample.
+#
+# **How noisy is a Sharpe ratio?** One rough measure is the approximate standard error $\sqrt{(1+\tfrac12\,\mathrm{SR}^2)/y}$, where $\mathrm{SR}$ is the annualised Sharpe ratio and $y$ the number of
+# years in the sample (06.1 uses the same formula). It says how far a Sharpe ratio might wander by luck alone if daily returns were independent and not very skewed; they are not, so it
+# **understates** the noise. A gap between two Sharpe ratios much smaller than this number cannot be told from luck.
 #
 # This is a comparison on one history, not a recommendation of either.
 
@@ -640,6 +647,7 @@ comparison = pd.DataFrame(
     }
 ).T
 years_common = len(common) / BUSINESS_DAYS_IN_YEAR
+# approximate standard error of an annualised Sharpe ratio (see the text above the cell)
 comparison["approx. standard error of the Sharpe ratio"] = np.sqrt((1 + 0.5 * comparison["Sharpe ratio, net"] ** 2) / years_common)
 print(f"years in the common sample: {years_common:.1f}")
 comparison.round(3)
@@ -658,7 +666,7 @@ plt.show()
 # **What is measured.** On these days the rules earned a positive Sharpe ratio on each leg alone and a negative one on the spread, gross and net. The legs' standard
 # errors are as large as the differences between the two legs, but the gap between the spread and the legs is much larger than either error (the last column).
 #
-# **What is a reading, not tested.** In this sample bond prices rose for most of the period (the next cell prints how far the legs moved); a trend rule that holds a long position
+# **What is a reading, not tested.** In this sample the legs' back-adjusted prices ended higher than they started (the next cell prints how far they moved); a trend rule that holds a long position
 # in a rising market earns from that, and the spread, by construction, has most of that common move cancelled. One reading is that the legs' result comes from the
 # direction of rates and the spread removes it, leaving a smaller, noisier signal. We did not test that. The check below only measures how far each leg moved and
 # how the daily returns of the runs are correlated.
@@ -702,7 +710,7 @@ print(pd.DataFrame({name: series.loc[common] for name, series in runs.items()}).
 #
 # ## Glossary terms
 #
-# - **Synthetic instrument (relative-value instrument)**, **Spread**, **Component (leg) ratio**, **Contracts per leg**, **Base (of a synthetic)**, **Common dates**, **Price-difference volatility** (new terms).
+# - **Synthetic instrument (relative-value instrument)**, **Spread**, **Leg ratio**, **Contracts per leg**, **Base (of a synthetic)**, **Common dates**, **Price-difference volatility** (new terms).
 # - **Back-adjusted price** (`adjusted`), **Current price** (`current`), **Annualised carry**, **Carry contract**, **Multiplier (point value)**, **Blended volatility**, **Buffer (no-trade zone)**, **Common sample**, **Fixed capital**, **Leg** (existing terms).
 #
 # ## Further reading

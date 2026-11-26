@@ -135,21 +135,30 @@ by_hand = (adjusted * weights).sum(axis=1, skipna=False).dropna()
 pair = adjusted[["US5", "US10"]].dropna()
 youngest = max(adjusted[c].first_valid_index() for c in CODES)
 any_leg = adjusted.notna().any(axis=1)
+oldest_end = min(adjusted[c].last_valid_index() for c in CODES)
 lost_rows = adjusted[any_leg & ~adjusted.notna().all(axis=1)]
 history = pd.Series(
     {
         "rows with a price on at least one leg": int(any_leg.sum()),
         "rows with a price on every leg (triplet dates)": len(by_hand),
         "lost: before the youngest leg starts": int((lost_rows.index < youngest).sum()),
-        "lost: on or after it (a leg missing on a day)": int((lost_rows.index >= youngest).sum()),
+        "lost: after the first leg ends": int((lost_rows.index > oldest_end).sum()),
+        "lost: inside the common period, a leg missing on a day": int(((lost_rows.index >= youngest) & (lost_rows.index <= oldest_end)).sum()),
         "dates of the pair US5 and US10 alone": len(pair),
         "dates the third leg (US2) costs": len(pair) - len(by_hand),
     }
 )
 print("the youngest leg is", adjusted.apply(lambda s: s.first_valid_index()).idxmax(), "and it starts on", youngest.date())
+print("first leg to end does so on", oldest_end.date())
+tables_common = prices[CODES[0]].index
+for c in CODES[1:]:
+    tables_common = tables_common.intersection(prices[c].index)
+print("dates present in all three legs' tables:", len(tables_common), "| of which every leg has a finite adjusted price:", int(adjusted.loc[tables_common].notna().all(axis=1).sum()))
 history
 
 # %% [markdown]
+# The count of dates present in all three tables is slightly larger than the triplet's dates: on a few dates every table has a row but one leg's adjusted price is missing, and such a date has no triplet price (NOTE-028 counts the dates present in every table).
+#
 # The youngest leg (US2) decides when the triplet starts, and most lost dates are the years before that. The last row says what adding the third leg to the pair of 08.1 costs in history: the triplet cannot be
 # tested before the year its youngest leg exists, so the recipe's sample is shorter and holds a different stretch of bond history than recipe 28's.
 #
@@ -321,6 +330,7 @@ def describe_run(ret: pd.Series) -> dict[str, float]:
 
 sr = describe_run(net)["Sharpe ratio"]
 se = float(np.sqrt((1 + 0.5 * sr**2) / years))
+# approximate standard error of an annualised Sharpe ratio: sqrt((1 + SR^2 / 2) / years), explained in the text below
 print(f"run time {elapsed:.2f} s | return days {len(net)} ({years:.1f} years) from {net.index[0].date()} to {net.index[-1].date()}")
 print(pd.Series(describe_run(net)).round(3).to_string())
 print(f"approximate standard error of the Sharpe ratio: {se:.3f} | Sharpe ratio divided by it: {sr / se:.2f}")
@@ -332,6 +342,9 @@ print("mean and largest |contracts| held in each leg:")
 print(pd.DataFrame({"mean": legs_held.mean(), "largest": legs_held.max()}).round(1).to_string())
 
 # %% [markdown]
+# **The approximate standard error** printed above is $\sqrt{(1+\tfrac12\,\mathrm{SR}^2)/y}$ with $\mathrm{SR}$ the annualised Sharpe ratio and $y$ the years in the sample (08.1 and 06.1 use it): a rough measure of how far
+# a Sharpe ratio can wander by luck alone, assuming independent, not very skewed daily returns, which these are not, so it **understates** the noise.
+#
 # **Read the printout.** The Sharpe ratio is positive and small, and it is **not** far from zero measured in its own standard errors (the last two lines of the first block); the realised volatility is a little above
 # the target, and the mean absolute forecast is near the scaling aim. The legs table shows what holding the triplet means: contracts of each leg in the dozens or hundreds, **at a cost of 30 per synthetic contract**
 # that the config states and the script does not explain. One instrument, one history: this is a description of what the rules did here, not a finding.
@@ -344,8 +357,23 @@ cost_table.round(3)
 
 # %% [markdown]
 # **Costs.** The gross and net rows (the config's costs switched off with `config.with_updates(costs_enabled=False)`, keeping `vol.use_perc_returns: false` which a synthetic requires) show how much of the
-# result the costs take; the annual drag is printed above. Compared with recipe 28 in 08.1, the costs weigh more here: the triplet is quieter, so positions are larger and each forecast wobble moves more contracts.
-# That is a reading of a measured difference in the position sizes, not a tested cause.
+# result the costs take; the annual drag is printed above. Compared with recipe 28 in 08.1, the cost drag is larger here, but three things differ at once: the config's cost per contract (30 here, 19.75 in 08.1), the sample (this one starts later) and the size of the
+# positions. The next cell compares the money cost per contract traded, which removes the position size (it is below the config figure in both columns because costs are scaled by volatility through history, 06.3, and it differs between the recipes). One plausible reason for the larger drag is the larger positions (the triplet is quieter); that is not isolated here.
+
+# %%
+gross28 = run_backtest(load_config(CONFIG_DIR / "ch28_relative_value_bonds.yaml").with_updates(costs_enabled=False), repo).instrument_returns["US10_US5"].dropna()
+net28_bt = run_recipe("28").backtest
+assert net28_bt is not None
+net28 = net28_bt.instrument_returns["US10_US5"].dropna()
+traded28 = float(net28_bt.traded_positions["US10_US5"].ffill().fillna(0.0).diff().abs().sum())
+traded29 = float(position.diff().abs().sum())
+per_contract = pd.DataFrame(
+    {
+        "recipe 28": {"config cost per contract": 19.75, "annual cost drag": float((gross28 - net28).mean() * BUSINESS_DAYS_IN_YEAR), "contracts traded": traded28, "cost taken from capital per contract traded": float((gross28 - net28).sum() * config29.capital / traded28), "first return day": net28.index[0].date()},
+        "recipe 29": {"config cost per contract": 30.0, "annual cost drag": float((gross - net).mean() * BUSINESS_DAYS_IN_YEAR), "contracts traded": traded29, "cost taken from capital per contract traded": float((gross - net).sum() * config29.capital / traded29), "first return day": net.index[0].date()},
+    }
+)
+per_contract
 
 # %%
 fig, ax = plt.subplots()
@@ -362,7 +390,7 @@ plt.show()
 #
 # ### How much does one ratio matter?
 #
-# **This is an experiment, not a recommendation.** The original's ratio for US10 is $0.25$ and the script does not say where it came from. We change **only that ratio**, over a fixed grid chosen before looking at results
+# **This is an experiment, not a recommendation.** The original's ratio for US10 is $0.25$ and the script does not say where it came from. We change **only that ratio**, over a fixed grid
 # (round numbers around $0.25$), run the recipe's own config with `config.with_updates(synthetic=...)` for each, and look at the standard deviation of the triplet's price change, the average position, and the Sharpe ratio.
 # Because the position is sized from the triplet's volatility, a ratio that makes the price quieter does not make the strategy less risky: the risk target holds, and the position is larger.
 
