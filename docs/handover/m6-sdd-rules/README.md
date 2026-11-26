@@ -1,10 +1,10 @@
-# SDD rules files (from M5; reuse them for the next milestone)
+# SDD rules files (from M6; reuse them for the next milestone)
 
 Copy these files into the new milestone's workspace and dispatch subagents with their paths.
 
 1. **Workspace.** `<WS>` in the rules stands for the plan's git-ignored workspace
    (a git-ignored folder in the repository, one per plan), created with the subagent-driven-development skill's `sdd-workspace` script. Replace
-   `<WS>` with its absolute path when you copy the files. M5's own workspace was deleted at close.
+   `<WS>` with its absolute path when you copy the files. M6's own workspace was deleted at close.
 2. **`<WS>/context.md`** is the binding context for every subagent: the plan's measured facts, Global Constraints (recipe table, bug-log
    decisions) and Review Focus. Extract it from the plan, for example
    `awk '/^## What the originals do/{f=1} /^### Task 1:/{f=0} f' docs/plan/plan-mN-<topic>.md > <WS>/context.md`.

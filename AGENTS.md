@@ -70,5 +70,7 @@ are excluded from linting. The original `chapterN.py` scripts live in
 - Synthetic instruments (ch28-30): config section `synthetic` (components base first, price-point ratios);
   `prepare_inputs` builds them with `afts3.backtest.synthetic`. A config using one must set
   `vol.use_perc_returns: false` (BUG-032: its price can be at or below zero; it applies to every instrument of that config) and give
-  `cost_per_contract` on the instrument entry (no catalogue costs).
+  `cost_per_contract` on the instrument entry (no catalogue costs). With a universe rule it also needs its own
+  `asset_classes` entry (a synthetic does not join its base's class), and every leg needs the same contract
+  spacing (`synthetic_carry` raises otherwise and when a leg's contract date is missing, NOTE-028).
 - Work on `develop`; never commit to `main`.

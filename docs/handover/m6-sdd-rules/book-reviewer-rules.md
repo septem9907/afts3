@@ -43,3 +43,9 @@ Output — begin directly with:
 - Check that each golden comparison asserts, that each toy plot shows what the text says, and that denominators of shares and counts
   contain only rows inside the sample.
 - Flag causal claims that no experiment supports, and "unlagged minus lagged" read as pure look-ahead.
+
+## M6 lessons
+- Execute the notebooks in scratch copies and recompute every number in the prose; M6 reviews found an unguarded `tools` import, a "largest"
+  that was not, a causal claim without a check and a carry claim about "the other side" that the data did not support.
+- Check each exercise check against the three rules (no recomputation of the dictated expression, no guessable value, no revealed answer).
+- A fix round to a notebook gets its own scoped re-review (Haiku or Sonnet) that re-executes the notebook.

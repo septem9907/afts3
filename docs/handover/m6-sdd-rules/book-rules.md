@@ -111,6 +111,16 @@ one-line test summary, concerns, proposed commit subject.
   from fixed capital (NOTE-021).
 - A count of "switches" or "steps" in prose must equal the list that follows it.
 
+## M6 book lessons (avoid these too)
+- Golden fixtures are read as parquet by path with a printed skip when missing (the 07.3 pattern); never `sys.path` plus `tools` imports.
+- Every number in prose is computed in the notebook, including causal-sounding claims: separate what the code does (measured) from a
+  plausible reason, and when you give a reason (for instance why costs are lower than the config figure), print the check that shows it.
+- Hedge a comparison of two Sharpe ratios with their standard errors; never write "similar size" or "largest" without computing it.
+- Say plainly that recipe 28 loses money, that the realised vol of every Part VIII recipe runs above the 0.10 target in the original too
+  (unexplained), and that the config refuses percentage vol for a synthetic (show the failure with the pure functions).
+- When two writers run in parallel, leave edits to shared files (README, glossary, a "Next" pointer) in a "Pending shared edits" section of
+  the report; the controller or the same writer applies them after the first writer's review closes.
+
 ## Milestone additions (template: replace with the new milestone's part, APIs, recipes and bug-log entries)
 - Brief: the task's brief in `<WS>` (your dispatch names the row). Bug decisions and measured facts: `<WS>/context.md`.
 - Style model for this part: the previous part's last notebook and its solution; length 30-60 minutes of reading per notebook.
@@ -119,4 +129,3 @@ one-line test summary, concerns, proposed commit subject.
 - Bug log entries to cite: the IDs this milestone touches. Read each entry before writing about it; numbers in the bug log are evidence
   about the original, so compute what you state in the notebook.
 - What the part must say plainly (for example: a strategy that loses money on this data, a caveat about one history).
-- If your notebook needs something the package does not offer, write it in the notebook (it is teaching code), never in `src/`.

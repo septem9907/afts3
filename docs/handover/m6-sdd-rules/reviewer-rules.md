@@ -63,3 +63,15 @@ process behind. Tracked documents must never point to files in the git-ignored w
   `abs().max() < 1.0` needs a reason.
 - A re-review lists leftovers; a leftover that restates a documented planned resolution is not a contradiction.
 - Say how each number was measured; a count in the bug log may come from another path than yours (replica 369 vs notebook 356).
+
+## M6 lessons (synthetic instruments, ch28-30)
+- **Derived objects: list every attribute the derived object takes from its source and find every consumer of each.** Both M6 Important
+  findings (asset class in universe rules; contract spacing in the summed carry) were silent errors that the pure-function tests and the
+  Sonnet implementer missed and an Opus review found by asking "what else does this inherit?".
+- **Reproduce with a config, not only a unit test:** `with_updates` a recipe config into an exotic pairing (a bond with a VIX leg) and run it.
+- **Re-measure every count a bug-log entry states, in the re-review.** Two NOTE counts were wrong in M6 (NOTE-029's dust counts and mechanism;
+  NOTE-011's "384 before the start" was 296 + 88 holidays), and NOTE-028 mixed dates present in every table with dates with a finite price
+  on every leg (8 390 against 8 388). Ask what each count counts.
+- Check that a golden-compare adaptation is narrow: mutate the port so it produces an extra date or a wrong buffered value and see the test fail.
+- Floating-point dust: exact-equality zero checks and statistics of exact zeros (`quant_ratio_*`) are sensitive to it (NOTE-029).
+- An API rate limit can stop a long Opus review; resume it with `SendMessage` after the reset.

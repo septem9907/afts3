@@ -178,14 +178,23 @@ def _check_same_spacing(
     """Raise if a leg's contract spacing differs from the base's on a complete row.
 
     The summed ``price - carry`` is annualised once with the base's spacing
-    (NOTE-028), which is right only when every leg has that spacing.
+    (NOTE-028), which is right only when every leg has that spacing. A leg
+    without a contract date on such a row raises a separate, explicit error.
     """
     base = _spacing(frames[0], rows)
     for name, frame in zip(codes[1:], frames[1:], strict=True):
         leg = _spacing(frame, rows)
-        differs = ~np.isclose(leg, base, rtol=0, atol=1e-9) | leg.isna()
+        if leg.isna().any():
+            first = rows[leg.isna().to_numpy()][0]
+            raise ValueError(
+                f"synthetic {code!r}: contract date of {name!r} is missing on "
+                f"{str(first)[:10]}, a row where every leg has a price and a "
+                "carry; every leg needs both contract dates on such a row "
+                "(NOTE-028)"
+            )
+        differs = ~np.isclose(leg, base, rtol=0, atol=1e-9)
         if differs.any():
-            first = rows[differs.to_numpy()][0]
+            first = rows[differs][0]
             raise ValueError(
                 f"synthetic {code!r}: contract spacing of {name!r} differs from "
                 f"the base {codes[0]!r} on {str(first)[:10]} "
@@ -214,7 +223,8 @@ def synthetic_carry(
     price or carry, an unsorted or duplicated ``index`` or carry index), and when
     a leg's contract spacing (years from price to carry contract) differs from the
     base's on a complete row, because the summed carry is annualised once with the
-    base's spacing (NOTE-028). Every leg therefore needs both contract columns.
+    base's spacing (NOTE-028), or has no contract date on a complete row. Every
+    leg therefore needs both contract columns, filled on every complete row.
 
     AFTS: ch28 · original: chapter28.transform_into_RV_prices
     """

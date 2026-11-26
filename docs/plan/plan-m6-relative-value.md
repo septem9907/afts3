@@ -10,7 +10,7 @@
 
 **Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md) (FR-14, §3.2 `backtest/synthetic.py`, §3.4, §6, §8 (BUG-008 row), §9, §10.3 Part VIII, §13 C5); roadmap [`plan-afts3.md`](plan-afts3.md); handover [`HANDOVER.md`](../handover/HANDOVER.md) §5.
 
-Date: 2026-11-26. Status: **approved by the owner (2026-11-26, "Approve, execute"); executing.**
+Date: 2026-11-26. Status: **approved by the owner (2026-11-26, "Approve, execute") and executed — M6 complete (2026-11-27)**; see the git log `80b0e72..` and `docs/handover/HANDOVER.md`. Reviews added to the plan: an explicit asset-class entry for a synthetic when a universe rule is used (it silently joined its base's class), the contract-spacing guard in `synthetic_carry` (legs with different spacing gave silently wrong carry) with a clear error for a missing contract date, NOTE-029 (rounding dust changes the quantile ratio of recipe 30; narrow skip in the golden compare), the NOTE-011 extension (synthetic positions stay on the synthetic's own dates), and the calendar adaptation of the golden compare for recipes 28–30 (port outputs reindexed onto the golden's index, only the buffered position's unpriced rows skipped).
 
 ## What the originals do (measured 2026-11-26 on the original code, pandas 2)
 

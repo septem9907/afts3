@@ -82,3 +82,19 @@ process behind. Tracked documents must never point to files in the git-ignored w
   process. A variant id must not depend on state left by another.
 - A docstring that cites an original function must name one that exists (`grep -n`). Rename a test whose name states a wrong fact.
 - Do not describe a plan stage ("Task 4") in a tracked document; name the module and the test.
+
+## M6 lessons (synthetic instruments, ch28-30)
+- **A derived object inherits attributes silently; check every consumer of each inherited attribute.** The synthetic instrument took its
+  base's asset class (universe rules averaged a curve spread into "Bond" and changed other instruments' forecasts) and its base's contract
+  spacing (legs with a different spacing got silently wrong carry). Fix pattern: require the attribute explicitly or raise.
+- **Never reproduce an original's output quirk in the port's outputs to match a golden.** The original sized synthetic positions on the
+  base's calendar (0 before the start, held over dates without a synthetic price). The port keeps outputs on the synthetic's own dates;
+  the regression test adapts the golden compare narrowly (reindex onto the golden index after asserting no extra dates; `unpriced_rows_ok`
+  for the buffered position only), as for NOTE-011.
+- A constant-price or zero check uses a tolerance relative to the inputs, not exact equality (legs cancelling to 1e-16 gave near-zero vol
+  and unbounded positions). `pd.concat(axis=1)` needs `sort=True` when indexes differ (Pandas4Warning is an error here).
+- A config-wide setting forced by one instrument (price-difference vol for a synthetic) also changes the ordinary instruments of a mixed
+  config: document it where the requirement is stated.
+- Re-measure every count you write in a bug-log entry and say what it counts (dates present in every table, dates with a finite price on
+  every leg, rows with a complete carry row are different numbers).
+- A complete input row with one missing field must give an error that names the missing field, not a neighbouring check's message.

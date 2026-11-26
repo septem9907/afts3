@@ -419,3 +419,15 @@ def test_carry_spacing_checked_only_on_complete_rows():
     car = {"A": _spaced(days, [20200300] * 3, [20200600] * 3), "B": b}
     out = synthetic_carry(car, [("A", -1.0), ("B", 1.0)], days)
     assert len(out) == 3
+
+
+def test_carry_missing_contract_date_of_non_base_leg_is_named_not_spacing():
+    days = pd.date_range("2020-01-01", periods=3)
+    b = _spaced(days, [20200300] * 3, [20200600] * 3)
+    b.loc[days[1], "carry_contract"] = pd.NA  # complete row: prices and carry finite
+    car = {"A": _spaced(days, [20200300] * 3, [20200600] * 3), "B": b}
+    with pytest.raises(ValueError, match=r"contract date.*missing") as exc:
+        synthetic_carry(car, [("A", -1.0), ("B", 1.0)], days, code="A_B")
+    msg = str(exc.value)
+    assert "A_B" in msg and "'B'" in msg and "2020-01-02" in msg
+    assert "spacing" not in msg.split("missing")[0]
