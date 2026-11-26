@@ -60,7 +60,7 @@ environment, new strategies.
 | NFR-03 | Calculation code is pure functions or frozen dataclasses on pandas/numpy objects; I/O only in `afts3.data`, `afts3.reporting`, `afts3.cli`. |
 | NFR-04 | Public functions have type hints and a docstring with an `AFTS:` reference line (§9). |
 | NFR-05 | black/isort/ruff clean at 88 chars; `legacy/` excluded. |
-| NFR-06 | Full unit + regression test run under 3 minutes on a laptop; notebooks run separately (marker `notebook`). |
+| NFR-06 | Full unit + regression test run under 3 minutes on a laptop; notebooks run separately (`uv run pytest --nbmake book book/solutions`). |
 | NFR-07 | GPL-3.0: `LICENSE` kept; every module derived from the original code carries the Carver copyright notice plus "Modified by septem9907 for AFTS3" (I C6). |
 | NFR-08 | Matplotlib never selects a backend at import time. |
 

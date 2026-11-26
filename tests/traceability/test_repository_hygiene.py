@@ -48,15 +48,43 @@ def _documented_ci_commands() -> list[str]:
     return commands
 
 
+def missing_ci_commands(documented: list[str], workflow: dict) -> list[str]:
+    """Return the documented commands no workflow step runs.
+
+    The plain ``uv run pytest`` must be a whole line of a step (``-q`` allowed),
+    so a ``uv run pytest --nbmake ...`` or ``-m ...`` step cannot stand in for it.
+
+    AFTS: new
+    """
+    lines = [
+        line.strip()
+        for job in workflow["jobs"].values()
+        for step in job["steps"]
+        if "run" in step
+        for line in step["run"].splitlines()
+    ]
+    missing = []
+    for command in documented:
+        if command == "uv run pytest":
+            found = any(re.fullmatch(r"uv run pytest( -q)?", ln) for ln in lines)
+        else:
+            found = any(command in ln for ln in lines)
+        if not found:
+            missing.append(command)
+    return missing
+
+
 def test_ci_runs_the_documented_commands():
     documented = _documented_ci_commands()
     assert len(documented) == 5  # ruff, black, isort, pytest, nbmake
     workflow = yaml.safe_load(CI_WORKFLOW.read_text())
-    runs = [
-        step["run"]
-        for job in workflow["jobs"].values()
-        for step in job["steps"]
-        if "run" in step
-    ]
-    missing = [c for c in documented if not any(c in run for run in runs)]
-    assert missing == []
+    assert missing_ci_commands(documented, workflow) == []
+
+
+def test_ci_check_detects_a_missing_test_job():
+    documented = _documented_ci_commands()
+    workflow = yaml.safe_load(CI_WORKFLOW.read_text())
+    del workflow["jobs"]["test"]
+    assert missing_ci_commands(documented, workflow) == ["uv run pytest"]
+    workflow["jobs"]["other"] = {"steps": [{"run": "uv run pytest -m regression -q"}]}
+    assert missing_ci_commands(documented, workflow) == ["uv run pytest"]
