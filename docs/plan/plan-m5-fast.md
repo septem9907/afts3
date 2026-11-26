@@ -10,7 +10,7 @@
 
 **Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md) (FR-06, FR-13, §3.2–3.4, §5, §8, §9, §10.2–10.3 Part VII, §13 C8); roadmap [`plan-afts3.md`](plan-afts3.md); handover [`HANDOVER.md`](../handover/HANDOVER.md) §5.
 
-Date: 2026-11-26. Status: **approved by the owner (2026-11-26); execution started.**
+Date: 2026-11-26. Status: **approved by the owner (2026-11-26) and executed — M5 complete (2026-11-26)**; see the git log `211de39..` and `docs/handover/HANDOVER.md`. Reviews added to the plan: NOTE-026 (the time of day of a daily price varies, so the plan's "last price of the day" was an overclaim), the coincidence check of BUG-030 after the cap filter, validation of the final vol and the FX series, the time-zone guard in `align_to_index` (mixed zones raised no error and looked ahead) and NOTE-023 for chapter 27 (marketable limit fills explain most of the unfiltered loss).
 
 ## What the originals do (measured 2026-11-26 on the original code, pandas 2, capital $100 000)
 

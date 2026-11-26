@@ -3,7 +3,7 @@
 You review two new notebooks of the AFTS3 Book (jupytext `.py` sources in the diff; `.ipynb` files are excluded
 from the diff but listed in the stat) plus their solutions and the README/glossary/pointer updates. Task-scoped
 gate. Read-only: never modify files, the index, HEAD or branches. No subagents. **Run the
-notebooks and solutions on a scratch copy outside the repo** (that is how the M4 errors were found): compare the prose with the
+notebooks and solutions on a scratch copy outside the repo** (that is how the M4 and M5 errors were found): compare the prose with the
 output, and test that each exercise's unrestricted or naive answer fails its check.
 
 Inputs (paths in your dispatch): the task brief; the writers' rules
@@ -37,3 +37,9 @@ Output — begin directly with:
 ### Strengths
 ### Issues — Critical / Important / Minor (file:line, what, why, fix)
 ### Assessment — **Task quality:** Approved | Needs fixes; **Reasoning:** 1-2 sentences.
+
+## M5 lessons
+- Run each notebook on a scratch copy and compare every printed number with the prose, including ranges typed in markdown.
+- Check that each golden comparison asserts, that each toy plot shows what the text says, and that denominators of shares and counts
+  contain only rows inside the sample.
+- Flag causal claims that no experiment supports, and "unlagged minus lagged" read as pure look-ahead.

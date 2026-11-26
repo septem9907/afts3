@@ -55,7 +55,7 @@ proposed commit subject.
 
 ## Processes
 Run every command in the foreground. A mutation that can loop forever must run under `perl -e 'alarm 60; exec @ARGV' <cmd>`. Leave no background
-process behind. Tracked documents must never point to files in `.superpowers/` (git-ignored).
+process behind. Tracked documents must never point to files in the git-ignored workspace `<WS>`.
 
 ## Lessons from M4 reviews
 - **No silent failure.** A NaN, inf, zero or missing label must give a documented result or a `ValueError` naming the argument — never a
@@ -65,3 +65,20 @@ process behind. Tracked documents must never point to files in `.superpowers/` (
 - **Never look ahead by fallback.** "The first matrix/value if none is earlier" is look-ahead unless it returns NaN.
 - A skipped golden statistic is as narrow as possible (group and statistic), cites a bug-log ID and is covered by another check.
 - Verify every line reference you write in the bug log with `grep -n`. Measure every number; say how.
+
+## M5 lessons (event simulator, ch26-27)
+- **A silent fill or a silent zero is the failure class to hunt.** The Opus reviews of the simulator and the strategy found a NaN or
+  infinite price or limit that filled at NaN, and a bad final daily price or FX rate that turned P&L into a plausible zero (BUG-031,
+  the final-vol and FX checks). Test a NaN, an inf, a zero and a missing label at every input of a loop, and say what happens.
+- **Check a guard where it acts.** A check that runs before a filter can miss what the filter creates (BUG-030: coinciding limits are
+  checked after the cap filter, and after the trend filter in the overlay variant). A shared helper needs the guard for every user:
+  `align_to_index` rejects mixed time zones because mixed zones looked ahead silently.
+- **Daily data on an hourly loop is look-ahead until proven otherwise.** Measure the time of day of each daily price (NOTE-026) before
+  claiming "last price of the day"; read a daily value only from the next midnight (`known_next_day`). The first bar of a day then sees
+  the older equilibrium; say so in the docstring.
+- **Measure before you plan.** Measure the original (trades, net, Sharpe, run time) before the plan, and re-measure every number you
+  write in the bug log. The plan overclaimed once and the controller's own data check caught it.
+- **Golden harness patches are module-global:** a patch applied to an original module persists in that process, so each id runs in one
+  process. A variant id must not depend on state left by another.
+- A docstring that cites an original function must name one that exists (`grep -n`). Rename a test whose name states a wrong fact.
+- Do not describe a plan stage ("Task 4") in a tracked document; name the module and the test.

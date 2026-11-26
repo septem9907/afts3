@@ -42,7 +42,7 @@ No preamble, no process narration, no closing summary.
 
 ## Processes
 Run every command in the foreground. A mutation that can loop forever must run under `perl -e 'alarm 60; exec @ARGV' <cmd>`. Leave no background
-process behind. Tracked documents must never point to files in `.superpowers/` (git-ignored).
+process behind. Tracked documents must never point to files in the git-ignored workspace `<WS>`.
 
 ## What found the real bugs in M4 (do these)
 - Trace every way NaN, inf, zero, missing labels, late starts, early ends and data gaps can reach the result, and what then happens
@@ -50,3 +50,16 @@ process behind. Tracked documents must never point to files in `.superpowers/` (
 - For each test the brief names: would it fail if that behaviour broke? Mutate a scratch copy of `src` outside the repo (PYTHONPATH) and say
   which tests caught it.
 - Check look-ahead in fallbacks and in anything scaled by a final or full-sample value.
+
+## M5 lessons (event simulator, ch26-27)
+- **Use an Opus reviewer for a simulator or a strategy task.** The Opus reviews found the silent-fill path (NaN or inf price, NaN limit)
+  and the silent-zero P&L path (bad final daily price, bad FX) that Sonnet reviews of the pure functions had passed.
+- **Replay the golden through the loop** and say whether it reproduced exactly; then try inputs the recipes never contain (late starts, a
+  data gap, a coarse tick, two limits at one price, a time-zone mismatch).
+- **Where does a guard sit relative to the filter that changes its input?** Trace the order of checks (cap filter, trend filter,
+  coincidence check).
+- **Daily series on an hourly index:** check the stamp, the time of day the value represents, and the first bar of each day.
+- A test must name only what it tests (`test_..._even_with_fewer_than_two_bars` with two bars is a finding). A bound such as
+  `abs().max() < 1.0` needs a reason.
+- A re-review lists leftovers; a leftover that restates a documented planned resolution is not a contradiction.
+- Say how each number was measured; a count in the bug log may come from another path than yours (replica 369 vs notebook 356).

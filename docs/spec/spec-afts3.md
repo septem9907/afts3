@@ -1,7 +1,7 @@
 # Spec: AFTS3 v3.0 — requirements and design
 
 Author: septem9907 (product owner), drafted with Claude Code.
-Date: 2026-11-22. Status: **accepted (2026-11-22)**; amended during M1–M4 (notes inline).
+Date: 2026-11-22. Status: **accepted (2026-11-22)**; amended during M1–M5 (notes inline).
 Stage: 2 · Design (ANT-SDLC). Input: [`docs/intent/intent-afts3.md`](../intent/intent-afts3.md) rev 2 (accepted).
 Next artifact: `docs/plan/plan-afts3.md`.
 

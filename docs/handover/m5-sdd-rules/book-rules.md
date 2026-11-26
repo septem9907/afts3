@@ -94,20 +94,29 @@ exercises and their checks, numbers quoted and where they are computed, files ch
 self-review (audience, accuracy vs code and bug log), concerns. Reply ONLY: Status, file count + report path,
 one-line test summary, concerns, proposed commit subject.
 
-## Example of milestone additions: M4, Part VI (replace with the new milestone's APIs, recipes and bug-log entries)
-- Brief: the task's brief in `<WS>` (path in your dispatch). Constraints/bug decisions: `<WS>/context.md`.
-- Code you teach: `afts3.trading.optimisation` (`OptimisationInputs`, `tracking_error`, `cost_penalty`, `greedy_weights`,
-  `buffer_adjustment_factor`, `buffered_weights`, `optimise_positions`, `optimise_position_path`), `afts3.timeseries.values_before`,
-  `afts3.risk.sizing.weight_per_contract`, `afts3.portfolio.correlation` (`covariance_matrices`, `common_index`),
-  `afts3.portfolio.risk` (tactic 4), engine method `dynamic_optimisation`, `StrategyConfig.round_positions`, recipes `25`,
-  `25-costs-buffering`, `tactic4` (`run_recipe`: about 5 s, 5 s, 3 s). Configs: `load_config(CONFIG_DIR / "ch25_….yaml")`,
-  `config.with_updates(...)`; a shorter sample: build a small repository wrapper in the notebook only if needed, or slice outputs.
-- Bug log entries to cite: BUG-013, BUG-023, BUG-024, BUG-025, NOTE-004, NOTE-013…NOTE-019 (read each entry before writing
-  about it; numbers from the bug log are evidence about the original — compute what you state in the notebook).
-- Compare Sharpe ratios and risk only on one common sample (NOTE-017) and say how noisy one four-instrument history is. Do not
-  present "optimised beats rounded/unrounded" as a finding without that caveat; the greedy search is not guaranteed to beat rounding.
-- The optimiser needs two instruments, annualised percentage vol, and treats instruments without data as zero.
-- `run_backtest` results: `result.positions` (unrounded), `result.traded_positions` (held), `result.vols`, `result.config`.
-  The optimised positions live on the common index: align with care (`reindex`) and explain it once.
+## M5 book-review lessons (avoid these too)
+- **Toy plots carry stamps.** A toy example must use stamps that show the point (a bar's own stamp, the midnight stamp of a daily row), and
+  the plot must make the one-bar delay visible instead of leaving it to the prose.
+- **Typed ranges are typed numbers.** "10 of 10 years", "1.36-2.27", "15-18 hours" in prose must be computed and printed in the notebook,
+  with the sample named.
+- **A golden comparison must assert.** Printing a recipe next to its golden proves nothing; `check_true` (or an `assert`) on the exact
+  or toleranced match, and say which fixture.
+- **Counts that include rows outside the sample.** A share over hourly dates after the daily file ends, or a count over days without
+  data, is diluted; compare only the dates where both series exist (the "equal to the last hourly price" share: 0.849 against 0.957).
+- **"Unlagged minus lagged" is not look-ahead alone:** it is look-ahead plus staleness (the lagged value is also older). Label it so
+  and do not present the difference as the cost of look-ahead.
+- **Hedge causal readings.** "Because" needs an experiment that changes only that factor; otherwise write "one plausible reason" and
+  say what was measured. A what-if that reprices every marketable fill is not a clean split of causes.
+- **Never present a fix or an overlay as making the strategy profitable;** every version loses on this data. Say losses above 100% come
+  from fixed capital (NOTE-021).
+- A count of "switches" or "steps" in prose must equal the list that follows it.
+
+## Milestone additions (template: replace with the new milestone's part, APIs, recipes and bug-log entries)
+- Brief: the task's brief in `<WS>` (your dispatch names the row). Bug decisions and measured facts: `<WS>/context.md`.
+- Style model for this part: the previous part's last notebook and its solution; length 30-60 minutes of reading per notebook.
+- Code you teach: the modules and functions this milestone adds (list them with their import paths), the recipes (`run_recipe`
+  with their run times), the configs or settings objects.
+- Bug log entries to cite: the IDs this milestone touches. Read each entry before writing about it; numbers in the bug log are evidence
+  about the original, so compute what you state in the notebook.
+- What the part must say plainly (for example: a strategy that loses money on this data, a caveat about one history).
 - If your notebook needs something the package does not offer, write it in the notebook (it is teaching code), never in `src/`.
-- Do not leave background processes; run nbmake in the foreground.

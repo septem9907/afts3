@@ -10,7 +10,7 @@ chapter, golden-master regression tests, bug log, chapter map and the AFTS3 Book
 **Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md) (accepted 2026-11-22), from
 [`docs/intent/intent-afts3.md`](../intent/intent-afts3.md) rev 2.
 
-Date: 2026-11-22. Status: **accepted; M0, M1, M2 (2026-11-22), M3 (2026-11-23) and M4 (2026-11-25) complete. Next: M5 (see `docs/handover/HANDOVER.md`).**
+Date: 2026-11-22. Status: **accepted; M0, M1, M2 (2026-11-22), M3 (2026-11-23), M4 (2026-11-25) and M5 (2026-11-26) complete. Next: M6 (see `docs/handover/HANDOVER.md`).**
 
 ## Why several plans
 
@@ -31,7 +31,7 @@ tasks for M2–M7 now would freeze decisions before M0–M1 have tested them, so
 | M2 | `plan-m2-portfolio.md` (written 2026-11-23) | correlation, handcrafting, static selection; recipes `correlation`, `4-handcrafting`, `4-selection`; Part II (FR-10) | as M1 for these originals |
 | M3 | `plan-m3-forecasts.md` (executed 2026-11-23) | **first task: decide the rule-registry contract (raw forecasts + `needs`, universe inputs) and stage the engine (spec §5 status note)**; rules ch12–24, strategy allocation ch16; recipes 12–24; Part V and 04.3 (FR-06, FR-12) | as M1 |
 | M4 | `plan-m4-optimisation.md` (executed 2026-11-25) | dynamic optimisation (ch25 + costs/buffering variant), tactic4; Part VI (FR-11, FR-15) | as M1 |
-| M5 | `plan-m5-fast.md` | event simulator, mean reversion ch26–27; Part VII (FR-13) | as M1 |
+| M5 | `plan-m5-fast.md` (executed 2026-11-26) | event simulator, mean reversion ch26–27; Part VII (FR-13) | as M1 |
 | M6 | `plan-m6-relative-value.md` | synthetic instruments ch28–30; Part VIII (FR-14) | as M1 |
 | M7 | `plan-m7-finish.md` | reporting polish, README, `docs/architecture.md`, chapter map 100% (strict-xfail test flips to pass), Part IX, glossary, index; CI workflow | all I§6 success criteria |
 
