@@ -37,11 +37,11 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-001 | chapter1.py:88 | `quant_ratio_lower` computed with the upper-ratio function | fixed |
 | BUG-002 | chapter1.py:190 | `demeaned_remove_zeros` mutates its input | fixed |
 | BUG-003 | chapter12.py:182, 195, 212; chapter27.py:48, 263 | `current_prices=` / `current_prices_dict=` / `current_price=` passed to functions that have no such parameter | fixed |
-| BUG-004 | chapter10.py:166 (used by chapter13.py:33 import, :147 call; chapter16 through chapter11; chapter20 through `calculate_forecast_for_carry`; tactic4.py through chapter11), chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10, ch13, ch15, ch16, ch20, tactic 4) |
+| BUG-004 | chapter10.py:166 (used by chapter13.py:33 import, :147 call; chapter16 through chapter11; chapter20 through `calculate_forecast_for_carry`; tactic4.py through chapter11; chapter28.py, chapter29.py, chapter30.py through chapter11), chapter15.py:221 | `ewm(span)` passes span as `com` | fixed (ch10, ch13, ch15, ch16, ch20, tactic 4; ch28-30: the port fix lands with recipes 28-30) |
 | BUG-005 | chapter16.py:150 | `ewm(30)` passes 30 as `com`, not span | fixed |
 | BUG-006 | chapter15.py:62, chapter26.py:471 | `ewm(5)` passes 5 as `com`, not span | open (ch15 and ch26: `com=5` kept) |
 | BUG-007 | chapter15.py:53-64, 99-112 | seasonal adjustment uses full-sample (forward-looking) average | kept (causal option `lookahead=False`) |
-| BUG-008 | chapter30.py:48 | multipliers dict has key `edollar3` but instruments are `vix1/2/3` | candidate |
+| BUG-008 | chapter30.py:48, chapter28.py:119 | multipliers dict has key `edollar3` but instruments are `vix1/2/3`; harmless as written, because only the base's multiplier (`vix2`) is read | confirmed |
 | BUG-009 | chapter3.py:222 | `instrument_risk_ann_perc` is never defined (`NameError`) | fixed |
 | BUG-010 | eur_fx.csv, chapter4.py:87, chapter1.py `pd_readcsv` (chapter25.py and chapter25_with_costs_and_buffering.py `__main__` through `get_data_dict_with_carry`) | EUR FX stamped 23:00 from 2019-10-24 freezes EURUSD under exact reindex | fixed |
 | BUG-011 | chapter1.py:206 | recipe 1 divides day-t P&L by day-t notional instead of day t-1 | open |
@@ -65,6 +65,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | BUG-029 | chapter27.py:112-176 | with the forecast zeroed (trend and mean reversion disagree) limit orders are still posted on both sides, so positions open against the trend and are closed by a market order on the next bar | fixed |
 | BUG-030 | chapter26.py:350-393, :514-536; chapter27.py:143-176 | buy and sell limits that round to the same price coincide; when the next price is at that level both fill and `fill_list_of_orders` raises "Impossible..." (us2 overlay) | fixed |
 | BUG-031 | chapter26.py:585-597 (`fill_limit_order`), :364 | a NaN limit price fills at NaN; a NaN forecast dies in `int(np.round(nan))` | fixed |
+| BUG-032 | chapter30.py:148-151 | the VIX12 spread's vol is estimated from percentage returns (the default) although its price is at or below zero on 3 168 of 4 069 days: realised vol 2.76 a year against a 0.10 target | confirmed |
 | NOTE-001 | chapter5.py:177-178, chapter26.py:600-628 | costs deflated by final vol (look-ahead, deliberate; reaches trading decisions in chapter 25, NOTE-015) | kept |
 | NOTE-002 | chapter10.py:173-180, `*_carry.csv` | carry calendar differs from price calendar; US10 carry stamped a day late | kept |
 | NOTE-003 | `instrument_config.csv` | ETHANOL `SR_cost` = 14.38 is an outlier | kept |
@@ -91,6 +92,8 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | NOTE-024 | `data/prices/daily`, `data/prices/hourly` | daily SP500_micro and US10 data end 2022-09-30, hourly 2022-11-03; hourly data is sparse before 2018-03 | kept |
 | NOTE-025 | chapter26.py:342-345 | limits are dropped beyond +-20 only for the current forecast, so a fill can take the position one contract past the cap | kept |
 | NOTE-026 | `data/prices/daily`, `data/prices/hourly` | the time of day a daily price represents is not constant and differs by instrument: the last hourly price of the day in 2021-22 for all three and for us10 also in 2018-19 (hour 23); in between early morning (sp500 2019-20, us2 2019) or another hour | kept |
+| NOTE-027 | chapter28.py:52-56, 119-120, 141-142; chapter29.py:52-54 | ratios are in price points and the synthetic contract takes the base's multiplier, so one synthetic contract is `ratio x M_base / M_i` contracts of component i; chapter 28's name `1.5us10_us5` puts the 1.5 on US10, its ratio list on US5 | kept |
+| NOTE-028 | chapter28.py:52-60, 62-70, 72-106 | a synthetic price exists only on dates where every component has one; the carry row needs every component and the base's contracts and is carried forward when incomplete; the current price is not cut at `start_date` | kept |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
 ## Entries
@@ -144,11 +147,11 @@ reference.
 
 ### BUG-004 - ewm(span) treated as centre of mass
 **Location:** `chapter10.py:166` (`smooth_carry = risk_adj_carry.ewm(span).mean()`; chapter13 imports it at `chapter13.py:33` and calls it at `:147`; `tactic4.py` reaches it through `chapter11.calculate_position_dict_with_forecast_applied` with carry spans 5, 20, 60, 120), `chapter15.py:221`
-(`ewm(span)`, span = 20); AFTS chapters 10 and 15, tactic 4.
+(`ewm(span)`, span = 20); `chapter28.py`, `chapter29.py` and `chapter30.py` reach `chapter10.py:166` through `chapter11.calculate_position_dict_with_forecast_applied` (carry spans 5, 20, 60, 120); AFTS chapters 10, 15 and 28-30, tactic 4.
 **Symptom:** The first positional argument of `Series.ewm` is `com`, so the effective span is `2*span + 1`.
 **Intended behaviour:** Smooth carry with the span given (the variable is named `span`).
 **Root cause:** Missing `span=` keyword.
-**Resolution:** fixed (chapter10.py:166, chapter13 through the same function, and chapter15.py:221)
+**Resolution:** fixed (chapter10.py:166, chapter13 through the same function, and chapter15.py:221); chapters 28-30 reach the same line and the port fix lands with recipes 28-30 (the port's `carry` rule is used unchanged on the synthetic instrument)
 **Fix location:** `afts3.forecasts.rules.carry.smoothed_carry` (chapter 10); chapter 13's `carry` rule uses it unchanged. The `13@BUG-004+BUG-016` harness patches `calculate_smoothed_carry` in every module namespace that imported it (chapter13 does `from chapter10 import calculate_smoothed_carry`). Chapter 16's two legs call the same function through chapter11's `calculate_forecast`, so the `16@BUG-004+BUG-005+BUG-020` harness applies the same patch (`_with_bug_004_fix`); the port's `carry` rule is used unchanged by the carry leg. Chapter 20's `relative_carry` and its median helpers reach it through `chapter10.calculate_forecast_for_carry`; the `20@BUG-004` harness applies the same patch (`_with_bug_004_fix`) and the port's `cross_sectional_carry` builds on the fixed `carry_forecast`. Chapter 15's smoothing is inline in its `__main__` (`seasonally_adj_carry.ewm(span)`, span = 20), so there is no function to patch: the `15@BUG-004` harness reproduces `__main__` with `ewm(span=span)`; the port's `seasonal_carry` rule uses `span=`.
 **Test:** `test_smoothed_carry_uses_span`, `test_seasonal_carry_uses_span`
 **Effect on results:** The original's positional `ewm(span)` is `com=span`, an effective span of
@@ -156,7 +159,7 @@ reference.
 (`10@BUG-004`): recipe 10 (carry) 0.1774 vs 0.1671; recipe 11 (trend and carry) 0.3699 vs 0.3707.
 Annualised mean 4.05% vs 3.82% (recipe 10) and 8.06% vs 8.08% (recipe 11). Aggregate maximum
 drawdown for recipe 10: 1.595 vs 1.241. The port matches the `@BUG-004` fixtures. Recipe 13 inherits the same effect inside
-its carry rule; its combined effect with BUG-016 is given under BUG-016. Recipe 16's carry leg (SP500 and GAS, rules carry 5/20/60/120, aggregate) with the fix, original (`tests/fixtures/golden/16`) vs fixed (`16@BUG-004+BUG-005+BUG-020`): Sharpe ratio 0.1696 vs 0.1704, maximum drawdown 1.776 vs 1.299; the trend leg is unaffected. Recipe 15 has no backtest, so no Sharpe ratio: the effect is on the forecast. EUROSTX `capped_carry`, original (`tests/fixtures/golden/15`) vs fixed (`15@BUG-004`): mean absolute forecast 6.464 vs 6.521, correlation of the two series 0.9636. Recipe 20 (cross-sectional carry, aggregate of SP500, EUROSTX, US10, US2), original (`tests/fixtures/golden/20`) vs fixed (`20@BUG-004`, BUG-018 left open): Sharpe ratio -0.2558 vs -0.2277 (US10 0.1183 vs 0.0576, US2 -0.3695 vs -0.2440, EUROSTX 0.2676 vs 0.2040, SP500 -0.2258 vs -0.2027); the port matches `20@BUG-004`. Tactic 4 (SP500 and US10, carry 5/20/60/120 plus EWMAC 16/32/64, buffering 0.1, capital 2 000 000), original (`tests/fixtures/golden/tactic4`) vs fixed (`tactic4@BUG-004`, applied with `_with_bug_004_fix`): aggregate Sharpe ratio 0.5681 vs 0.5579 (SP500 0.0970 vs 0.0961, US10 0.5837 vs 0.5719). The port's `carry` rule uses `span=`, so the tactic 4 recipe (`tests/regression/test_recipes_ch25.py`) matches `tactic4@BUG-004`.
+its carry rule; its combined effect with BUG-016 is given under BUG-016. Recipe 16's carry leg (SP500 and GAS, rules carry 5/20/60/120, aggregate) with the fix, original (`tests/fixtures/golden/16`) vs fixed (`16@BUG-004+BUG-005+BUG-020`): Sharpe ratio 0.1696 vs 0.1704, maximum drawdown 1.776 vs 1.299; the trend leg is unaffected. Recipe 15 has no backtest, so no Sharpe ratio: the effect is on the forecast. EUROSTX `capped_carry`, original (`tests/fixtures/golden/15`) vs fixed (`15@BUG-004`): mean absolute forecast 6.464 vs 6.521, correlation of the two series 0.9636. Recipe 20 (cross-sectional carry, aggregate of SP500, EUROSTX, US10, US2), original (`tests/fixtures/golden/20`) vs fixed (`20@BUG-004`, BUG-018 left open): Sharpe ratio -0.2558 vs -0.2277 (US10 0.1183 vs 0.0576, US2 -0.3695 vs -0.2440, EUROSTX 0.2676 vs 0.2040, SP500 -0.2258 vs -0.2027); the port matches `20@BUG-004`. Tactic 4 (SP500 and US10, carry 5/20/60/120 plus EWMAC 16/32/64, buffering 0.1, capital 2 000 000), original (`tests/fixtures/golden/tactic4`) vs fixed (`tactic4@BUG-004`, applied with `_with_bug_004_fix`): aggregate Sharpe ratio 0.5681 vs 0.5579 (SP500 0.0970 vs 0.0961, US10 0.5837 vs 0.5719). The port's `carry` rule uses `span=`, so the tactic 4 recipe (`tests/regression/test_recipes_ch25.py`) matches `tactic4@BUG-004`. Chapters 28-30 (a synthetic instrument, carry 5/20/60/120 plus EWMAC 16/32/64, buffering 0.1, costs, capital 2 000 000; each harness runs the original `__main__` with only `calculate_smoothed_carry` patched, `_with_bug_004_fix`): sum of the daily returns of `perc_return__X` in the original (`tests/fixtures/golden/<id>`) vs fixed (`<id>@BUG-004`), with Sharpe ratio (mean / std x 16), annualised std (target 0.10), mean absolute forecast and trade days: chapter 28 (`US10_US5`) -0.849 vs -0.672, SR -0.22 vs -0.17, std 0.116 vs 0.121, |forecast| 9.44 vs 10.01, trades 4 182 vs 4 195; chapter 29 (`US5_US2_US10`) 0.606 vs 0.509, SR 0.23 vs 0.19, std 0.117 vs 0.120, |forecast| 9.82 vs 10.23, trades 3 076 vs 3 178; chapter 30 triplet (`VIX123`) 0.561 vs 0.411, SR 0.31 vs 0.21, std 0.123 vs 0.133, |forecast| 10.23 vs 10.41, trades 2 196 vs 2 427; chapter 30 spread (`VIX12`, vol as written, BUG-032 open) 12.099 vs 13.461, SR 0.28 vs 0.27, std 2.763 vs 3.126, |forecast| 9.46 vs 9.56, trades 2 425 vs 2 539. Measured from the fixtures and, independently, by a scratch script running the original on a worktree of `main` under pandas 2 (not committed); the port matches the `@BUG-004` fixtures (recipes 28-30).
 
 ### BUG-005 - ewm(30) in weighting smoothing
 **Location:** `chapter16.py:150` (`clipped_weighting.ewm(30).mean()`); AFTS chapter 16.
@@ -194,13 +197,13 @@ demonstrates the method rather than a tradeable backtest.
 **Effect on results:** Backtests using the default carry have look-ahead; use `lookahead=False` for anything tradeable.
 
 ### BUG-008 - edollar3 key in multipliers
-**Location:** `chapter30.py:48` (`multipliers = dict(vix1=1000, vix2=1000, edollar3=1000)`); AFTS chapter 30.
+**Location:** `chapter30.py:48` (`multipliers = dict(vix1=1000, vix2=1000, edollar3=1000)`); read at `chapter28.py:119` (`multipliers[instrument_code_b]`); AFTS chapter 30.
 **Symptom:** The script loads `vix1`, `vix2`, `vix3`, but the multipliers dict has an `edollar3` key and no `vix3`.
-**Intended behaviour:** A multiplier for each of the VIX instruments loaded just above (line 45).
-**Root cause:** Leftover key from a different instrument set.
-**Resolution:** candidate
-**Fix location:** to be set when chapter 30 is ported (config).
-**Effect on results:** Lookup of `vix3` would fail with `KeyError` as written.
+**Intended behaviour:** A multiplier for each of the VIX instruments loaded just above (`chapter30.py:46`).
+**Root cause:** Leftover key from a different instrument set. It does no harm: `transform_into_RV_prices` reads only the base component's multiplier (`chapter28.py:119`, `multipliers[instrument_code_b]`), and the base is `vix2` in both runs (`chapter30.py:53` and `:127`), so `vix3` is never looked up and the script runs as written (golden ids `30` and `30-spread`, harness `_relative_value`, which passes the dict verbatim).
+**Resolution:** confirmed (typo, no effect on results; set to `fixed` when recipe 30 lands)
+**Fix location:** the port reads every multiplier from the catalogue (`VIX_C1`..`VIX_C3` resolve to `VIX`, multiplier 1000), `afts3.backtest.engine.prepare_inputs` and `afts3.backtest.synthetic`; test in `tests/regression/test_recipes_ch28_30.py` (`test_vix_multiplier_from_catalogue`).
+**Effect on results:** None. An earlier version of this entry said that looking up `vix3` would fail with `KeyError`; that is wrong, the lookup never happens. Measured: the original runs to the end with the dict as written, and the multiplier used is 1000.
 
 ### BUG-009 - undefined instrument_risk_ann_perc
 **Location:** `chapter3.py:222` (`__main__`, `instrument_risk_ann_perc=instrument_risk_ann_perc[-1]`); AFTS chapter 3.
@@ -449,6 +452,15 @@ Share of days the final combined forecast sits at +-20 (non-NaN days): recipe 17
 **Resolution:** fixed (order side in `afts3.backtest.event.orders` and `afts3.backtest.event.simulator`; strategy side in `afts3.backtest.event.mean_reversion`)
 **Fix location:** `afts3.backtest.event.orders.Order` (`ValueError` for a limit order without a finite price; tests `test_limit_order_needs_finite_price`, `test_order_qty_must_be_integer`), `afts3.backtest.event.simulator.simulate_trades` (a NaN hourly price skips the bar, `test_nan_price_keeps_pending_orders`), `afts3.backtest.event.mean_reversion.mr_orders` (no orders from a non-finite input, a non-positive price vol or a non-positive average position; tests `test_no_orders_without_valid_inputs_non_finite` and `test_no_orders_without_valid_inputs_non_positive` in `tests/unit/test_event_mean_reversion.py`).
 **Effect on results:** None on the recipes.
+
+### BUG-032 - the VIX12 spread's vol is estimated from percentage returns
+**Location:** `chapter30.py:148-151` (the spread's `calculate_variable_standard_deviation_for_risk_targeting_from_dict(...)` passes no `use_perc_returns`, so the default `True` of `chapter4.py:100` applies); AFTS chapter 30.
+**Symptom:** The synthetic price VIX12 (-1 x VIX_C2 + 1 x VIX_C1) is at or below zero on 3 168 of its 4 069 days (minimum -3.10), so a percentage return (price change divided by a price near or below zero) is meaningless and the vol estimate is unusable. Position sizes follow it: the realised annualised std of the returns is 2.763 against the 0.10 target (net 12.099, Sharpe 0.28).
+**Intended behaviour:** Vol from price differences, as everywhere else for a synthetic price: `chapter28.py:164` passes `use_perc_returns=False,  ## otherwise will cause problems`, so does `chapter29.py:76`, and so does the triplet of the same script (`chapter30.py:78`). The spread block lost the argument.
+**Root cause:** Missing argument (copy of the block without the line).
+**Resolution:** confirmed (set to `fixed` when recipe `30-spread` lands: a config with a synthetic instrument must set `vol.use_perc_returns: false`, otherwise a `ValueError` cites BUG-032)
+**Fix location:** `afts3.config.models` (validator of `StrategyConfig`, `synthetic` with `vol.use_perc_returns`); test `test_synthetic_requires_price_vol`; recipe `30-spread` against `30-spread@BUG-004+BUG-032` in `tests/regression/test_recipes_ch28_30.py`.
+**Effect on results:** VIX12, net sum of daily returns (capital 2 000 000), Sharpe, annualised std, mean |forecast|, trade days; each measured on the original under pandas 2 (the fixtures `30-spread` and `30-spread@BUG-004+BUG-032`, and a scratch script for the other two rows, not committed): as written 12.099 / 0.28 / 2.763 / 9.46 / 2 425; BUG-032 only 0.780 / 0.29 / 0.168 / 13.88 / 2 173; BUG-004 only 13.461 / 0.27 / 3.126 / 9.56 / 2 539; both fixed 0.836 / 0.33 / 0.158 / 13.74 / 2 382. The mean |forecast| lies in [5, 20] in all four runs.
 
 ### NOTE-001 - costs deflated by final volatility
 **Location:** `chapter5.py:177-178` (`final_stdev = stdev_daily_price[-1]`, `cost_deflator = stdev_daily_price / final_stdev`); AFTS chapter 5.
@@ -724,6 +736,24 @@ on gives 1.27 for six rules.
 **Resolution:** kept
 **Fix location:** n/a. It shapes BUG-028: the look-ahead of the original is smaller for sp500 in 2019-20 (an early-morning price) than in 2021-22 (the last hourly price of the day); 2018 is ambiguous, and the fix (known from the next midnight) is the same causal rule for every year.
 **Effect on results:** None by itself; it is why the BUG-028 fix is conservative in some years (sp500 2019-20).
+
+### NOTE-027 - ratios are price points, the synthetic contract has the base's multiplier
+**Location:** `chapter28.py:52-56` (adjusted prices weighted by `ratio_list`), `chapter28.py:119-120` (multiplier and FX of the base), `chapter28.py:141-142` and `chapter29.py:52-54` (ratios and names); AFTS chapters 28 and 29.
+**Symptom:** The ratios multiply prices, and the synthetic instrument takes the base component's multiplier, so one synthetic contract is `ratio x M_base / M_i` contracts of component i. Chapter 29: US5 (base, 1000), US2 (2000), US10 (1000), ratios -1, 1.5, 0.25: one synthetic contract is -1 US5, +0.75 US2 (1.5 x 1000 / 2000) and +0.25 US10. Chapter 28 names its synthetic `1.5us10_us5` (`chapter28.py:142`), which puts the 1.5 on US10, while the ratio list `[-1, 1.5]` for `["us10", "us5"]` puts it on US5.
+**Intended behaviour:** Not stated; the book describes ratios in price units.
+**Root cause:** Method choice; the name is a slip.
+**Resolution:** kept (the port names synthetics by their components, base first: `US10_US5`, `US5_US2_US10`)
+**Fix location:** `afts3.backtest.synthetic.synthetic_instrument` (docstring and description list the ratios); test in `tests/unit/test_synthetic.py`.
+**Effect on results:** None. Multipliers (US10 1000, US5 1000, US2 2000) are those of the `multipliers` dicts of the scripts (`chapter28.py:136`, `chapter29.py:48`).
+
+### NOTE-028 - dates and carry of a synthetic instrument
+**Location:** `chapter28.py:52-60` (adjusted price: `sum(skipna=False)`, `dropna`), `chapter28.py:62-70` (current price), `chapter28.py:72-106` (carry); AFTS chapters 28-30.
+**Symptom:** A synthetic price exists only on dates where every component has a price: chapter 28 has 8 390 common dates of a union of 10 428 (US5 starts after US10), chapter 29 5 685 of 10 428 (US2 starts in 2000), the three VIX series share all 4 169 dates; there are no duplicate dates. The synthetic carry row needs every component's `PRICE` and `CARRY` and the base's contract dates; an incomplete row is dropped and the last complete row is carried forward onto the price dates (`chapter28.py:105-106`). The summed carry is annualised with the base's contract spacing, which is valid here because every component has the same spacing (bonds 3 months, `CARRY_CONTRACT - PRICE_CONTRACT` = 300 or 9 100; VIX one month, the carry contract the month before: -100 or -8 900). The base's price contract differs from another component's on 19 of 8 721 days (US10 / US5) and 104 of 5 915 (US5 / US2): roll timing. The current price is not cut at `start_date` (only the adjusted price is, `chapter28.py:54`); it is aligned to the adjusted price's dates with a forward fill (`chapter28.py:70`).
+**Intended behaviour:** n/a (method).
+**Root cause:** Method choice.
+**Resolution:** kept
+**Fix location:** `afts3.backtest.synthetic` (tests `test_prices_only_on_common_dates`, `test_carry_forward_fills_incomplete_rows`, `test_carry_before_first_complete_row_is_nan`).
+**Effect on results:** None. Measured on the CSVs read by `chapter10.get_data_dict_with_carry` under pandas 2 (scratch script, not committed): index unions and intersections, carry-row counts and contract-spacing counts as quoted; prices of the synthetic cross zero for VIX123 (2 579 of 3 785 rows, minimum -2.325) and VIX12 (3 168 of 4 069, minimum -3.10), while the bond spreads stay positive (minimum 48.1 for US10_US5, 73.9 for US5_US2_US10).
 
 ### MIG-001 - pandas-3 migrations (group)
 **Location:** throughout `legacy/afts_original/`.

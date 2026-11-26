@@ -1,0 +1,8 @@
+{
+  "generated": "2026-11-26T11:46:13+00:00",
+  "main_sha": "318bcaba95cdd86f47b867794d64f52663d724b8",
+  "pandas_version": "2.3.3",
+  "workarounds": [
+    "the originals' synthetic names (`1.5us10_us5`, `1.5US2/US5/0.25US10`) contain `/` or are not the port's codes, and a name with `/` cannot be a fixture file name: the harness passes the port's synthetic code (`US10_US5`, `US5_US2_US10`, `VIX123`, `VIX12`) as `rv_instrument_name` (a label only)"
+  ]
+}

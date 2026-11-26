@@ -57,6 +57,23 @@ BUG_019_FIX = (
     "`ewm(span=smooth, min_periods=1)` instead of the positional `com`)"
 )
 
+RV_LABEL = (
+    "the originals' synthetic names (`1.5us10_us5`, `1.5US2/US5/0.25US10`) contain "
+    "`/` or are not the port's codes, and a name with `/` cannot be a fixture file "
+    "name: the harness passes the port's synthetic code (`US10_US5`, `US5_US2_US10`, "
+    "`VIX123`, `VIX12`) as `rv_instrument_name` (a label only)"
+)
+
+BUG_004_RV = (
+    "BUG-004 fix applied (chapter10.calculate_smoothed_carry is patched; chapter11 "
+    "reads it from chapter10's module globals)"
+)
+
+BUG_032_FIX = (
+    "BUG-032 fix applied (`use_perc_returns=False` for the VIX12 vol, as "
+    "`chapter30.py:78` passes for the triplet)"
+)
+
 WORKAROUNDS: dict[str, list[str]] = {
     "3": [
         "chapter3 __main__ references undefined `instrument_risk_ann_perc[-1]` "
@@ -135,6 +152,14 @@ WORKAROUNDS: dict[str, list[str]] = {
     "tactic4": [],
     "tactic4@BUG-004": ["BUG-004 fix applied"],
     "correlation": [IGNORE_NA],
+    "28": [RV_LABEL],
+    "28@BUG-004": [RV_LABEL, BUG_004_RV],
+    "29": [RV_LABEL],
+    "29@BUG-004": [RV_LABEL, BUG_004_RV],
+    "30": [RV_LABEL],
+    "30@BUG-004": [RV_LABEL, BUG_004_RV],
+    "30-spread": [RV_LABEL],
+    "30-spread@BUG-004+BUG-032": [RV_LABEL, BUG_004_RV, BUG_032_FIX],
     "4-handcrafting": ["PYTHONHASHSEED=0 (BUG-013)", SCIPY_DISTANCE],
     "4-selection": ["PYTHONHASHSEED=0 (BUG-013)", SCIPY_DISTANCE],
     "4-selection@BUG-012": [
@@ -1706,6 +1731,157 @@ def _mean_reversion(overlays: bool, causal: bool, trend_filtered: bool):
     return outputs, stats
 
 
+# ------------------------------------------------ 28-30 (relative-value synthetics)
+
+_MULTIPLIERS_30 = dict(vix1=1000, vix2=1000, edollar3=1000)  # chapter30.py:48 verbatim
+
+# recipe id -> (data codes, multipliers, component order (base first), ratios,
+#               synthetic code, cost per contract, start date, original vol kwargs)
+RV_CASES = {
+    "28": dict(
+        data=["us5", "us10"],
+        multipliers=dict(us5=1000, us10=1000),
+        components=["us10", "us5"],
+        ratios=[-1, 1.5],
+        code="US10_US5",
+        cost=19.75,
+        start=None,
+        vol=dict(use_perc_returns=False),
+    ),
+    "29": dict(
+        data=["us2", "us5", "us10"],
+        multipliers=dict(us5=1000, us10=1000, us2=2000),
+        components=["us5", "us2", "us10"],
+        ratios=[-1, 1.5, 0.25],
+        code="US5_US2_US10",
+        cost=30,
+        start=None,
+        vol=dict(use_perc_returns=False),
+    ),
+    "30": dict(
+        data=["vix1", "vix2", "vix3"],
+        multipliers=_MULTIPLIERS_30,
+        components=["vix2", "vix1", "vix3"],
+        ratios=[-1, 0.5, 0.5],
+        code="VIX123",
+        cost=30,
+        start="2008-01-01",
+        vol=dict(use_perc_returns=False),
+    ),
+    "30-spread": dict(
+        data=["vix1", "vix2", "vix3"],
+        multipliers=_MULTIPLIERS_30,
+        components=["vix2", "vix1"],
+        ratios=[-1, 1],
+        code="VIX12",
+        cost=30,
+        start=None,
+        vol=dict(),  # chapter30.py:148-151 passes nothing (BUG-032)
+    ),
+}
+
+
+def _relative_value(case: str, bug_032: bool = False):
+    """`chapter28`-`chapter30` `__main__`: a synthetic instrument through chapter 11."""
+    import datetime
+
+    import chapter4
+    import chapter5
+    import chapter8
+    import chapter10
+    import chapter11
+    from chapter28 import transform_into_RV_prices
+
+    c = RV_CASES[case]
+    code = c["code"]
+    capital = 2000000
+    adjusted, current, carry = chapter10.get_data_dict_with_carry(
+        instrument_list=c["data"]
+    )
+    fx = chapter4.create_fx_series_given_adjusted_prices_dict(adjusted)
+    start = datetime.datetime.fromisoformat(c["start"]) if c["start"] else None
+    new = transform_into_RV_prices(
+        adjusted_prices_dict=adjusted,
+        carry_prices_dict=carry,
+        multipliers=c["multipliers"],
+        fx_series_dict=fx,
+        current_prices_dict=current,
+        instrument_code_list=c["components"],
+        ratio_list=c["ratios"],
+        rv_instrument_name=code,
+        start_date=start,
+    )
+    vol_kwargs = dict(use_perc_returns=False) if bug_032 else c["vol"]
+    vol_fn = chapter4.calculate_variable_standard_deviation_for_risk_targeting_from_dict
+    std_dev = vol_fn(
+        adjusted_prices=new["adjusted_prices_dict"],
+        current_prices=new["current_prices_dict"],
+        **vol_kwargs,
+    )
+    average_position = chapter4.calculate_position_series_given_variable_risk_for_dict(
+        capital=capital,
+        risk_target_tau=0.1,
+        idm=1.0,
+        weights={code: 1.0},
+        std_dev_dict=std_dev,
+        fx_series_dict=new["fx_series_dict"],
+        multipliers=new["multipliers"],
+    )
+    rule_spec = [
+        dict(function="carry", span=5),
+        dict(function="carry", span=20),
+        dict(function="carry", span=60),
+        dict(function="carry", span=120),
+        dict(function="ewmac", fast_span=16),
+        dict(function="ewmac", fast_span=32),
+        dict(function="ewmac", fast_span=64),
+    ]
+    position = chapter11.calculate_position_dict_with_forecast_applied(
+        adjusted_prices_dict=new["adjusted_prices_dict"],
+        carry_prices_dict=new["carry_prices_dict"],
+        std_dev_dict=std_dev,
+        average_position_contracts_dict=average_position,
+        rule_spec=rule_spec,
+    )
+    forecast = chapter11.calculate_combined_forecast(
+        adjusted_price=new["adjusted_prices_dict"][code],
+        stdev_ann_perc=std_dev[code],
+        carry_price=new["carry_prices_dict"][code],
+        rule_spec=rule_spec,
+    )
+    buffered = chapter8.apply_buffering_to_position_dict(
+        position_contracts_dict=position,
+        average_position_contracts_dict=average_position,
+    )
+    returns = chapter5.calculate_perc_returns_for_dict_with_costs(
+        position_contracts_dict=buffered,
+        fx_series=new["fx_series_dict"],
+        multipliers=new["multipliers"],
+        capital=capital,
+        adjusted_prices=new["adjusted_prices_dict"],
+        cost_per_contract_dict={code: c["cost"]},
+        std_dev_dict=std_dev,
+    )
+    agg = chapter4.aggregate_returns(returns)
+    carry_frame = new["carry_prices_dict"][code].copy()
+    carry_frame.columns = ["price", "carry", "price_contract", "carry_contract"]
+    outputs = {
+        f"adjusted__{code}": _plain(new["adjusted_prices_dict"][code]),
+        f"current__{code}": _plain(new["current_prices_dict"][code]),
+        f"carry__{code}": carry_frame,
+        f"vol__{code}": _plain(std_dev[code]),
+        f"average_position__{code}": average_position[code].copy(),
+        f"position__{code}": position[code].copy(),
+        f"buffered_position__{code}": buffered[code].copy(),
+        f"forecast__{code}": forecast.copy(),
+        f"perc_return__{code}": returns[code].copy(),
+        "perc_return_agg": agg.copy(),
+    }
+    # all outputs saved above; stats get copies (BUG-002)
+    stats = {code: _stats(returns[code]), "aggregate": _stats(agg)}
+    return outputs, stats
+
+
 HARNESSES: dict[str, Callable[[], tuple[dict, dict]]] = {
     str(i): globals()[f"harness_{i}"] for i in range(1, 12)
 }
@@ -1747,3 +1923,13 @@ HARNESSES["26@BUG-028"] = lambda: _mean_reversion(False, True, False)
 HARNESSES["27"] = lambda: _mean_reversion(True, False, False)
 HARNESSES["27@BUG-028"] = lambda: _mean_reversion(True, True, False)
 HARNESSES["27@BUG-028+BUG-029"] = lambda: _mean_reversion(True, True, True)
+HARNESSES["28"] = lambda: _relative_value("28")
+HARNESSES["28@BUG-004"] = _with_bug_004_fix(lambda: _relative_value("28"))
+HARNESSES["29"] = lambda: _relative_value("29")
+HARNESSES["29@BUG-004"] = _with_bug_004_fix(lambda: _relative_value("29"))
+HARNESSES["30"] = lambda: _relative_value("30")
+HARNESSES["30@BUG-004"] = _with_bug_004_fix(lambda: _relative_value("30"))
+HARNESSES["30-spread"] = lambda: _relative_value("30-spread")
+HARNESSES["30-spread@BUG-004+BUG-032"] = _with_bug_004_fix(
+    lambda: _relative_value("30-spread", bug_032=True)
+)

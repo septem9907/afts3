@@ -60,5 +60,13 @@ def test_all_recipes_cover_m2_and_variants():
         "27",
         "27@BUG-028",
         "27@BUG-028+BUG-029",
+        "28",
+        "28@BUG-004",
+        "29",
+        "29@BUG-004",
+        "30",
+        "30@BUG-004",
+        "30-spread",
+        "30-spread@BUG-004+BUG-032",
     ]:
         assert rid in make_golden.ALL_RECIPES
