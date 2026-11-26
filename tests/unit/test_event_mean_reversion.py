@@ -630,3 +630,41 @@ def test_prepare_names_bad_arguments():
             prepare(fx=fx.where(fx.index != fx.index[3], bad))
     nan_fx = fx.where(fx.index != fx.index[3], np.nan)
     assert prepare(fx=nan_fx).fx.notna().all()  # NaN: the last known value
+
+
+def test_bug_028_overlays_read_previous_day(monkeypatch):
+    # BUG-028, overlay path: the order function sees the trend sign, attenuation
+    # and average position of a day only from the next midnight on. The first bar
+    # of day D (stamped 00:00) reads values strictly before it, so it sees the
+    # rows of day D - 2 (stamped D - 1 after the shift), never those of D - 1 or D.
+    daily, hourly = make_market(days=500, seed=5)
+    inputs = prepare_mean_reversion(daily, hourly, fx_for(daily), SETTINGS)
+    seen = {}
+
+    def spy(bar, tick_size):
+        seen[bar.date] = dict(bar.values)
+        return ListOfOrders([])
+
+    monkeypatch.setattr(
+        "afts3.backtest.event.mean_reversion.mr_orders_with_overlays", spy
+    )
+    result = run_mean_reversion(inputs, overlays=True)
+    trend = np.sign(result.trend_forecast)
+    expected = {
+        "trend_sign": trend,
+        "attenuation": result.attenuation,
+        "average_position": inputs.average_position,
+    }
+    checked = 0
+    for date in daily.index[300:460]:
+        got = seen[date]
+        for name, series in expected.items():
+            older = series.loc[date - pd.Timedelta(days=2)]
+            assert got[name] == older, (name, date)
+            checked += 1
+    assert checked == 3 * 160
+    # the test has teeth: the series change from day to day, so reading day D - 1
+    # or D would give another value
+    for name, series in expected.items():
+        window = series.loc[daily.index[300] : daily.index[459]]
+        assert len(set(window)) > (1 if name == "trend_sign" else 20)

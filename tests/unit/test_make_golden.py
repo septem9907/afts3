@@ -70,3 +70,20 @@ def test_all_recipes_cover_m2_and_variants():
         "30-spread@BUG-004+BUG-032",
     ]:
         assert rid in make_golden.ALL_RECIPES
+
+
+def test_missing_main_branch_fails_before_any_worktree(monkeypatch, tmp_path):
+    calls = []
+
+    def fake_git(*args: str) -> None:
+        calls.append(args)
+        if args[0] == "rev-parse":
+            raise subprocess.CalledProcessError(128, ["git", *args])
+
+    def runner(worktree: Path, recipes: list[str], out_dir: Path) -> None:
+        raise AssertionError("the runner must not be called")
+
+    monkeypatch.setattr(make_golden, "_git", fake_git)
+    with pytest.raises(GoldenError, match="no local branch 'main'"):
+        make_golden.generate(["1"], out_dir=tmp_path, runner=runner)
+    assert calls == [("rev-parse", "--verify", "main")]

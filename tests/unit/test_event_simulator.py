@@ -254,7 +254,7 @@ def test_non_numeric_spread_raises(spread):
         )
 
 
-def test_bad_index_raises_even_with_fewer_than_two_bars():
+def test_duplicate_index_with_two_bars_raises():
     index = pd.DatetimeIndex(["2020-01-02 10:00", "2020-01-02 10:00"])
     prices = pd.Series([100.0, 101.0], index=index)
     with pytest.raises(ValueError, match="hourly_price"):

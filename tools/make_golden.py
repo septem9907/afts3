@@ -99,6 +99,13 @@ def generate(
     out_dir: Path,
     runner: Callable[[Path, list[str], Path], None] = run_in_legacy_env,
 ) -> None:
+    try:
+        _git("rev-parse", "--verify", "main")
+    except subprocess.CalledProcessError as exc:
+        raise GoldenError(
+            "no local branch 'main': the originals are run from a worktree of "
+            "'main'; create it (git branch main <original-commit>) and try again"
+        ) from exc
     worktree = Path(tempfile.gettempdir()) / f"afts3-golden-{uuid.uuid4().hex}"
     _git("worktree", "add", "--detach", str(worktree), "main")
     try:

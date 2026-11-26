@@ -125,5 +125,8 @@ def test_us2_overlay_runs():
     # BUG-030: coinciding limits made the original raise on US2
     inputs, result = _overlay_run("US2")
     assert len(result.trades) > 100
+    # A sanity bound, not a golden: no single trade can lose or gain all of the
+    # capital at these sizes (measured maximum 0.066 of capital on US2, 0.123 on
+    # SP500_micro). A NaN or a unit error in a fill price would break it.
     assert result.perc_return.dropna().abs().max() < 1.0
     assert _positions_oppose_the_trend(inputs, result) == 0

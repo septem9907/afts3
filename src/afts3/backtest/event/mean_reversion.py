@@ -313,6 +313,10 @@ def mr_orders_with_overlays(bar: Bar, tick_size: float) -> ListOfOrders:
     position = bar.position
     if position != 0 and np.sign(position) != trend:
         return ListOfOrders([Order(OrderType.MARKET, -position)])
+    # Redundant, kept for clarity: with a flat position and a trend sign of 0 the
+    # forecast is zeroed (``apply_overlays``), the optimal position is 0, no
+    # market order is needed, and the filter below would drop both limits (a
+    # resulting position of +-1 never has the sign 0). The result is [] either way.
     if trend == 0:
         return ListOfOrders([])
     forecast = float(mr_forecast(bar.price, center, vol))
@@ -322,6 +326,9 @@ def mr_orders_with_overlays(bar: Bar, tick_size: float) -> ListOfOrders:
     orders = _orders_for_forecast(
         position, forecast, center, vol, average, tick_size, attenuation
     )
+    # The MARKET clause cannot change the result: a market order goes to the
+    # rounded optimal position, whose sign is the trend's or 0 (the forecast is
+    # zeroed when its sign differs), so it would pass the two tests below anyway.
     allowed = ListOfOrders(
         [
             order
