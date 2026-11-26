@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 import numpy as np
 import pandas as pd
 
+from afts3.forecasts.rules.carry import contract_year_fraction
 from afts3.instruments import Instrument
 from afts3.timeseries import align_to_index
 
@@ -160,6 +161,40 @@ def synthetic_prices(
     return pd.DataFrame({"adjusted": new_adj, "current": new_cur})
 
 
+def _spacing(frame: pd.DataFrame, rows: pd.Index) -> pd.Series:
+    """Years from the price contract to the carry contract on ``rows``."""
+    f = frame.reindex(rows)
+    return contract_year_fraction(f["carry_contract"]) - contract_year_fraction(
+        f["price_contract"]
+    )
+
+
+def _check_same_spacing(
+    code: str,
+    codes: Sequence[str],
+    frames: Sequence[pd.DataFrame],
+    rows: pd.Index,
+) -> None:
+    """Raise if a leg's contract spacing differs from the base's on a complete row.
+
+    The summed ``price - carry`` is annualised once with the base's spacing
+    (NOTE-028), which is right only when every leg has that spacing.
+    """
+    base = _spacing(frames[0], rows)
+    for name, frame in zip(codes[1:], frames[1:], strict=True):
+        leg = _spacing(frame, rows)
+        differs = ~np.isclose(leg, base, rtol=0, atol=1e-9) | leg.isna()
+        if differs.any():
+            first = rows[differs.to_numpy()][0]
+            raise ValueError(
+                f"synthetic {code!r}: contract spacing of {name!r} differs from "
+                f"the base {codes[0]!r} on {str(first)[:10]} "
+                f"({leg.loc[first]:.4f} against {base.loc[first]:.4f} years); "
+                "the summed carry is annualised with the base's spacing, so every "
+                "leg needs the same spacing (NOTE-028)"
+            )
+
+
 def synthetic_carry(
     carry: Mapping[str, pd.DataFrame],
     components: Sequence[tuple[str, float]],
@@ -176,7 +211,10 @@ def synthetic_carry(
     contracts; incomplete rows are dropped and the last complete row is carried
     forward onto ``index`` (NaN / ``<NA>`` before the first complete row).
     ``ValueError`` as for ``synthetic_prices`` (no complete row, an infinite
-    price or carry, an unsorted or duplicated ``index`` or carry index).
+    price or carry, an unsorted or duplicated ``index`` or carry index), and when
+    a leg's contract spacing (years from price to carry contract) differs from the
+    base's on a complete row, because the summed carry is annualised once with the
+    base's spacing (NOTE-028). Every leg therefore needs both contract columns.
 
     AFTS: ch28 · original: chapter28.transform_into_RV_prices
     """
@@ -191,9 +229,7 @@ def synthetic_carry(
     for name in codes:
         df = _fetch(code, carry, name, "carry data")
         _check_index(code, name, df.index, "carry")
-        needed = list(_CARRY_COLUMNS)
-        if name == codes[0]:
-            needed += list(_CONTRACT_COLUMNS)
+        needed = list(_CARRY_COLUMNS) + list(_CONTRACT_COLUMNS)
         for col in needed:
             if col not in df.columns:
                 raise ValueError(
@@ -231,6 +267,7 @@ def synthetic_carry(
         raise ValueError(
             f"synthetic {code!r}: components have no common carry row ({spans})"
         )
+    _check_same_spacing(code, codes, frames, out.index)
     return pd.DataFrame({col: align_to_index(out[col], index) for col in out.columns})
 
 

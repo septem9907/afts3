@@ -452,6 +452,8 @@ _frames = {
     c: pd.DataFrame([EX1_CARRY[c]], index=EX1_DATES[-1:]).astype({k: "Int64" for k in EX1_CARRY[c] if k.endswith("contract")})
     for c in EX1_CARRY
 }
+# the library checks every leg's contract spacing (NOTE-028): give B the same contracts as A
+_frames["B"] = _frames["B"].assign(price_contract=_frames["A"]["price_contract"], carry_contract=_frames["A"]["carry_contract"])
 _lib_carry = annualised_carry(synthetic_carry(_frames, _pairs, EX1_DATES[-1:], code="toy")).iloc[0]
 _checks.check_close(price_last, _lib_price, "price_last")
 _checks.check_close(carry_last, _lib_carry, "carry_last")

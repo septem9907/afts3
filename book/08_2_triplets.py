@@ -90,6 +90,7 @@ from afts3.chapters import CONFIG_DIR, run_recipe
 from afts3.config.models import load_config
 from afts3.constants import BUSINESS_DAYS_IN_YEAR
 from afts3.data.parquet import ParquetRepository
+from afts3.trading.costs import deflated_cost_per_contract
 
 repo = ParquetRepository()
 catalogue = repo.catalogue()
@@ -358,7 +359,7 @@ cost_table.round(3)
 # %% [markdown]
 # **Costs.** The gross and net rows (the config's costs switched off with `config.with_updates(costs_enabled=False)`, keeping `vol.use_perc_returns: false` which a synthetic requires) show how much of the
 # result the costs take; the annual drag is printed above. Compared with recipe 28 in 08.1, the cost drag is larger here, but three things differ at once: the config's cost per contract (30 here, 19.75 in 08.1), the sample (this one starts later) and the size of the
-# positions. The next cell compares the money cost per contract traded, which removes the position size (it is below the config figure in both columns because costs are scaled by volatility through history, 06.3, and it differs between the recipes). One plausible reason for the larger drag is the larger positions (the triplet is quieter); that is not isolated here.
+# positions. The next cell compares the money cost per contract traded, which removes the position size (it is below the config figure in both columns; the cell after it shows why: the config's cost is deflated by volatility back through history, NOTE-001 and 06.3, and the trade-weighted average of that deflated cost equals the money cost per contract traded, asserted for both recipes). One plausible reason for the larger drag is the larger positions (the triplet is quieter); that is not isolated here.
 
 # %%
 gross28 = run_backtest(load_config(CONFIG_DIR / "ch28_relative_value_bonds.yaml").with_updates(costs_enabled=False), repo).instrument_returns["US10_US5"].dropna()
@@ -374,6 +375,25 @@ per_contract = pd.DataFrame(
     }
 )
 per_contract
+
+# %%
+# Check the claim in the text: the money cost per contract traded is the config's cost scaled by volatility (NOTE-001), averaged over the trades.
+inputs28 = prepare_inputs(load_config(CONFIG_DIR / "ch28_relative_value_bonds.yaml"), repo)["US10_US5"]
+checks = {}
+for name, inp, traded_series in [
+    ("recipe 28", inputs28, net28_bt.traded_positions["US10_US5"]),
+    ("recipe 29", inputs29, position),
+]:
+    trades = traded_series.ffill().fillna(0.0).diff().abs().dropna()
+    unit_cost = deflated_cost_per_contract(inp.vol, inp.cost_per_contract).reindex(trades.index).ffill()
+    checks[name] = {
+        "config cost per contract": inp.cost_per_contract,
+        "trade-weighted vol-deflated unit cost": float((trades * unit_cost).sum() / trades.sum()),
+        "cost taken from capital per contract traded (table above)": float(per_contract.loc["cost taken from capital per contract traded", name]),
+    }
+check_table = pd.DataFrame(checks).T
+np.testing.assert_allclose(check_table.iloc[:, 1], check_table.iloc[:, 2], rtol=1e-6)
+check_table
 
 # %%
 fig, ax = plt.subplots()

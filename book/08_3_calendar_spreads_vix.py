@@ -572,7 +572,7 @@ for name, series in {"VIX123": net30, "VIX12": net12}.items():
 pd.DataFrame(halves).T
 
 # %% [markdown]
-# **What is measured.** On the common days the two shapes have positive Sharpe ratios of similar size (the common-sample table) and their returns are only partly related (the printed correlation). For **both** runs the first half has a positive Sharpe ratio and the second half a negative one; the gap between the halves is
+# **What is measured.** On the common days the two shapes have positive Sharpe ratios that differ by less than either approximate standard error (the common-sample table: the difference between the two Sharpe ratios is smaller than the standard error beside them, so the table does not separate them) and their returns are only partly related (the printed correlation). For **both** runs the first half has a positive Sharpe ratio and the second half a negative one; the gap between the halves is
 # larger than the standard error printed beside them. **What it does not show.** It does not show that one shape is better or that either works: a few thousand days of a single instrument cannot separate a small real
 # edge from the noise, and a split into halves of one history is not new data. **A plausible reading, not tested:** the VIX is a market in which the curve's shape changes sharply in a few episodes, so a result is dominated by how the strategy
 # behaved in those episodes; this notebook did not isolate them.

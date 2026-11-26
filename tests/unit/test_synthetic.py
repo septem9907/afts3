@@ -355,3 +355,67 @@ def test_carry_with_base_starting_later_is_sorted_and_unchanged():
     np.testing.assert_allclose(
         out["price"].iloc[2:], [-100 + 1.5 * 82, -101 + 1.5 * 83, -102 + 1.5 * 84]
     )
+
+
+def _spaced(days, pc, cc, price=100.0):
+    n = len(days)
+    idx = pd.DatetimeIndex(days)
+    return pd.DataFrame(
+        {
+            "price": pd.Series([price] * n, index=idx, dtype=float),
+            "carry": pd.Series([price - 1] * n, index=idx, dtype=float),
+            "price_contract": pd.Series(pc, index=idx, dtype="Int64"),
+            "carry_contract": pd.Series(cc, index=idx, dtype="Int64"),
+        }
+    )
+
+
+def test_carry_legs_with_different_spacing_raise_naming_leg_and_date():
+    days = pd.date_range("2020-01-01", periods=3)
+    car = {
+        "US10": _spaced(days, [20200300] * 3, [20200600] * 3),
+        "VIX": _spaced(days, [20200300] * 3, [20200200] * 3),
+    }
+    with pytest.raises(ValueError, match=r"'VIX'.*2020-01-01") as exc:
+        synthetic_carry(car, [("US10", -1.0), ("VIX", 0.1)], days, code="US10_VIX")
+    assert "US10_VIX" in str(exc.value)
+
+
+def test_carry_first_differing_date_is_reported():
+    days = pd.date_range("2020-01-01", periods=3)
+    car = {
+        "A": _spaced(days, [20200300] * 3, [20200600] * 3),
+        "B": _spaced(days, [20200300] * 3, [20200600, 20200600, 20200900]),
+    }
+    with pytest.raises(ValueError, match=r"'B'.*2020-01-03"):
+        synthetic_carry(car, [("A", -1.0), ("B", 1.0)], days)
+
+
+def test_carry_same_spacing_on_different_contracts_does_not_raise():
+    days = pd.date_range("2020-01-01", periods=2)
+    car = {
+        "A": _spaced(days, [20200300, 20200600], [20200600, 20200900]),
+        "B": _spaced(days, [20200900, 20201200], [20201200, 20210300]),
+    }
+    out = synthetic_carry(car, [("A", -1.0), ("B", 1.0)], days)
+    assert len(out) == 2
+
+
+def test_carry_year_end_one_month_spacing_does_not_raise():
+    # raw differences -100 and -8900 are both one month earlier
+    days = pd.date_range("2020-01-01", periods=2)
+    car = {
+        "A": _spaced(days, [20200300, 20210100], [20200200, 20201200]),
+        "B": _spaced(days, [20200400, 20200500], [20200300, 20200400]),
+    }
+    out = synthetic_carry(car, [("A", -1.0), ("B", 1.0)], days)
+    assert len(out) == 2
+
+
+def test_carry_spacing_checked_only_on_complete_rows():
+    days = pd.date_range("2020-01-01", periods=3)
+    b = _spaced(days, [20200300] * 3, [20200600, 20200900, 20200600])
+    b.loc[days[1], "carry"] = np.nan  # incomplete row is dropped, not compared
+    car = {"A": _spaced(days, [20200300] * 3, [20200600] * 3), "B": b}
+    out = synthetic_carry(car, [("A", -1.0), ("B", 1.0)], days)
+    assert len(out) == 3

@@ -1735,8 +1735,9 @@ def _mean_reversion(overlays: bool, causal: bool, trend_filtered: bool):
 
 _MULTIPLIERS_30 = dict(vix1=1000, vix2=1000, edollar3=1000)  # chapter30.py:48 verbatim
 
-# recipe id -> (data codes, multipliers, component order (base first), ratios,
-#               synthetic code, cost per contract, start date, original vol kwargs)
+# recipe id -> dict with keys data (data codes), multipliers, components (order,
+# base first), ratios, code (synthetic code), cost (per contract), start (date or
+# None) and vol (the original's vol kwargs)
 RV_CASES = {
     "28": dict(
         data=["us5", "us10"],
