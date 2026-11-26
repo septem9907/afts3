@@ -475,4 +475,4 @@ plt.show()
 #
 # - Robert Carver, *Advanced Futures Trading Strategies*, Chapter 29.
 # - Previous: [08.1](08_1_cross_instrument_spreads.ipynb), *Cross-instrument spreads*.
-# - Next: Part VIII continues (coming later).
+# - Next: [08.3](08_3_calendar_spreads_vix.ipynb), *Calendar spreads (VIX), and the Part VIII wrap-up*.

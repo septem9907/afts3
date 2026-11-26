@@ -103,5 +103,6 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | **Part VIII** | **Relative value** | | |
 | 08.1 | [Cross-instrument spreads](08_1_cross_instrument_spreads.ipynb) | 28 | `chapter28.py` (`transform_into_RV_prices`) |
 | 08.2 | [Triplets](08_2_triplets.ipynb) | 29 | `chapter29.py` (uses `chapter28.transform_into_RV_prices`) |
+| 08.3 | [Calendar spreads (VIX), and Part VIII wrap-up](08_3_calendar_spreads_vix.ipynb) | 30 | `chapter30.py` (uses `chapter28.transform_into_RV_prices`) |
 
 _Rows are added here as notebooks are written._
