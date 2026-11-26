@@ -138,17 +138,46 @@ def test_carry_before_first_complete_row_is_nan():
 
 
 def test_carry_on_union_of_carry_dates_then_aligned():
-    d = pd.to_datetime(["2020-01-01", "2020-01-03", "2020-01-05"])
+    d10 = pd.to_datetime(["2020-01-01", "2020-01-03", "2020-01-05"])
+    d5 = pd.to_datetime(["2020-01-03", "2020-01-05", "2020-01-07"])
     car = {
-        "US10": _carry([100, 101, 102], [101, 102, 103], [1, 1, 1], [2, 2, 2], d),
-        "US5": _carry([80, 81, 82], [81, 82, 83], [1, 1, 1], [2, 2, 2], d),
+        "US10": _carry([100, 101, 102], [101, 102, 103], [1, 1, 1], [2, 2, 2], d10),
+        "US5": _carry([80, 81, 82], [81, 82, 83], [1, 1, 1], [2, 2, 2], d5),
     }
-    # carry date 2020-01-03 is not on the price index: feeds 2020-01-04
-    index = pd.to_datetime(["2020-01-02", "2020-01-04", "2020-01-06"])
+    # carry dates 01-03 and 01-05 are not on the price index: they feed the next
+    # price date; 01-01 and 01-07 are incomplete rows, dropped, then carried over
+    index = pd.to_datetime(["2020-01-02", "2020-01-04", "2020-01-06", "2020-01-08"])
     out = synthetic_carry(car, COMP, index)
-    np.testing.assert_allclose(out["carry"].iloc[0], -101 + 121.5)
-    np.testing.assert_allclose(out["carry"].iloc[1], -102 + 123.0)
-    np.testing.assert_allclose(out["carry"].iloc[2], -103 + 124.5)
+    assert out["carry"].iloc[:1].isna().all()
+    np.testing.assert_allclose(out["carry"].iloc[1], -102 + 1.5 * 81)
+    np.testing.assert_allclose(out["carry"].iloc[2], -103 + 1.5 * 82)
+    np.testing.assert_allclose(out["carry"].iloc[3], -103 + 1.5 * 82)
+
+
+def test_carry_with_no_common_row_raises():
+    car = {
+        "US10": _carry([100], [101], [1], [2], ["2020-01-01"]),
+        "US5": _carry([80], [81], [1], [2], ["2021-01-01"]),
+    }
+    with pytest.raises(ValueError, match="RV1.*no common carry row.*US5.*2021-01-01"):
+        synthetic_carry(car, COMP, pd.date_range("2020-01-01", periods=3), code="RV1")
+
+
+def test_carry_malformed_contract_or_ratio_raises_value_error():
+    car = _carry_legs()
+    car["US10"]["price_contract"] = pd.Series(
+        [202003.5, 202003.0], index=car["US10"].index
+    )
+    with pytest.raises(ValueError, match="price_contract.*US10"):
+        synthetic_carry(car, COMP, car["US10"].index)
+    car = _carry_legs()
+    car["US10"]["carry_contract"] = pd.Series([np.inf, 1.0], index=car["US10"].index)
+    with pytest.raises(ValueError, match="carry_contract.*US10"):
+        synthetic_carry(car, COMP, car["US10"].index)
+    with pytest.raises(ValueError, match="US5"):
+        synthetic_carry(
+            _carry_legs(), [("US10", -1.0), ("US5", None)], car["US10"].index
+        )
 
 
 def _ins(code, **kw):
@@ -204,6 +233,10 @@ def test_constant_synthetic_price_raises():
     adj = {"A": _s([1.0, 2.0, 3.0]), "B": _s([2.0, 4.0, 6.0])}
     with pytest.raises(ValueError, match="RV1.*constant"):
         synthetic_prices(adj, adj, [("A", -2.0), ("B", 1.0)], code="RV1")
+    # legs that cancel only up to rounding (measured: ~1e-16 residue)
+    adj = {"A": _s([1.1, 2.2, 3.3, 4.4]), "B": _s([1.65, 3.3, 4.95, 6.6])}
+    with pytest.raises(ValueError, match="RV1.*constant"):
+        synthetic_prices(adj, adj, [("A", -1.5), ("B", 1.0)], code="RV1")
     # a constant stretch inside a varying series is fine
     adj = {"A": _s([1.0, 1.0, 2.0]), "B": _s([1.0, 1.0, 1.0])}
     synthetic_prices(adj, adj, [("A", -1.0), ("B", 1.0)])
@@ -226,25 +259,26 @@ def test_infinite_value_raises(bad):
 
 
 @pytest.mark.parametrize(
-    "components",
+    "components, match",
     [
-        [("US10", -1.0)],
-        [("US10", -1.0), ("US10", 1.0)],
-        [("US10", -1.0), ("US5", 0.0)],
-        [("US10", -1.0), ("US5", math.nan)],
-        [("US10", -1.0), ("US5", math.inf)],
-        [("US10", -1.0), ("NOPE", 1.0)],
+        ([("US10", -1.0)], "at least two"),
+        ([("US10", -1.0), ("US10", 1.0)], "repeats"),
+        ([("US10", -1.0), ("US5", 0.0)], "US5.*finite and non-zero"),
+        ([("US10", -1.0), ("US5", math.nan)], "US5.*finite and non-zero"),
+        ([("US10", -1.0), ("US5", math.inf)], "US5.*finite and non-zero"),
+        ([("US10", -1.0), ("US5", None)], "ratio of .US5."),
+        ([("US10", -1.0), ("NOPE", 1.0)], "NOPE"),
     ],
 )
-def test_bad_components_raise(components):
+def test_bad_components_raise(components, match):
     adj, cur = _legs()
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=match):
         synthetic_prices(adj, cur, components)
     car = _carry_legs()
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=match):
         synthetic_carry(car, components, car["US10"].index)
-    if len(components) >= 1 and components[-1][0] != "NOPE":
-        with pytest.raises(ValueError):
+    if components[-1][0] != "NOPE":
+        with pytest.raises(ValueError, match=match):
             synthetic_instrument("X", [(_ins(c), r) for c, r in components])
 
 
@@ -262,3 +296,24 @@ def test_unsorted_or_duplicate_index_raises():
         synthetic_carry(car, COMP, car["US10"].index)
     with pytest.raises(ValueError, match="index"):
         synthetic_carry(_carry_legs(), COMP, car["US10"].index[::-1])
+
+
+def test_single_common_row_raises_with_own_message():
+    adj = {"A": _s([1.0, 2.0]), "B": _s([3.0], "2020-01-02")}
+    with pytest.raises(ValueError, match="RV1.*only one common date"):
+        synthetic_prices(adj, adj, [("A", -1.0), ("B", 1.0)], code="RV1")
+
+
+def test_current_prices_without_common_date_raise():
+    adj, cur = _legs()
+    cur["US5"] = _s([80.0, 81.0], "2021-01-01")
+    with pytest.raises(ValueError, match="RV1.*current"):
+        synthetic_prices(adj, cur, COMP, code="RV1")
+
+
+def test_start_after_all_data_reports_uncut_spans():
+    adj, cur = _legs()
+    with pytest.raises(
+        ValueError, match="RV1.*2021-01-01.*US10.*2020-01-01.*2020-01-03"
+    ):
+        synthetic_prices(adj, cur, COMP, start=pd.Timestamp("2021-01-01"), code="RV1")

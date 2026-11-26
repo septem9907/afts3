@@ -34,8 +34,19 @@ def _check_definition(code: str, codes: Sequence[str], ratios: Sequence[float]) 
             )
 
 
-def _split(components: Sequence[tuple[str, float]]) -> tuple[list[str], list[float]]:
-    return [c for c, _ in components], [float(r) for _, r in components]
+def _split(
+    code: str, components: Sequence[tuple[str, object]]
+) -> tuple[list[str], list[float]]:
+    ratios = []
+    for name, ratio in components:
+        try:
+            ratios.append(float(ratio))  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"synthetic {code!r}: ratio of {name!r} must be a number, "
+                f"got {ratio!r}"
+            ) from None
+    return [name for name, _ in components], ratios
 
 
 def _check_index(code: str, name: str, index: pd.Index, what: str) -> None:
@@ -97,32 +108,51 @@ def synthetic_prices(
 
     AFTS: ch28 · original: chapter28.transform_into_RV_prices
     """
-    codes, ratios = _split(components)
+    codes, ratios = _split(code, components)
     _check_definition(code, codes, ratios)
-    adj_legs, cur_legs = [], []
+    adj_full, adj_legs, cur_legs = [], [], []
     for name in codes:
         adj = _fetch(code, adjusted, name, "adjusted price")
         cur = _fetch(code, current, name, "current price")
         for s, what in ((adj, "adjusted price"), (cur, "current price")):
             _check_index(code, name, s.index, what)
             _check_finite(code, name, s, what)
+        adj_full.append(adj)
         adj_legs.append(adj if start is None else adj.loc[start:])
         cur_legs.append(cur)
     new_adj = _weighted_sum(adj_legs, ratios)
     if new_adj.empty:
         spans = "; ".join(
-            f"{n}: {_span(s)}" for n, s in zip(codes, adj_legs, strict=True)
+            f"{n}: {_span(s)}" for n, s in zip(codes, adj_full, strict=True)
         )
+        where = "" if start is None else f"start {start}; "
         raise ValueError(
             f"synthetic {code!r}: components have no common date with a price "
-            f"({spans})"
+            f"({where}{spans})"
         )
-    if (new_adj == new_adj.iloc[0]).all():
+    if len(new_adj) < 2:
+        raise ValueError(
+            f"synthetic {code!r}: only one common date ({new_adj.index[0]}); "
+            "at least two are needed to price and estimate volatility"
+        )
+    scale = max(
+        abs(r) * float(np.abs(leg.loc[new_adj.index]).max())
+        for r, leg in zip(ratios, adj_legs, strict=True)
+    )
+    if np.ptp(new_adj.to_numpy()) <= 1e-9 * scale:
         raise ValueError(
             f"synthetic {code!r}: adjusted price is constant ({new_adj.iloc[0]}); "
-            "the legs cancel exactly"
+            "the legs cancel"
         )
     new_cur = align_to_index(_weighted_sum(cur_legs, ratios), new_adj.index)
+    if new_cur.isna().all():
+        spans = "; ".join(
+            f"{n}: {_span(s)}" for n, s in zip(codes, cur_legs, strict=True)
+        )
+        raise ValueError(
+            f"synthetic {code!r}: components have no common date with a current "
+            f"price ({spans})"
+        )
     return pd.DataFrame({"adjusted": new_adj, "current": new_cur})
 
 
@@ -146,7 +176,7 @@ def synthetic_carry(
 
     AFTS: ch28 · original: chapter28.transform_into_RV_prices
     """
-    codes, ratios = _split(components)
+    codes, ratios = _split(code, components)
     _check_definition(code, codes, ratios)
     if not index.is_unique or not index.is_monotonic_increasing:
         raise ValueError(
@@ -157,7 +187,10 @@ def synthetic_carry(
     for name in codes:
         df = _fetch(code, carry, name, "carry data")
         _check_index(code, name, df.index, "carry")
-        for col in (*_CARRY_COLUMNS, *(_CONTRACT_COLUMNS if name == codes[0] else ())):
+        needed = list(_CARRY_COLUMNS)
+        if name == codes[0]:
+            needed += list(_CONTRACT_COLUMNS)
+        for col in needed:
             if col not in df.columns:
                 raise ValueError(
                     f"synthetic {code!r}: carry of {name!r} lacks column {col!r}"
@@ -175,7 +208,14 @@ def synthetic_carry(
         }
     )
     for col in _CONTRACT_COLUMNS:
-        out[col] = base[col].astype("Int64").reindex(out.index)
+        try:
+            contract = base[col].astype("Int64")
+        except (TypeError, ValueError, OverflowError):
+            raise ValueError(
+                f"synthetic {code!r}: {col!r} of {codes[0]!r} must hold integer "
+                "contract dates"
+            ) from None
+        out[col] = contract.reindex(out.index)
     out = out.dropna()
     if out.empty:
         spans = "; ".join(
@@ -206,8 +246,7 @@ def synthetic_instrument(
     AFTS: ch28 · original: chapter28.transform_into_RV_prices (multiplier and
     currency of the base, ``chapter28.py:119-120``); NOTE-027
     """
-    codes = [i.instrument_code for i, _ in components]
-    ratios = [float(r) for _, r in components]
+    codes, ratios = _split(code, [(i.instrument_code, r) for i, r in components])
     _check_definition(code, codes, ratios)
     currencies = {i.currency for i, _ in components}
     if None in currencies or len(currencies) != 1:
