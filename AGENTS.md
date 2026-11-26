@@ -22,6 +22,9 @@ uv run afts3 backtest <config.yaml>  # run a strategy config, e.g. examples/conf
 uv run python tools/make_golden.py <ids...>  # regenerate golden masters from `main`
 ```
 
+CI (`.github/workflows/ci.yml`) runs the lint, `uv run pytest -q` and book commands above;
+`tests/traceability/test_repository_hygiene.py` keeps the file in step with this list.
+
 Golden masters live in `tests/fixtures/golden/<id>/`; a variant id such as `10@BUG-004` is the
 original with only that bug fixed (harnesses in `tools/golden/harnesses.py`). Never edit
 fixtures by hand.

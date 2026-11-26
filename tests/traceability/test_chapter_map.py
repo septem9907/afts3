@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from tests.conftest import REPO_ROOT
@@ -183,3 +185,75 @@ def test_bug_log_id_check_detects_mismatch():
     assert not _summary_matches_entries(ok + "### BUG-001 - duplicate\n")
     missing = ok.replace("| BUG-001 | a |\n", "| BUG-001 | a |\n| BUG-002 | b |\n")
     assert not _summary_matches_entries(missing)
+
+
+_TEST_REF = re.compile(r"`(?:[\w./-]+\.py::)?(test_\w+)(?:\[[^`\]]*\])?`")
+
+
+def fixed_entry_tests(bug_log_text: str) -> dict[str, set[str]]:
+    """Map each ``fixed`` bug-log entry to the test names in its Fix location.
+
+    A test name is a backticked ``test_x``, ``test_x[id]`` or ``path.py::test_x``;
+    a bare file name such as ``test_x.py`` is not one.
+
+    AFTS: new
+    """
+    found: dict[str, set[str]] = {}
+    for block in re.split(r"^(?=### BUG-)", bug_log_text, flags=re.M):
+        head = re.match(r"### (BUG-\d+)", block)
+        if head is None or not re.search(r"^\*\*Resolution:\*\* fixed\b", block, re.M):
+            continue
+        field = re.search(
+            r"^\*\*Fix location:\*\*(.*?)(?=^\*\*[A-Za-z0-9 ]+:\*\*|\Z)",
+            block,
+            re.M | re.S,
+        )
+        names = _TEST_REF.findall(field.group(1)) if field else []
+        found[head.group(1)] = set(names)
+    return found
+
+
+def _test_function_names() -> set[str]:
+    names: set[str] = set()
+    for path in (REPO_ROOT / "tests").rglob("*.py"):
+        names.update(re.findall(r"^\s*def (test_\w+)\(", path.read_text(), re.M))
+    return names
+
+
+def _unproven_fixed_entries(bug_log_text: str, existing: set[str]) -> list[str]:
+    problems = []
+    for bug, tests in sorted(fixed_entry_tests(bug_log_text).items()):
+        if not tests:
+            problems.append(f"{bug}: Fix location names no test")
+        problems.extend(
+            f"{bug}: {name} is not a test function" for name in sorted(tests - existing)
+        )
+    return problems
+
+
+def test_fixed_bug_entries_name_existing_tests():
+    entries = fixed_entry_tests(BUG_LOG.read_text())
+    assert len(entries) >= 20  # the parser found the entries, not nothing
+    assert _unproven_fixed_entries(BUG_LOG.read_text(), _test_function_names()) == []
+
+
+def test_fixed_entry_check_detects_missing_test():
+    log = (
+        "### BUG-001 - a\n**Resolution:** fixed\n"
+        "**Fix location:** `afts3.x.y`; see `test_x.py`.\n**Test:** `test_x`\n\n"
+        "### BUG-002 - b\n**Resolution:** fixed\n"
+        "**Fix location:** `afts3.x.z`; tests `test_nowhere` and\n"
+        "`test_here[28]`.\n\n"
+        "### BUG-003 - c\n**Resolution:** fixed\n"
+        "**Fix location:** `tests/unit/f.py::test_here`.\n\n"
+        "### BUG-004 - d\n**Resolution:** kept\n**Fix location:** none\n"
+    )
+    assert fixed_entry_tests(log) == {
+        "BUG-001": set(),
+        "BUG-002": {"test_nowhere", "test_here"},
+        "BUG-003": {"test_here"},
+    }
+    assert _unproven_fixed_entries(log, {"test_here"}) == [
+        "BUG-001: Fix location names no test",
+        "BUG-002: test_nowhere is not a test function",
+    ]

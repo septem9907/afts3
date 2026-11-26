@@ -408,9 +408,10 @@ Pandas-3 migrations are logged once as a group entry (`MIG-001`), not as bugs.
 ### 10.1 Format and tooling
 
 - Notebooks stored as `.ipynb` **paired with jupytext `py:percent` files** (`book/**/*.py`); the `.py`
-  file is the reviewed source in git diffs, the `.ipynb` is committed without outputs (stripped by
-  `nbstripout`) so you run them yourself.
-- Executed in CI and locally with `uv run pytest -m notebook` (via `nbmake`), using the packaged data.
+  file is the reviewed source in git diffs, the `.ipynb` is committed without outputs, so you run them yourself.
+  `test_notebooks_have_no_outputs` enforces this, and `jupytext --sync` never writes outputs; there is no
+  git filter and `nbstripout` is not a dependency.
+- Executed in CI and locally with `uv run pytest --nbmake book book/solutions` (via `nbmake`), using the packaged data.
 - Shared helpers in `book/_helpers.py` (plot styling, small display utilities) — no trading logic there;
   trading logic always comes from `afts3` or is written in the notebook as an exercise.
 - Exercises: `TODO` cells followed by an `check_*()` assertion cell from `book/_checks.py` so feedback is
@@ -498,7 +499,7 @@ Pandas-3 migrations are logged once as a group entry (`MIG-001`), not as bugs.
 | Repository contract | schemas, index monotonic, dtypes, round-trip of converter | `unit` |
 | Regression (golden master) | each recipe's positions, returns and stats vs. fixtures from the original code | `regression` |
 | Traceability | chapter map completeness, docstring references, import-layer rules | `unit` |
-| Notebooks | every notebook and solution executes | `notebook` |
+| Notebooks | every notebook and solution executes (`uv run pytest --nbmake book book/solutions`) | none (a path-based run) |
 | CLI smoke | `afts3 chapters`, `afts3 chapter 1`, `afts3 backtest examples/configs/ch11_*.yaml` | `integration` |
 
 ### 11.2 Golden masters
@@ -517,15 +518,16 @@ Pandas-3 migrations are logged once as a group entry (`MIG-001`), not as bugs.
 
 ### 11.3 Definition of done for v3.0
 
-All success criteria in I§6, plus: CI workflow (`.github/workflows/ci.yml`: lint, unit, regression,
-notebooks) green — run locally with `uv run` until a GitHub remote exists.
+All success criteria in I§6, plus: CI workflow (`.github/workflows/ci.yml`: jobs `lint`, `test` (unit and regression)
+and `book` (notebooks); `test_ci_runs_the_documented_commands` pins it to `AGENTS.md`) green — run locally with `uv run` until a GitHub remote exists.
 
 ## 12. Tooling
 
 - `pyproject.toml`: `uv_build` backend; script entry `afts3 = "afts3.cli:main"`.
-- Runtime deps: NFR-01. Dev group: pytest, pytest-cov, nbmake, jupyterlab, jupytext, nbstripout, black,
+- Runtime deps: NFR-01. Dev group: pytest, pytest-cov, nbmake, jupyterlab, jupytext, black,
   isort, ruff.
-- pytest markers: `unit`, `regression`, `integration`, `notebook`; default run excludes `notebook`.
+- pytest markers: `unit`, `regression`, `integration`. Notebooks are not a marker: the default run covers `tests`, and
+  `uv run pytest --nbmake book book/solutions` executes the book.
 - `AGENTS.md` in the repo (with `CLAUDE.md` importing it) records commands, conventions, layering rules,
   the bug-log and chapter-map workflow.
 
