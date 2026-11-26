@@ -21,8 +21,8 @@ portfolio     constants, instruments, analytics, risk, forecasts, timeseries
 trading       constants, instruments, analytics, risk, forecasts, timeseries
 config        constants, instruments, forecasts, trading, timeseries
 reporting     constants, analytics, timeseries
-backtest      every package above except reporting, and config
-chapters      every package above, including config and reporting
+backtest      every package above except reporting (config included)
+chapters      every package above (backtest, config and reporting included)
 cli           anything
 ```
 
