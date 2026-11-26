@@ -79,7 +79,7 @@ _checks.check_close(n_opposite, int((np.sign(_lib_returns) * np.sign(_lib_change
 # Use the carry tables of the first and second series on **2015-03-04** (printed below). Compute **by hand**:
 #
 # - `carry_c2_alone`: the annualised carry of `VIX_C2` alone (price minus carry, over the distance in years from its price contract to its carry contract);
-# - `carry_vix12`: the annualised carry of the spread VIX12 ($-1\times$ the second series $+1\times$ the first), with the base's contract spacing.
+# - `carry_vix12`: the annualised carry of the spread VIX12 ($-1\times$ the second series $+1\times$ the first), with the base's contract spacing (here every series has the same spacing, NOTE-028, so the base's is also C2's).
 #
 # The helper `contract_year_fraction` turns a contract id such as `20150300` into years.
 

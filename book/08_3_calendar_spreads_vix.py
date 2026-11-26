@@ -83,7 +83,6 @@ _helpers.setup_plotting()
 # The spread's price is therefore **the first price minus the second**. When the curve slopes up the second is dearer than the first and the spread is **negative**. We now count how often.
 
 # %%
-import sys
 import time
 from pathlib import Path
 
@@ -105,10 +104,16 @@ from afts3.risk.sizing import average_position
 from afts3.risk.volatility import blended_vol, percentage_returns
 
 REPO_ROOT = Path(afts3.__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO_ROOT))
-from tools.golden.fixture_io import read_fixture  # noqa: E402
-
 GOLDEN = REPO_ROOT / "tests" / "fixtures" / "golden"
+HAVE_GOLDEN = all((GOLDEN / name).exists() for name in ("30", "30@BUG-004", "30-spread", "30-spread@BUG-004+BUG-032"))
+if not HAVE_GOLDEN:
+    print("golden masters not found in this checkout: the comparisons with the original's outputs are skipped")
+
+
+def golden_series(recipe: str, name: str) -> pd.Series:
+    """One series of a golden master of the original script (a parquet file with `date` and `value`)."""
+    return pd.read_parquet(GOLDEN / recipe / f"{name}.parquet").set_index("date")["value"]
+
 
 repo = ParquetRepository()
 catalogue = repo.catalogue()
@@ -139,6 +144,8 @@ contango_all = float(((current["VIX_C2"] > current["VIX_C1"]) & (current["VIX_C3
 gap_c2_c1 = current["VIX_C2"] - current["VIX_C1"]
 print(f"days with a current price on all three series: {len(current)} (from {current.index[0].date()} to {current.index[-1].date()})")
 print(f"share of days with C2 above C1: {contango_c2_c1:.3f} | with C3 above C2: {contango_c3_c2:.3f} | with both: {contango_all:.3f}")
+equal_days = int((current["VIX_C2"] == current["VIX_C1"]).sum())
+print(f"days with C2 exactly equal to C1: {equal_days} | share with C2 at or above C1: {float((current['VIX_C2'] >= current['VIX_C1']).mean()):.3f}")
 print(f"C2 minus C1 in index points: mean {gap_c2_c1.mean():.2f}, median {gap_c2_c1.median():.2f}, smallest {gap_c2_c1.min():.2f}, largest {gap_c2_c1.max():.2f}")
 
 fig, axes = plt.subplots(2, 1, sharex=True, figsize=(9, 6))
@@ -154,7 +161,7 @@ plt.show()
 # %% [markdown]
 # **Read the output.** On most days the second series is dearer than the first, and the third than the second: the curve slopes up most of the time (the shares above). The days when it does not are the plot's dips below
 # zero in the lower panel; one plausible reading is that they are episodes of market stress, which this notebook does not test. All of it describes this sample; it is not a promise about the next one. Two things follow for a trader.
-# **Carry:** a long position in a VIX future sits in contango and loses carry; the spread of 08.1's construction, short the dearer second series, is on the other side of it. We compute that carry below.
+# **Carry:** a long position in a single VIX future sits in contango and loses carry. The spread's carry is a different matter: its sign depends on the curve's **bend**, not only its slope (the maths below, Exercise 2, and the share of days with positive spread carry printed just above the next table).
 # **A price that crosses zero:** the spread price is the first series minus the second, so it is at or below zero exactly when the second is at or above the first.
 #
 # ### How often is the synthetic price at or below zero?
@@ -192,13 +199,14 @@ for label, frame in {"VIX12": vix12, "VIX123": vix123, **bonds}.items():
         "smallest current price": float(cur.min()),
     }
 sign_table = pd.DataFrame(sign_table).T
+spread_carry = annualised_carry(synthetic_carry({c: carry_tables[c] for c in VIX_CODES[:2]}, PAIRS12, vix12.index, code="VIX12")).dropna()
+print(f"annualised carry of VIX12 on {len(spread_carry)} dates: positive on {float((spread_carry > 0).mean()):.3f} of them, negative on {float((spread_carry < 0).mean()):.3f}")
 sign_table.round(3)
 
 # %% [markdown]
 # **Read the table.** The two VIX synthetics have a current price at or below zero on most of their dates, and the smallest value is a negative number; the bond spreads of the earlier notebooks never get there (their smallest
 # current price is far above zero). The back-adjusted price is at or below zero on fewer dates than the current price (the two columns): back-adjustment (00.2) shifts older prices by the roll gaps, so the two prices of one synthetic can sit on different sides of zero.
-# The VIX12 share of days at or below zero is the same event as "the second series at or above the first", so it is close to, but not exactly, the contango share printed above (the sample differs: the contango shares use the days where all three series
-# have a price, the synthetic keeps a day when only the current price of a leg is forward-filled onto it).
+# The VIX12 share of days at or below zero is the same event as "the second series at or above the first", so its share is close to the "at or above" share printed above (not the strict "above" share; the two are computed on slightly different day counts, both printed): the difference between the two is the days on which the two series are exactly equal (the printed count), where the spread's price is exactly zero.
 #
 # **Why this matters for volatility.** A **percentage return** divides the day's price change by the previous *current* price (00.2). When that price is near zero the return is enormous, when it is exactly zero the return is infinite,
 # and when it is negative the return has the **opposite sign** to the price change. Toy example, with invented prices that cross zero:
@@ -276,7 +284,7 @@ _checks.check_close(n_opposite, int((np.sign(_lib_returns) * np.sign(_lib_change
 # Use the carry tables of the first and second series on **2015-03-04** (printed below). Compute **by hand**:
 #
 # - `carry_c2_alone`: the annualised carry of `VIX_C2` alone (price minus carry, over the distance in years from its price contract to its carry contract);
-# - `carry_vix12`: the annualised carry of the spread VIX12 ($-1\times$ the second series $+1\times$ the first), with the base's contract spacing.
+# - `carry_vix12`: the annualised carry of the spread VIX12 ($-1\times$ the second series $+1\times$ the first), with the base's contract spacing (here every series has the same spacing, NOTE-028, so the base's is also C2's).
 #
 # The helper `contract_year_fraction` turns a contract id such as `20150300` into years.
 
@@ -358,24 +366,27 @@ bug032.round(3)
 
 # %% [markdown]
 # **Read the table.** With percentage returns the estimate exists on most dates but the **average position exists only on dates where the current price is above zero**: the package's `average_position` leaves a day empty
-# where the volatility in price points would be zero or negative (a guard the original does not have). The two settings give very different sizes (compare the median and the largest). With price differences
+# where the volatility in price points would be zero or negative (a guard the original does not have). The two settings give different sizes: the medians differ a good deal, the largest values are similar (the table). With price differences
 # the average position exists on every date with a volatility estimate. The simple profit and loss (the average position held every day, always long the spread, one day lagged) is a way to **see sizing**, not a strategy:
-# with percentage returns its realised volatility is a large multiple of the target, with price differences it is much smaller (the last two columns). Even the price-difference version is above the target on the common dates; as for the recipes below, we do not explain that.
+# with percentage returns its realised volatility is a large multiple of the target, with price differences it is closer to the target but still above it (the last two columns; on the common dates it is about twice the target). We do not explain that excess, here or for the recipes below.
 #
 # The package refuses the setting. The original does not, and has no guard: it divides by the non-positive number. We read the original's own output, the golden master `30-spread` (the script run as written, from
-# `tests/fixtures/golden`, read with `tools/golden/fixture_io.read_fixture`), and check that our percentage-volatility series is **the original's**.
+# `tests/fixtures/golden`, read straight from its parquet files), and check that our percentage-volatility series is **the original's**.
 
 # %%
-golden_as_written = read_fixture(GOLDEN, "30-spread")
-golden_vol = golden_as_written.series("vol__VIX12")
-golden_avg = golden_as_written.series("average_position__VIX12")
-golden_ret = golden_as_written.series("perc_return__VIX12").dropna()
-joined = pd.concat([golden_vol, vol_perc.values], axis=1, keys=["golden", "ours"]).dropna()
-max_gap = float((joined["golden"] - joined["ours"]).abs().max())
-assert max_gap < 1e-6, max_gap
-print(f"the original's percentage-return vol equals blended_vol(use_perc_returns=True): asserted on {len(joined)} dates, largest gap {max_gap:.1e}")
-print("the original's average position, as written: negative on", int((golden_avg < 0).sum()), "dates, infinite on", int(np.isinf(golden_avg).sum()), "dates, of", len(golden_avg))
-print(f"the original's realised ann. std of the returns, as written: {golden_ret.std() * np.sqrt(BUSINESS_DAYS_IN_YEAR):.3f} (target {config_spread.risk_target})")
+if HAVE_GOLDEN:
+    golden_vol = golden_series("30-spread", "vol__VIX12")
+    golden_avg = golden_series("30-spread", "average_position__VIX12")
+    golden_ret = golden_series("30-spread", "perc_return__VIX12").dropna()
+    joined = pd.concat([golden_vol, vol_perc.values], axis=1, keys=["golden", "ours"]).dropna()
+    max_gap = float((joined["golden"] - joined["ours"]).abs().max())
+    assert max_gap < 1e-6, max_gap
+    print(f"the original's percentage-return vol equals blended_vol(use_perc_returns=True): asserted on {len(joined)} dates, largest gap {max_gap:.1e}")
+    print("the original's average position, as written, on its", len(golden_avg), "rows (the base's calendar, longer than the synthetic's):")
+    print("  negative on", int((golden_avg < 0).sum()), "rows, infinite on", int(np.isinf(golden_avg).sum()), "rows; rows on the synthetic's own dates:", int(golden_avg.index.isin(vix12.index).sum()))
+    print(f"the original's realised ann. std of the returns, as written: {golden_ret.std() * np.sqrt(BUSINESS_DAYS_IN_YEAR):.3f} (target {config_spread.risk_target})")
+else:
+    print("golden master not found in this checkout; skipping")
 
 # %% [markdown]
 # **What was measured.** The original's volatility series is what `blended_vol` gives on percentage returns, so we are looking at its estimate. Its average position, as written, is negative on many dates (the current price is negative there, so the
@@ -400,7 +411,9 @@ print(f"run time of the two recipes: {elapsed:.1f} s")
 
 # the port against the original's fixture with BUG-004 (and BUG-032) fixed, on the dates both have
 for recipe, label, code, net in (("30@BUG-004", "30", "VIX123", net30), ("30-spread@BUG-004+BUG-032", "30-spread", "VIX12", net12)):
-    gold = read_fixture(GOLDEN, recipe).series(f"perc_return__{code}").dropna()
+    if not HAVE_GOLDEN:
+        break
+    gold = golden_series(recipe, f"perc_return__{code}").dropna()
     shared = gold.index.intersection(net.index)
     gap = float((gold.loc[shared] - net.loc[shared]).abs().max())
     assert gap < 1e-6, (recipe, gap)
@@ -409,7 +422,9 @@ for recipe, label, code, net in (("30@BUG-004", "30", "VIX123", net30), ("30-spr
 fixture_rows = {}
 for recipe, label in (("30", "VIX123, as written"), ("30@BUG-004", "VIX123, BUG-004 fixed"), ("30-spread", "VIX12, as written"), ("30-spread@BUG-004+BUG-032", "VIX12, BUG-004 and BUG-032 fixed")):
     code = "VIX123" if recipe.startswith("30@") or recipe == "30" else "VIX12"
-    ret = read_fixture(GOLDEN, recipe).series(f"perc_return__{code}").dropna()
+    if not HAVE_GOLDEN:
+        break
+    ret = golden_series(recipe, f"perc_return__{code}").dropna()
     fixture_rows[label] = {
         "return days": len(ret),
         "sum of daily returns": float(ret.sum()),
@@ -417,7 +432,8 @@ for recipe, label in (("30", "VIX123, as written"), ("30@BUG-004", "VIX123, BUG-
         "realised ann. std": calculate_stats(ret)["ann_std"],
     }
 fixtures = pd.DataFrame(fixture_rows).T
-fixtures["realised std / target"] = fixtures["realised ann. std"] / config_spread.risk_target
+if HAVE_GOLDEN:
+    fixtures["realised std / target"] = fixtures["realised ann. std"] / config_spread.risk_target
 fixtures.round(3)
 
 # %% [markdown]
@@ -435,7 +451,10 @@ fixtures.round(3)
 # %%
 legacy = REPO_ROOT / "legacy" / "afts_original"
 for file, line in (("chapter30.py", 48), ("chapter28.py", 119)):
-    print(f"{file}:{line}:", (legacy / file).read_text().splitlines()[line - 1].strip())
+    if (legacy / file).exists():
+        print(f"{file}:{line}:", (legacy / file).read_text().splitlines()[line - 1].strip())
+    else:
+        print(f"{file} not found in this checkout; skipping")
 print("\nthe package reads the multiplier from the catalogue for every series:", {c: catalogue.get(c).multiplier for c in VIX_CODES}, "| the synthetic's multiplier:", inputs12.multiplier)
 
 # %% [markdown]
@@ -492,7 +511,7 @@ vix_table = pd.DataFrame({"30 (VIX123)": row30, "30-spread (VIX12)": row12}).T
 vix_table.drop(columns=["first return"]).round(3)
 
 # %% [markdown]
-# **Read the table.** Both Sharpe ratios are positive and small, and each is only a little more than one of its own standard errors from zero or less (a Sharpe ratio of the size of its standard error cannot be told
+# **Read the table.** Both Sharpe ratios are positive and small, and each is within about one and a third of its own standard errors of zero (the "Sharpe ratio / standard error" column; a Sharpe ratio of the size of its standard error cannot be told
 # apart from a run of luck). Both realised volatilities are **above** the target, VIX12 the more so, with BUG-032 fixed. Gross is above net by the annual cost drag, and for VIX123 the costs take roughly half of the gross Sharpe ratio (the two Sharpe columns): a position in a small-volatility spread is a large number of
 # contracts (08.2's lesson on a quiet price), and each wobble of the forecast moves many of them. One instrument, a few thousand days: this describes what these rules did to this history, not what they would do.
 
@@ -605,8 +624,8 @@ print("recipes whose net Sharpe ratio is within one approximate standard error o
 # - Recipe 28 has a **negative** net Sharpe ratio, the only one of the four, and its gross Sharpe ratio is also below zero: the loss is not the costs. The three others have small positive net Sharpe ratios.
 # - Every recipe ends with a realised volatility **above** the 0.10 target (the "realised std / target" column and the list above). Recipe 30-spread is furthest above it, and it is the one that had BUG-032; with the bug fixed the
 #   realised volatility is no longer a large multiple of the target, but it is still above it, and **why is not known** (it was not isolated).
-# - Every Sharpe ratio of the four is small against its approximate standard error (the "Sharpe ratio / standard error" column, the last list above and the figure's bars): recipe 28's negative figure included, so even its loss is only about as far from zero as luck
-#   could take it, although it is the one that 08.1 showed to lose on its legs' comparison. With one instrument and a few thousand days, a Sharpe ratio of this size is not distinguishable from no edge.
+# - Three of the four net Sharpe ratios (recipes 28, 29 and 30) are within one approximate standard error of zero, and recipe 30-spread is a little beyond one (the "Sharpe ratio / standard error" column, the printed list above and the figure's bars). With one
+#   instrument and a few thousand days, none of the four is distinguishable from no edge, recipe 28's loss included.
 # - Costs differ a great deal between the recipes (the "annual cost drag", "trade days" and "contracts traded" columns, and the gap between the gross and net Sharpe ratios): they take most of the gross Sharpe ratio of recipe 30 and little of recipe 28's. The cost per contract is each script's literal.
 # - The ratios and the costs of each recipe are the original's literals, and the scripts do not say how they were chosen (checked in the files); this part did not search for better ones.
 #
@@ -614,7 +633,7 @@ print("recipes whose net Sharpe ratio is within one approximate standard error o
 #
 # - The loss of recipe 28 is a loss of these rules on this pair in this history; 08.1 found that the same rules on the legs alone earned a positive Sharpe ratio on the same days, and one reading (08.1) is that the legs' result came from the
 #   direction of rates, which a spread removes. That was not tested, and the comparison was not extended to the other recipes.
-# - A realised volatility above the target may come from a volatility estimate that lags, from forecasts that are largest when volatility is rising, or from the buffering; no test here separates them.
+# - A realised volatility above the target stands between three things the bug log names: the volatility estimate, the buffering and the equal-weight combination of forecasts. None was isolated, here or in the bug log.
 #
 # **Not shown by any table here.** Nothing estimates what these recipes would do on other instruments, other years or with real fills and real spreads; the cost per contract of a synthetic is a stated assumption, and a real spread trade
 # pays the costs of each leg; and no number in this part is evidence that any version **would** make money. The method lessons of Part VIII:
@@ -623,7 +642,7 @@ print("recipes whose net Sharpe ratio is within one approximate standard error o
 # 2. Ratios are in **price points**; the contracts per leg need the multipliers (NOTE-027).
 # 3. A synthetic can be at or below zero; use **price-difference volatility**, never percentage returns, for it (BUG-032).
 # 4. Read the realised volatility beside the return: a positive result from a position that ran far above its risk target is a warning, not a success.
-# 5. Do not choose a ratio on the data you test on, and put every Sharpe ratio next to its standard error.
+# 5. A ratio chosen on the data it is tested on will flatter it; put every Sharpe ratio next to its standard error.
 # 6. Paper trade anything you build before risking money; none of this is a recommendation.
 
 # %% [markdown]
@@ -643,7 +662,7 @@ print("recipes whose net Sharpe ratio is within one approximate standard error o
 #
 # - The **VIX** futures curve slopes up on most days of this data (**contango**), so a **calendar spread** (short the second series, long the first) has a **current price at or below zero** on most of its dates; the bond spreads of 08.1 and 08.2 never do.
 # - A **percentage return** of such a price is infinite when the previous price is zero and has the wrong sign when it is negative; sizing from it gives a position that changes sign (BUG-032). A synthetic needs **price-difference volatility**, and the config requires it.
-# - Shown both ways: percentage volatility leaves an average position only on positive-price days in the package (the original, unguarded, has negative and infinite ones), and a simple profit and loss sized that way runs far from the risk target; price differences keep it near it.
+# - Shown both ways: percentage volatility leaves an average position only on positive-price days in the package (the original, unguarded, has negative and infinite ones), and a simple profit and loss sized that way runs at a large multiple of the risk target; with price differences it is closer to the target but still above it.
 # - As written, recipe 30-spread's realised volatility was a large multiple of the target; fixed, it is much closer but still **above** the target, and the reason is not known.
 # - **BUG-008** (`edollar3`) is a typo with no effect: only the base's multiplier is read.
 # - The **annualised carry** of a calendar spread is a difference of two gaps in the curve, divided by the base's contract spacing (negative here, the carry contract is the month before).
