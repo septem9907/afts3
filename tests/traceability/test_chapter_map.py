@@ -50,7 +50,6 @@ def test_new_locations_import():
                 resolve_dotted(r.new)
 
 
-@pytest.mark.xfail(strict=True, reason="all originals are ported in M7")
 def test_all_files_ported():
     assert parse(CHAPTER_MAP).not_yet_ported == []
 

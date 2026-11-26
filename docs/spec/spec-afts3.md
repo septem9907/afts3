@@ -378,7 +378,7 @@ Initial entries to confirm (from intent and design study):
 | `ewm(30)` in `chapter16.py:150` | comment states "EWMA span=30" | fix to `span=30` |
 | `ewm(5)` in `chapter15.py:62` and `chapter26.py:471` | unnamed parameter; check the book's stated smoothing | confirm against book; fix or mark open |
 | Seasonal adjustment in `chapter15.py` is forward-looking | comment in code | keep as teaching example; add `lookahead=False` variant |
-| `chapter30.py` multipliers contain `edollar3` alongside `vix1`, `vix2` | instruments used are vix1–3 | confirm by running; fix to `vix3` if it is used |
+| `chapter30.py` multipliers contain `edollar3` alongside `vix1`, `vix2` | instruments used are vix1–3 | confirmed by running: harmless typo, because only the base's multiplier is read; fixed (no effect on results): the port reads every multiplier from the catalogue (`VIX_C1..C3` resolve to `VIX`, 1000) |
 
 Pandas-3 migrations are logged once as a group entry (`MIG-001`), not as bugs.
 
@@ -537,7 +537,7 @@ notebooks) green — run locally with `uv run` until a GitHub remote exists.
 | C2 | **Look-ahead in cost deflation.** Historical costs are scaled by `vol_t / vol_last` (uses the final value). This is the book's deliberate method (costs assumed proportional to vol), not a bug, but it is future information. | Keep as default, explain in notebook 03.2, offer a non-look-ahead option; log as *kept as-is* entry. |
 | C3 | **Fractional vs. rounded positions.** Before buffering is introduced (ch2–7), P&L uses unrounded positions while costs use rounded trades; from ch8 the buffer rounds positions to whole contracts. Faithful to the original, but inconsistent for a small-capital learner. | Keep for regression parity; add `round_positions: bool` (default false) and discuss in 06.1. **Status: done (M4):** `round_positions` rounds every method's held positions after management; the default keeps the original's behaviour. |
 | C4 | **pysystemtrade incompatibility.** It pins pandas 2.1.3. | Out of scope; only data/code alignment (§4.2) now. |
-| C5 | **VIX series.** `vix1/2/3` are first/second/third contract series of one instrument, not separate instruments. | Model as instrument `VIX` with series `C1..C3` in file names (`vix_c1.parquet` …); confirm. |
+| C5 | **VIX series.** `vix1/2/3` are first/second/third contract series of one instrument, not separate instruments. | Model as instrument `VIX` with series `C1..C3` in file names (`vix_c1.parquet` …); confirm. **Status: confirmed by use:** recipes `30` and `30-spread` read `VIX_C1..C3`, which resolve to the catalogue's `VIX` (multiplier 1000). |
 | C6 | **Golden masters depend on an older pandas.** Numerics can differ slightly between pandas 2.x and 3.x. | Tolerances per test, documented; fixtures generated once and committed. |
 | C7 | **Book size.** 46 notebooks is large. | Write them alongside each build milestone (§14), not at the end. |
 | C8 | **Slow Python loops** in dynamic optimisation and the hourly simulator. | Accept for v3.0 (correctness first); measure; vectorise later if needed. |

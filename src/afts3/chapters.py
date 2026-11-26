@@ -516,6 +516,22 @@ def _run_chapter29(repo: MarketDataRepository) -> ChapterResult:
     return _run_synthetic("ch29_triplet_bonds.yaml", repo)
 
 
+def _run_chapter30(repo: MarketDataRepository) -> ChapterResult:
+    """Calendar spread triplet: the VIX second series against the first and third.
+
+    AFTS: ch30 · original: chapter30 (``__main__``, triplet)
+    """
+    return _run_synthetic("ch30_calendar_vix.yaml", repo)
+
+
+def _run_chapter30_spread(repo: MarketDataRepository) -> ChapterResult:
+    """Calendar spread: the VIX second series against the first (BUG-032 fixed).
+
+    AFTS: ch30 · original: chapter30 (``__main__``, spread)
+    """
+    return _run_synthetic("ch30_calendar_vix_spread.yaml", repo)
+
+
 def _run_dynamic(config_name: str, repo: MarketDataRepository) -> ChapterResult:
     """Dynamically optimised positions and the unrounded comparison run.
 
@@ -691,6 +707,22 @@ RECIPES["29"] = Recipe(
     ("chapter29.py", "chapter28.py"),
     None,
     _run_chapter29,
+)
+RECIPES["30"] = Recipe(
+    "30",
+    "Calendar spread triplet: VIX",
+    30,
+    ("chapter30.py", "chapter28.py"),
+    None,
+    _run_chapter30,
+)
+RECIPES["30-spread"] = Recipe(
+    "30-spread",
+    "Calendar spread: VIX",
+    30,
+    ("chapter30.py", "chapter28.py"),
+    None,
+    _run_chapter30_spread,
 )
 RECIPES["tactic4"] = Recipe(
     "tactic4",

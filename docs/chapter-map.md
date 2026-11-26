@@ -524,6 +524,13 @@ Recipe `tactic4` (a runner: the chapter 11 backtest of SP500 and US10, plus port
 | original | new | change | notes |
 |---|---|---|---|
 
+## chapter30.py
+
+Recipes `30` and `30-spread` (`examples/configs/ch30_calendar_vix.yaml`, `examples/configs/ch30_calendar_vix_spread.yaml`): the VIX calendar spread triplet (-1 `VIX_C2`, +0.5 `VIX_C1`, +0.5 `VIX_C3`, from 2008) and the spread (-1 `VIX_C2`, +1 `VIX_C1`). The script has no top-level function, class or constant: its `__main__` runs two backtests, the recipe runners `afts3.chapters._run_chapter30` and `afts3.chapters._run_chapter30_spread` (synthetics from the same config section as recipe `28`, built with `transform_into_RV_prices`' port), hence the empty table. BUG-008: the original's `edollar3` multiplier key is a typo that is never read; the port takes every multiplier from the catalogue. BUG-032: the spread block of the original omits `use_perc_returns=False`; the port requires price-difference vol for a synthetic. The module docstring says "Chapter twenty nine", a slip for chapter thirty.
+
+| original | new | change | notes |
+|---|---|---|---|
+
 ## Reverse index (new module to chapters)
 
 Which original files each new module serves, for going from the new code back to the book. Not a per-file section; `tests/traceability/test_chapter_map.py` checks it against the per-file sections.
@@ -571,4 +578,4 @@ Which original files each new module serves, for going from the new code back to
 
 ## Not yet ported
 
-- chapter30.py
+None: every original script has a section above.

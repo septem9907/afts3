@@ -1,0 +1,25 @@
+name: ch30_calendar_vix_spread
+afts_chapter: 30
+original: chapter30.py
+capital: 2_000_000
+risk_target: 0.10
+idm: 1.0
+instruments:
+  VIX12: {weight: 1.0, cost_per_contract: 30}
+synthetic:
+  # price points: -1 second and +1 first VIX series
+  VIX12:
+    components:
+      - {code: VIX_C2, ratio: -1}
+      - {code: VIX_C1, ratio: 1}
+vol: {use_perc_returns: false}  # BUG-032: the original's spread block lost this line
+rules:
+  - {rule: carry, span: 5}
+  - {rule: carry, span: 20}
+  - {rule: carry, span: 60}
+  - {rule: carry, span: 120}
+  - {rule: ewmac, fast_span: 16}
+  - {rule: ewmac, fast_span: 32}
+  - {rule: ewmac, fast_span: 64}
+fdm: auto
+position_management: {method: buffering, buffer_fraction: 0.1}
