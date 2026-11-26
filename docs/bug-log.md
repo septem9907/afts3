@@ -743,7 +743,7 @@ on gives 1.27 for six rules.
 **Intended behaviour:** Not stated; the book describes ratios in price units.
 **Root cause:** Method choice; the name is a slip.
 **Resolution:** kept (the port names synthetics by their components, base first: `US10_US5`, `US5_US2_US10`)
-**Fix location:** `afts3.backtest.synthetic.synthetic_instrument` (docstring and description list the ratios); test in `tests/unit/test_synthetic.py`.
+**Fix location:** `afts3.backtest.synthetic.synthetic_instrument` (docstring and description list the ratios); test `test_instrument_from_base` in `tests/unit/test_synthetic.py`.
 **Effect on results:** None. Multipliers (US10 1000, US5 1000, US2 2000) are those of the `multipliers` dicts of the scripts (`chapter28.py:136`, `chapter29.py:48`).
 
 ### NOTE-028 - dates and carry of a synthetic instrument

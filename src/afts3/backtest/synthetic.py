@@ -1,0 +1,230 @@
+"""Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.
+
+Synthetic relative-value instruments (spreads and triplets): weighted sums of the
+components' prices and carry, as ``chapter28.transform_into_RV_prices`` builds them.
+Pure functions: plain series, frames and ``Instrument`` records, no repository.
+"""  # noqa: E501
+
+import math
+from collections.abc import Mapping, Sequence
+
+import numpy as np
+import pandas as pd
+
+from afts3.instruments import Instrument
+from afts3.timeseries import align_to_index
+
+_CARRY_COLUMNS = ("price", "carry")
+_CONTRACT_COLUMNS = ("price_contract", "carry_contract")
+
+
+def _check_definition(code: str, codes: Sequence[str], ratios: Sequence[float]) -> None:
+    if len(codes) < 2:
+        raise ValueError(
+            f"synthetic {code!r} needs at least two components, got {len(codes)}"
+        )
+    repeated = sorted({c for c in codes if list(codes).count(c) > 1})
+    if repeated:
+        raise ValueError(f"synthetic {code!r} repeats component(s) {repeated}")
+    for c, r in zip(codes, ratios, strict=True):
+        if not math.isfinite(r) or r == 0:
+            raise ValueError(
+                f"synthetic {code!r}: ratio of {c!r} must be finite and non-zero, "
+                f"got {r!r}"
+            )
+
+
+def _split(components: Sequence[tuple[str, float]]) -> tuple[list[str], list[float]]:
+    return [c for c, _ in components], [float(r) for _, r in components]
+
+
+def _check_index(code: str, name: str, index: pd.Index, what: str) -> None:
+    if not index.is_unique or not index.is_monotonic_increasing:
+        raise ValueError(
+            f"synthetic {code!r}: {what} of {name!r} must have a sorted, "
+            "duplicate-free index"
+        )
+
+
+def _check_finite(code: str, name: str, series: pd.Series, what: str) -> None:
+    bad = np.isinf(series.to_numpy(dtype=float, na_value=np.nan))
+    if bad.any():
+        date = series.index[int(np.argmax(bad))]
+        raise ValueError(
+            f"synthetic {code!r}: {what} of {name!r} is infinite on {date}"
+        )
+
+
+def _fetch(
+    code: str, mapping: Mapping[str, object], name: str, what: str
+) -> pd.Series | pd.DataFrame:
+    if name not in mapping:
+        raise ValueError(f"synthetic {code!r}: component {name!r} has no {what}")
+    return mapping[name]  # type: ignore[return-value]
+
+
+def _weighted_sum(legs: Sequence[pd.Series], ratios: Sequence[float]) -> pd.Series:
+    """Sum of ratio x leg on the union of dates; NaN where any leg is missing."""
+    frame = pd.concat([s * r for s, r in zip(legs, ratios, strict=True)], axis=1)
+    return frame.sum(axis=1, skipna=False).dropna()
+
+
+def _span(s: pd.Series) -> str:
+    s = s.dropna()
+    return f"{s.index[0]}..{s.index[-1]}" if len(s) else "no data"
+
+
+def synthetic_prices(
+    adjusted: Mapping[str, pd.Series],
+    current: Mapping[str, pd.Series],
+    components: Sequence[tuple[str, float]],
+    start: pd.Timestamp | None = None,
+    *,
+    code: str = "synthetic",
+) -> pd.DataFrame:
+    """Weighted sum of component prices as columns ``adjusted`` and ``current``.
+
+    ``components`` are ``(code, ratio)`` pairs, base first; ratios are in price
+    points. ``adjusted`` is the sum of ratio x adjusted price from ``start`` on,
+    kept only on dates where every component has a price (no component is
+    forward-filled into the sum). ``current`` is the same sum over all dates (it
+    is not cut at ``start``), incomplete dates dropped, then aligned onto the
+    adjusted index with a forward fill. Prices at or below zero are allowed.
+    ``ValueError`` (naming ``code`` and the component or date) for fewer than two
+    components, a repeated code, a zero or non-finite ratio, a component missing
+    from the mappings, an unsorted or duplicated index, an infinite price, no
+    common date, or a constant adjusted price (legs that cancel exactly).
+
+    AFTS: ch28 · original: chapter28.transform_into_RV_prices
+    """
+    codes, ratios = _split(components)
+    _check_definition(code, codes, ratios)
+    adj_legs, cur_legs = [], []
+    for name in codes:
+        adj = _fetch(code, adjusted, name, "adjusted price")
+        cur = _fetch(code, current, name, "current price")
+        for s, what in ((adj, "adjusted price"), (cur, "current price")):
+            _check_index(code, name, s.index, what)
+            _check_finite(code, name, s, what)
+        adj_legs.append(adj if start is None else adj.loc[start:])
+        cur_legs.append(cur)
+    new_adj = _weighted_sum(adj_legs, ratios)
+    if new_adj.empty:
+        spans = "; ".join(
+            f"{n}: {_span(s)}" for n, s in zip(codes, adj_legs, strict=True)
+        )
+        raise ValueError(
+            f"synthetic {code!r}: components have no common date with a price "
+            f"({spans})"
+        )
+    if (new_adj == new_adj.iloc[0]).all():
+        raise ValueError(
+            f"synthetic {code!r}: adjusted price is constant ({new_adj.iloc[0]}); "
+            "the legs cancel exactly"
+        )
+    new_cur = align_to_index(_weighted_sum(cur_legs, ratios), new_adj.index)
+    return pd.DataFrame({"adjusted": new_adj, "current": new_cur})
+
+
+def synthetic_carry(
+    carry: Mapping[str, pd.DataFrame],
+    components: Sequence[tuple[str, float]],
+    index: pd.Index,
+    *,
+    code: str = "synthetic",
+) -> pd.DataFrame:
+    """Weighted sum of component carry frames, aligned onto ``index``.
+
+    Columns ``price`` and ``carry`` are the sums of ratio x each component's
+    column; ``price_contract`` and ``carry_contract`` (``Int64``) are the base's
+    (first component's). A row exists on the union of the components' carry dates
+    only if every component has ``price`` and ``carry`` and the base has both
+    contracts; incomplete rows are dropped and the last complete row is carried
+    forward onto ``index`` (NaN / ``<NA>`` before the first complete row).
+    ``ValueError`` as for ``synthetic_prices`` (no complete row, an infinite
+    price or carry, an unsorted or duplicated ``index`` or carry index).
+
+    AFTS: ch28 · original: chapter28.transform_into_RV_prices
+    """
+    codes, ratios = _split(components)
+    _check_definition(code, codes, ratios)
+    if not index.is_unique or not index.is_monotonic_increasing:
+        raise ValueError(
+            f"synthetic {code!r}: carry target index must be sorted and "
+            "duplicate-free"
+        )
+    frames = []
+    for name in codes:
+        df = _fetch(code, carry, name, "carry data")
+        _check_index(code, name, df.index, "carry")
+        for col in (*_CARRY_COLUMNS, *(_CONTRACT_COLUMNS if name == codes[0] else ())):
+            if col not in df.columns:
+                raise ValueError(
+                    f"synthetic {code!r}: carry of {name!r} lacks column {col!r}"
+                )
+        for col in _CARRY_COLUMNS:
+            _check_finite(code, name, df[col], f"carry column {col!r}")
+        frames.append(df)
+    base = frames[0]
+    out = pd.DataFrame(
+        {
+            col: pd.concat(
+                [f[col] * r for f, r in zip(frames, ratios, strict=True)], axis=1
+            ).sum(axis=1, skipna=False)
+            for col in _CARRY_COLUMNS
+        }
+    )
+    for col in _CONTRACT_COLUMNS:
+        out[col] = base[col].astype("Int64").reindex(out.index)
+    out = out.dropna()
+    if out.empty:
+        spans = "; ".join(
+            f"{n}: {_span(f['price'] + f['carry'])}"
+            for n, f in zip(codes, frames, strict=True)
+        )
+        raise ValueError(
+            f"synthetic {code!r}: components have no common carry row ({spans})"
+        )
+    return pd.DataFrame({col: align_to_index(out[col], index) for col in out.columns})
+
+
+def synthetic_instrument(
+    code: str, components: Sequence[tuple[Instrument, float]]
+) -> Instrument:
+    """Instrument record of a synthetic: the base's metadata, no costs.
+
+    Takes ``asset_class``, ``region``, ``currency``, ``multiplier`` and
+    ``rolls_per_year`` from the base (first) component; ``description`` lists the
+    ratios (``"Synthetic: -1 x US10 + 1.5 x US5"``). Every other field is
+    ``None``: a base contract's costs, tick and snapshot do not describe the
+    synthetic, so costs must come from the config. Ratios are price points and
+    the synthetic contract has the base's multiplier, so one synthetic contract
+    is ``ratio x M_base / M_i`` contracts of component i (chapter 29: 1.5 US2
+    ratio is 0.75 US2 contracts). ``ValueError`` for a malformed definition or
+    components with different or missing currencies.
+
+    AFTS: ch28 · original: chapter28.transform_into_RV_prices (multiplier and
+    currency of the base, ``chapter28.py:119-120``); NOTE-027
+    """
+    codes = [i.instrument_code for i, _ in components]
+    ratios = [float(r) for _, r in components]
+    _check_definition(code, codes, ratios)
+    currencies = {i.currency for i, _ in components}
+    if None in currencies or len(currencies) != 1:
+        raise ValueError(
+            f"synthetic {code!r}: components need one common, known currency, got "
+            + ", ".join(f"{i.instrument_code}={i.currency}" for i, _ in components)
+        )
+    base = components[0][0]
+    description = "Synthetic: " + " + ".join(
+        f"{r:g} x {c}" for c, r in zip(codes, ratios, strict=True)
+    )
+    return Instrument(
+        instrument_code=code,
+        description=description,
+        asset_class=base.asset_class,
+        region=base.region,
+        currency=base.currency,
+        multiplier=base.multiplier,
+        rolls_per_year=base.rolls_per_year,
+    )
