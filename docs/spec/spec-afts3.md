@@ -334,7 +334,7 @@ takes the base (first) component's multiplier, currency and asset class; it has 
 `cost_per_contract` must be set on its `instruments` entry unless `costs_enabled: false`. A component is a data
 code (`US10`, or a series such as `VIX_C2`, which resolves to the catalogue's `VIX`) and cannot itself be
 synthetic; a synthetic code must not be a catalogue code. A synthetic's price can be at or below zero, so a config that
-uses one must set `vol.use_perc_returns: false` (BUG-032).
+uses one must set `vol.use_perc_returns: false` (BUG-032) and cannot use `dynamic_optimisation`. A universe rule (asset-class or cross-sectional) needs an explicit `asset_classes` entry for the synthetic, so that it does not join its base's class.
 
 Defaults equal the book's values; overrides make experiments in notebooks one-liners with
 `cfg.with_updates(...)` (deep-merge then full re-validation; `model_copy(update=...)` skips validation and

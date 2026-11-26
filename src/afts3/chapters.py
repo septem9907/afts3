@@ -488,6 +488,7 @@ def _run_synthetic(config_name: str, repo: MarketDataRepository) -> ChapterResul
     """
     config = load_config(CONFIG_DIR / config_name)
     result = _chapter_result(run_backtest(config, repo))
+    # a second read and vol estimate, for the built series only: a few seconds
     inputs = prepare_inputs(config, repo)
     outputs = dict(result.outputs)
     for code in config.synthetic:

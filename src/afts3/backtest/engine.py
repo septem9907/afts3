@@ -23,7 +23,7 @@ from afts3.forecasts.combine import combine_forecasts
 from afts3.forecasts.registry import RuleInputs, Universe, get_rule
 from afts3.forecasts.rules.trend import trend_filter_position
 from afts3.forecasts.scaling import get_fdm
-from afts3.instruments import Instrument
+from afts3.instruments import Instrument, InstrumentCatalogue
 from afts3.portfolio.correlation import common_index, covariance_matrices
 from afts3.risk.sizing import average_position, position_from_forecast
 from afts3.risk.volatility import VolEstimate, blended_vol
@@ -95,6 +95,14 @@ def _needs(config: StrategyConfig, need: str) -> bool:
     )
 
 
+def _resolves(catalogue: InstrumentCatalogue, code: str) -> bool:
+    try:
+        catalogue.get(code)
+    except KeyError:
+        return False
+    return True
+
+
 def _carry(
     repo: MarketDataRepository,
     code: str,
@@ -121,12 +129,15 @@ def prepare_inputs(
     """
     catalogue = repo.catalogue()
     available = catalogue.codes()
-    shadowed = [c for c in config.synthetic if c in available]
+    shadowed = [c for c in config.synthetic if _resolves(catalogue, c)]
     if shadowed:
         raise ValueError(
-            f"synthetic code(s) {shadowed} are also instrument catalogue codes; "
-            "choose another name"
+            f"synthetic code(s) {shadowed} are also instrument catalogue codes "
+            "or data series the catalogue resolves; choose another name"
         )
+    for definition in config.synthetic.values():
+        for component, _ in definition.pairs:
+            catalogue.get(component)  # KeyError for an unknown component
     unknown = [
         c
         for c in config.instruments
@@ -228,6 +239,12 @@ def build_universe(
         return None
     classes: dict[str, str] = {}
     for code, item in inputs.items():
+        if code in config.synthetic and code not in config.asset_classes:
+            raise ValueError(
+                f"No asset class for synthetic {code!r}: a universe rule would "
+                "average it into its base's class; set "
+                f"asset_classes: {{{code}: <class>}} in the config"
+            )
         asset_class = config.asset_classes.get(code) or item.instrument.asset_class
         if not asset_class:
             raise ValueError(

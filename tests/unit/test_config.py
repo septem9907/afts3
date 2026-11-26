@@ -300,3 +300,17 @@ def test_synthetic_requires_price_vol():
         **{**SYNTH, "vol": {}, "instruments": {"US10": {"weight": 1}}},
         synthetic=synthetic,
     )
+
+
+def test_dynamic_optimisation_cannot_combine_with_a_synthetic():
+    # M7: one message, not a vol rule that then contradicts BUG-032
+    synthetic = {"US10_US5": {"components": _comp(("US10", -1), ("US5", 1.5))}}
+    with pytest.raises(ValidationError, match="dynamic_optimisation.*synthetic"):
+        StrategyConfig(
+            **{
+                **SYNTH,
+                "instruments": {"US10_US5": {"weight": 0.5}, "US2": {"weight": 0.5}},
+                "position_management": {"method": "dynamic_optimisation"},
+            },
+            synthetic=synthetic,
+        )

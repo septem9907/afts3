@@ -580,13 +580,13 @@ on gives 1.27 for six rules.
 **Effect on results:** None (the port uses the same table).
 
 ### NOTE-011 - original buffers positions on dates without a price
-**Location:** `chapter8.apply_buffering_to_positions` as used by `chapter18.py` and `chapter19.py` `__main__` (and any later universe recipe).
-**Symptom:** The forecast lives on the union of the class members' dates, so the position (forecast x average position) and its buffering run over that union: the buffered position is held on dates where the instrument has no price, and is 0 before its first price (EUROSTX before 2014, US2 before 1982-09).
+**Location:** `chapter8.apply_buffering_to_positions` as used by `chapter18.py` and `chapter19.py` `__main__` (and any later universe recipe); `chapter28.py:120` (the base's FX series, hence the base's price calendar) for recipes 28-29.
+**Symptom:** The forecast lives on the union of the class members' dates, so the position (forecast x average position) and its buffering run over that union: the buffered position is held on dates where the instrument has no price, and is 0 before its first price (EUROSTX before 2014, US2 before 1982-09). Recipes 28-29: positions are sized with the base component's FX series, so `average_position`, `position`, `perc_return` and `buffered_position` live on the base's price calendar, which is longer than the synthetic's (NOTE-028).
 **Intended behaviour:** Not stated; a side effect of the class price's wider index.
 **Root cause:** Index mismatch between the forecast and the instrument's prices; the original multiplies and buffers on whatever index results.
 **Resolution:** deviation (port design)
-**Fix location:** n/a. The engine works on each instrument's own price index (Review Focus: no spurious rows), so `buffered_position` is NaN on unpriced dates. The regression test skips only rows that are NaN and absent from the instrument's price index (`unpriced_rows_ok`, `tests/golden.py`).
-**Effect on results:** None on forecast, position, returns or stats (identical to the golden); only `buffered_position` differs, and only on unpriced dates.
+**Fix location:** n/a. The engine works on each instrument's own price index (Review Focus: no spurious rows), so `buffered_position` is NaN on unpriced dates. The regression tests skip only rows that are NaN and absent from the instrument's price index (`unpriced_rows_ok`, `tests/golden.py`); for recipes 28-29 (`tests/regression/test_recipes_ch28_30.py`) the port's outputs are first reindexed onto the golden's index, after asserting that they have no dates outside it.
+**Effect on results:** None on forecast, position, returns or stats (identical to the golden); only `buffered_position` differs, and only on unpriced dates. Recipes 28-29: the port keeps every output on the synthetic's dates; the golden has NaN on the base-only dates for `average_position`, `position` and `perc_return`, and 0 (before the synthetic starts) or the last value (afterwards) for `buffered_position`.
 
 ### NOTE-012 - synthetic spot drops intervals ending on NaN carry rows
 **Location:** `chapter14.calculate_synthetic_spot` (`chapter14.py:56`); AFTS chapter 14.

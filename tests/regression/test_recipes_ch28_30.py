@@ -39,6 +39,8 @@ def test_recipe_matches_fixed_original(rid):
     outputs = dict(result.outputs)
     for name in ("average_position", "position", "perc_return", "buffered_position"):
         key = f"{name}__{code}"
+        extra = outputs[key].index.difference(golden.series(key).index)
+        assert extra.empty, f"{key}: dates outside the golden index, e.g. {extra[:3]}"
         outputs[key] = outputs[key].reindex(golden.series(key).index)
     assert_matches_golden(
         ChapterResult(outputs, result.stats, result.backtest),

@@ -761,5 +761,64 @@ def test_synthetic_backtest_runs_with_ordinary_instrument():
             },
         }
     )
-    result = run_backtest(cfg, SyntheticRepository())
+    repo = SyntheticRepository()
+    result = run_backtest(cfg, repo)
     assert {"AAA_CCC", "AAA"} <= set(result.instrument_returns.columns)
+    alone = run_backtest(
+        _synth_cfg([("AAA", -1.0), ("CCC", 1.5)]).with_updates(
+            instruments={"AAA": {"weight": 0.5}}
+        ),
+        repo,
+    )
+    pd.testing.assert_series_equal(
+        result.instrument_returns["AAA"].dropna(),
+        alone.instrument_returns["AAA"].dropna(),
+    )
+
+
+def test_universe_rule_needs_explicit_class_for_a_synthetic(temp_rule):
+    # I1: a synthetic must not join its base's asset class by default
+    temp_rule("_test_peers", lambda inputs: inputs.adjusted_price, needs=("universe",))
+    repo = SyntheticRepository()
+    base = _synth_cfg([("AAA", -1.0), ("CCC", 1.5)], forecast_mode="rules").model_dump()
+    cfg = StrategyConfig.model_validate(
+        {
+            **base,
+            "rules": [{"rule": "_test_peers"}],
+            "fdm": 1.0,
+            "instruments": {
+                "AAA_CCC": {"weight": 0.5, "cost_per_contract": 1.5},
+                "AAA": {"weight": 0.5},
+            },
+        }
+    )
+    with pytest.raises(ValueError, match="'AAA_CCC'.*asset_classes"):
+        run_backtest(cfg, repo)
+    ok = cfg.with_updates(asset_classes={"AAA_CCC": "Spread"})
+    universe = build_universe(ok, prepare_inputs(ok, repo))
+    assert "AAA_CCC" not in universe.peers("AAA")
+
+
+def test_synthetic_code_resolving_to_a_series_raises():
+    # M6: VIX_C2 is a data series that the catalogue resolves to VIX
+    with pytest.raises(ValueError, match="VIX_C2.*catalogue"):
+        prepare_inputs(
+            _synth_cfg([("AAA", -1.0), ("CCC", 1.5)], code="VIX_C2"),
+            SyntheticRepository(),
+        )
+
+
+def test_unused_synthetic_definition_is_checked():
+    # M8: an entry not listed under instruments is still validated
+    cfg = _synth_cfg([("AAA", -1.0), ("CCC", 1.5)]).with_updates(
+        synthetic={
+            "UNUSED": {
+                "components": [
+                    {"code": "AAA", "ratio": 1},
+                    {"code": "NOPE", "ratio": 1},
+                ]
+            }
+        }
+    )
+    with pytest.raises(KeyError, match="NOPE"):
+        prepare_inputs(cfg, SyntheticRepository())

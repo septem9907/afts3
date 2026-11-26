@@ -252,6 +252,14 @@ class StrategyConfig(BaseModel):
             )
 
     def _check_optimiser(self) -> None:
+        used = sorted(set(self.instruments) & set(self.synthetic))
+        if used:
+            raise ValueError(
+                f"position_management.method 'dynamic_optimisation' cannot be "
+                f"combined with synthetic instrument(s) {used}: the optimiser "
+                "needs percentage-return volatility, which a synthetic price "
+                "that can be at or below zero cannot have (BUG-032)"
+            )
         if len(self.instruments) < 2:
             raise ValueError(
                 "position_management.method 'dynamic_optimisation' needs at least "
