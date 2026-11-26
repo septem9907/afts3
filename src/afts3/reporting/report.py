@@ -45,6 +45,10 @@ def format_cell(value: object) -> str:
     if isinstance(value, pd.Timestamp):
         midnight = value == value.normalize()
         return value.strftime("%Y-%m-%d" if midnight else "%Y-%m-%d %H:%M")
+    if not isinstance(value, str):
+        missing = pd.isna(value)
+        if isinstance(missing, (bool, np.bool_)) and missing:
+            return ""
     return str(value).replace("|", "\\|")
 
 
@@ -101,7 +105,10 @@ def returns_frame(outputs: dict[str, pd.Series | pd.DataFrame]) -> pd.DataFrame:
 
 
 def _sample_line(main: pd.Series) -> str:
-    finite = main[np.isfinite(main.to_numpy(dtype=float))]
+    numbers = pd.to_numeric(main, errors="coerce").to_numpy(
+        dtype=float, na_value=np.nan
+    )
+    finite = main[np.isfinite(numbers)]
     if finite.empty:
         return f"- **Series**: {main.name}\n- **Finite values**: 0"
     return (

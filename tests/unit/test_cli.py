@@ -106,3 +106,22 @@ def test_chapters_titles_not_truncated(capsys):
     for recipe in RECIPES.values():
         assert len(recipe.title) <= MAX_TITLE_WIDTH
         assert recipe.title in out
+
+
+def test_chapter_passes_config_text_only_for_config_recipes(tmp_path, monkeypatch):
+    from afts3.chapters import RECIPES
+
+    seen = {}
+
+    def fake_report(result, out, title, info, config_text=None):
+        seen["text"] = config_text
+        return out / "report.md"
+
+    monkeypatch.setattr("afts3.reporting.report.write_report", fake_report)
+    monkeypatch.setattr("afts3.chapters.run_recipe", lambda rid: object())
+    with_config = next(r for r in RECIPES.values() if r.config is not None)
+    assert main(["chapter", with_config.id, "--out", str(tmp_path)]) == 0
+    assert seen["text"] == with_config.config.read_text()
+    runner = next(r for r in RECIPES.values() if r.config is None)
+    assert main(["chapter", runner.id, "--out", str(tmp_path)]) == 0
+    assert seen["text"] is None

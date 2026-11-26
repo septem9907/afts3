@@ -8,6 +8,7 @@ from afts3.reporting import __all__ as reporting_all
 from afts3.reporting.report import (
     MAX_TABLE_ROWS,
     _output_table,
+    _sample_line,
     format_cell,
     write_report,
 )
@@ -38,6 +39,10 @@ def _returns(index):
         (np.float64(0.123456), "0.1235"),
         (pd.Timestamp("2022-08-26"), "2022-08-26"),
         (pd.Timestamp("2022-11-03 20:00"), "2022-11-03 20:00"),
+        (pd.Timestamp("2022-11-03 00:30"), "2022-11-03 00:30"),
+        (pd.Timestamp("2022-11-03 20:00:15"), "2022-11-03 20:00"),
+        (pd.NA, ""),
+        (np.datetime64("NaT", "ns"), ""),
         ("a|b", "a\\|b"),
         (("x", 1), "('x', 1)"),
     ],
@@ -62,7 +67,14 @@ def test_report_sample_period(tmp_path):
     text = write_report(res, tmp_path, "T").read_text()
     sample = text.split("## Sample")[1].split("## Statistics")[0]
     assert "2020-01-02" in sample and "2020-01-14" in sample
-    assert "9" in sample and "00:00" not in sample
+    assert "- **Finite values**: 9" in sample and "00:00" not in sample
+
+
+def test_sample_line_survives_object_dtype_with_na():
+    idx = pd.bdate_range("2020-01-01", periods=4)
+    r = pd.Series([0.01, pd.NA, -0.02, 0.0], index=idx, dtype=object, name="r")
+    line = _sample_line(r)
+    assert "- **Finite values**: 3" in line and "2020-01-06" in line
 
 
 def test_report_sample_period_hourly(tmp_path):
@@ -121,9 +133,17 @@ def test_report_empty_output(tmp_path):
 
 def test_report_odd_values_do_not_raise(tmp_path):
     times = [pd.Timestamp("2020-01-01"), pd.Timestamp("2020-01-02 10:00")]
-    frame = pd.DataFrame({"b": [True, False], "t": times, "s": ["a|b", None]})
+    frame = pd.DataFrame(
+        {
+            "b": [True, False],
+            "t": times,
+            "s": ["a|b", None],
+            "n": [pd.NaT, pd.Timestamp("2020-01-03")],
+        }
+    )
     text = write_report(_Result({"odd": frame}, {}), tmp_path, "T").read_text()
-    assert "True" in text and "2020-01-02 10:00" in text and "a\\|b" in text
+    assert "| 0 | True | 2020-01-01 | a\\|b |  |" in text
+    assert "| 1 | False | 2020-01-02 10:00 |  | 2020-01-03 |" in text
 
 
 def test_report_embeds_config(tmp_path):
