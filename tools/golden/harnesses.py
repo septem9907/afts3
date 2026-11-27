@@ -2,7 +2,7 @@
 
 Each harness returns `(outputs, stats)`. The original modules are imported lazily
 (inside the functions) because `run_harness.py` must first chdir into the worktree
-of `main` and put it on `sys.path`.
+of the tag `originals` and put it on `sys.path`.
 
 BUG-002: original `chapter1.demeaned_remove_zeros` sets zeros to NaN in place on the
 Series it is given. Every returns series is therefore stored in `outputs` first and

@@ -151,7 +151,7 @@ afts3/
 │   ├── fixtures/golden/      # Parquet outputs captured from the original code
 │   └── conftest.py
 ├── tools/
-│   └── make_golden.py        # regenerates golden fixtures from branch `main` (§11.2)
+│   └── make_golden.py        # regenerates golden fixtures from the tag `originals` (§11.2)
 └── docs/
     ├── intent/  spec/  plan/
     ├── architecture.md       # short, kept current; diagrams of §3.3
@@ -384,7 +384,7 @@ Pandas-3 migrations are logged once as a group entry (`MIG-001`), not as bugs.
 
 ## 9. Traceability (I§2.4)
 
-1. **`legacy/afts_original/`**: copy of the 36 original `.py` files from `main` (no CSVs; ignored by
+1. **`legacy/afts_original/`**: copy of the 36 original `.py` files from the tag `originals` (the originals are the annotated tag `originals`, created 2026-11-27 when v3.0 was merged into `main`; no CSVs; ignored by
    package, lint and format). Header `README.md` says it is read-only and not runnable from here.
 2. **`docs/chapter-map.md`**: per original file, a table `original symbol | new location | change` where
    change ∈ {same, renamed, merged, generalised, split, replaced, replaced-by-config, dropped (reason)}; plus a
@@ -504,7 +504,7 @@ Pandas-3 migrations are logged once as a group entry (`MIG-001`), not as bugs.
 
 ### 11.2 Golden masters
 
-- `tools/make_golden.py` creates a temporary `git worktree` of `main` and runs, in a **legacy
+- `tools/make_golden.py` creates a temporary `git worktree` of the tag `originals` (the original code and CSVs, tagged 2026-11-27 when v3.0 was merged into `main`; no fallback to `main`) and runs, in a **legacy
   environment** (`uv run --python 3.12 --with "pandas>=2.2,<3" --with scipy --with matplotlib`), a small
   harness per original script that imports its functions, reproduces its `__main__` parameters, and saves
   key outputs (positions, forecasts, per-instrument and portfolio returns, stats) to
@@ -544,7 +544,7 @@ and `book` (notebooks); `test_ci_runs_the_documented_commands` pins it to `AGENT
 | C7 | **Book size.** 46 notebooks is large. | Write them alongside each build milestone (§14), not at the end. |
 | C8 | **Slow Python loops** in dynamic optimisation and the hourly simulator. | Accept for v3.0 (correctness first); measure; vectorise later if needed. |
 | C9 | **Renaming `underlying` → `current`** and original lowercase codes → canonical codes. | Accept; the chapter map and notebook 00.3 document the renames. |
-| C10 | **Legacy copy duplicates `main`** (intent open question). | Keep `legacy/afts_original/` for side-by-side reading and the traceability test. |
+| C10 | **Legacy copy duplicates the tag `originals`** (intent open question). | Keep `legacy/afts_original/` for side-by-side reading and the traceability test. |
 
 ## 14. Milestones (input to plan.md)
 

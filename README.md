@@ -148,7 +148,7 @@ uv run pytest --nbmake book book/solutions  # execute the book and its solutions
 ```
 
 The regression tests compare each recipe with golden-master fixtures in
-`tests/fixtures/golden/<id>/`, produced by running the original scripts from branch `main`
+`tests/fixtures/golden/<id>/`, produced by running the original scripts from the tag `originals`
 under pandas 2: `uv run python tools/make_golden.py 10 11` (or `--all`). Never edit a
 fixture by hand. A variant id such as `10@BUG-004` runs the original with only that bug
 fixed. The traceability tests keep the chapter map, docstrings, layering and these docs in

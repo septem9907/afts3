@@ -1,4 +1,6 @@
-"""Generate golden-master fixtures by running the ORIGINAL scripts from `main`.
+"""Generate golden-master fixtures by running the ORIGINAL scripts.
+
+The scripts come from a worktree of the tag `originals`.
 
 Usage: python tools/make_golden.py [recipes...] [--all]
 """
@@ -94,37 +96,36 @@ def _git(*args: str) -> None:
     subprocess.run(["git", *args], cwd=REPO_ROOT, check=True, capture_output=True)
 
 
-ORIGINALS_REFS = ("refs/heads/main", "refs/remotes/origin/main")
+ORIGINALS_REF = "refs/tags/originals"
 
 
 def resolve_originals_ref(git: Callable[..., object] | None = None) -> str:
-    """Return the full ref that holds the original scripts.
+    """Return the full ref that holds the original scripts: the tag `originals`.
 
-    ``refs/heads/main`` if it exists, else ``refs/remotes/origin/main`` (a fresh
-    ``git clone`` has only the latter). Full ref names, so a tag called ``main``
-    never qualifies. ``git`` runs a git command and raises
+    Only ``refs/tags/originals`` qualifies, with no fallback to ``main``: once
+    ``develop`` is merged, ``main`` no longer holds the originals and a fallback
+    would silently give the wrong tree. The full ref name means a branch called
+    ``originals`` never qualifies. ``git`` runs a git command and raises
     ``subprocess.CalledProcessError`` on failure (default: ``_git``).
 
     AFTS: new
     """
     run = git if git is not None else _git
-    for ref in ORIGINALS_REFS:
-        try:
-            run("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
-        except subprocess.CalledProcessError:
-            continue
-        except FileNotFoundError as exc:
-            raise GoldenError(
-                "git is not installed or not on PATH: it is needed to read the "
-                "original scripts from 'main'"
-            ) from exc
-        return ref
-    raise GoldenError(
-        f"no branch 'main' found: neither {ORIGINALS_REFS[0]} nor "
-        f"{ORIGINALS_REFS[1]} exists; the originals are run from a worktree of "
-        "'main'. Create it (git branch main <original-commit>) or fetch it "
-        "(git fetch origin main) and try again"
-    )
+    try:
+        run("rev-parse", "--verify", "--quiet", f"{ORIGINALS_REF}^{{commit}}")
+    except subprocess.CalledProcessError:
+        raise GoldenError(
+            f"the tag 'originals' ({ORIGINALS_REF}) was not found; the original "
+            "scripts are run from a worktree of that tag. A clone normally "
+            "fetches tags: run `git fetch --tags`, or recreate the tag with "
+            "`git tag -a originals 318bcab`, and try again"
+        ) from None
+    except FileNotFoundError as exc:
+        raise GoldenError(
+            "git is not installed or not on PATH: it is needed to read the "
+            "original scripts from the tag 'originals'"
+        ) from exc
+    return ORIGINALS_REF
 
 
 def generate(

@@ -27,7 +27,7 @@ _helpers.setup_plotting()
 # | | |
 # |---|---|
 # | AFTS chapter | — (background for Chapter 1) |
-# | Original file | the price CSVs used by `legacy/afts_original/chapter1.py` onwards (full originals are on branch `main`, e.g. `git show main:sp500.csv`; `tests/fixtures/csv/` holds 30-row excerpts for tests) |
+# | Original file | the price CSVs used by `legacy/afts_original/chapter1.py` onwards (full originals are in the tag `originals`, e.g. `git show originals:sp500.csv`; `tests/fixtures/csv/` holds 30-row excerpts for tests) |
 # | `afts3` modules | `afts3.data.parquet`, `afts3.instruments` |
 # | Recipe id | — |
 

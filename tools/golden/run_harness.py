@@ -1,7 +1,7 @@
 """Run original-script harnesses and write fixtures.
 
-Pandas-only; run under the legacy env (pandas 2) with the worktree of `main` as
-`--source`. Not importable from `afts3`.
+Pandas-only; run under the legacy env (pandas 2) with a worktree of the tag
+`originals` as `--source`. Not importable from `afts3`.
 """
 
 from __future__ import annotations

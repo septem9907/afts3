@@ -28,7 +28,7 @@ _helpers.setup_plotting()
 # | | |
 # |---|---|
 # | AFTS chapter | — (the data used throughout) |
-# | Original file | the CSVs read by `legacy/afts_original/chapter*.py` (full originals are on branch `main`, e.g. `git show main:sp500.csv`; `tests/fixtures/csv/` holds 30-row excerpts for tests) |
+# | Original file | the CSVs read by `legacy/afts_original/chapter*.py` (full originals are in the tag `originals`, e.g. `git show originals:sp500.csv`; `tests/fixtures/csv/` holds 30-row excerpts for tests) |
 # | `afts3` modules | `afts3.data.parquet`, `afts3.instruments`, `afts3.timeseries` |
 # | Recipe id | — |
 

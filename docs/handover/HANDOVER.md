@@ -13,7 +13,7 @@ Read this first, then the documents in §2. Everything here is also in git; this
 
 | Item | State |
 |---|---|
-| Branches | `main` = the original Carver code + CSVs exactly as received (commit `09e79fc`) and the intent (`318bcab`). **Never commit to `main`.** `develop` = all refactoring work. Nothing has been merged into `main` — the owner decides that. There is no git remote: work in this checkout or in a clone of it. |
+| Branches | `main` = v3.0, merged from `develop` on 2026-11-27 with the owner's approval. The original Carver code and CSVs exactly as received are the annotated tag `originals` (`318bcab` = `09e79fc` + the intent); **never move or delete the tag**. `develop` continues to carry work. There is no git remote: work in this checkout or in a clone of it. |
 | Milestones | **M0 foundation ✅, M1 core pipeline (ch1–11) ✅, M2 portfolio construction ✅, M3 forecast rules ch12–24 + strategy allocation ch16 ✅, M4 dynamic optimisation (ch25, costs/buffering variant) + tactic4 ✅, M5 hourly event simulator and mean reversion (ch26–27) ✅ (2026-11-26), M6 relative value / synthetic instruments (ch28–30) ✅ (2026-11-27), M7 finish (guards, reporting polish, README, `docs/architecture.md`, book Part IX, CI workflow) ✅ (2026-11-27).** |
 | Original files ported | **36 of 36** (`docs/chapter-map.md` is at 100%; "Not yet ported" is empty). |
 | Tests | `uv run pytest -q` in the clean clone: **793 passed** in 55 s (every collected test: unit, traceability, integration and regression; no xfail). `uv run pytest -m regression -q`: **55 passed**, 738 deselected (the golden-master tests, 29 s). Ruff, black and isort clean on `src tests tools` (124 files). |
@@ -30,7 +30,7 @@ All commands below were run in the clean clone unless noted; "tests" counts ever
 | `uv sync && uv run pytest` green on a clean checkout; recipes reproduce the originals except logged deviations | `git clone` → `uv sync` → `uv run pytest -q`: 793 passed; `uv run pytest -m regression -q`: 55 passed (golden masters: 55 fixture folders, 36 plain ids and 19 variant ids `<id>@BUG-…`; `tests/regression/test_recipes_*.py`, tolerances and skips documented per recipe, each skip citing a bug or note ID) | ✅ |
 | Bug log lists every bug; every *fixed* entry links to a test | `tests/traceability/test_chapter_map.py`: `test_bug_log_summary_and_entries_match` (summary table = entries) and `test_fixed_bug_entries_name_existing_tests` (every `fixed` entry's Fix location names a test function that exists; 26 entries are `fixed`). The guard checks function names only: a parametrise id or a skipped test is not checked (§9). | ✅ |
 | Chapter map covers every original function (test); every chapter has a runnable recipe | `test_ported_sections_cover_all_symbols`, `test_ported_files_have_recipes`, `test_all_files_ported` (36 of 36) in `tests/traceability/test_chapter_map.py` | ✅ |
-| No CSV; all data from Parquet via one interface | `tests/traceability/test_repository_hygiene.py::test_no_csv_outside_fixtures`; `git ls-files` lists 8 `.csv` files, 0 outside `tests/fixtures/csv/` (the copy of the originals on `main` has the full CSVs). Data go through the `Repository` protocol and `ParquetRepository` (`tests/traceability/test_layers.py::test_only_chapters_and_cli_import_parquet`) | ✅ |
+| No CSV; all data from Parquet via one interface | `tests/traceability/test_repository_hygiene.py::test_no_csv_outside_fixtures`; `git ls-files` lists 8 `.csv` files, 0 outside `tests/fixtures/csv/` (the copy of the originals in the tag `originals` has the full CSVs). Data go through the `Repository` protocol and `ParquetRepository` (`tests/traceability/test_layers.py::test_only_chapters_and_cli_import_parquet`) | ✅ |
 | Warning-free on pandas 3 | `pyproject.toml` `filterwarnings = error::FutureWarning:afts3, error::DeprecationWarning:afts3`: a warning from `afts3` fails a test; the whole suite passes with it. | ✅ |
 | Any chapter's strategy runs from a config in one command | `uv run afts3 chapter <id>` runs every one of the 36 recipe ids (measured at the start of M7, about 1.9 s each, exit 0); 28 YAML configs run with `uv run afts3 backtest <config.yaml>`. Recipes without their own config are runners: 1–3 (single-contract demos before configs exist), 15 (the original runs no backtest), 16 (two configs and the allocation), 26–27 (spec FR-13), `correlation`, `4-handcrafting`, `4-selection`. Documented in 09.1 and in the README recipe table (`test_readme_lists_every_recipe`) | ✅ |
 | Every notebook executes in CI; exercises with checks; separate solutions | `uv run pytest --nbmake book book/solutions`: 93 passed (46 notebooks, 46 solutions, the template). Exercises use `book/_checks.py` (`check_close` hides the expected value); the hygiene test scans every notebook. CI job `book` runs this command; **CI itself has not run (no remote)** | ✅ locally; ⏳ CI |
@@ -107,7 +107,7 @@ src/afts3/
   reporting/    report.py (write_report: info, Sample, Statistics, Other results, Plots, Outputs, Config; format_cell, stats_table, returns_frame), plots.py (plot_equity, plot_drawdown)
   cli.py        (afts3 chapters | chapter <id> | backtest <config>)
 examples/configs/ ch04…ch30 YAML recipes (26 and 27 have none: Python runners, spec §9.5) (ch16 = two leg configs; ch25_dynamic_optimisation, ch25_costs_and_buffering, tactic4; ch28_relative_value_bonds, ch29_triplet_bonds, ch30_calendar_vix, ch30_calendar_vix_spread)
-tools/           make_golden.py (resolve_originals_ref: refs/heads/main, else refs/remotes/origin/main, so a clean clone works) + golden/{harnesses,run_harness,fixture_io}.py
+tools/           make_golden.py (resolve_originals_ref: only refs/tags/originals; no fallback to main) + golden/{harnesses,run_harness,fixture_io}.py
 tests/           unit/ integration/ regression/ (test_recipes_ch01_11.py, _portfolio.py, _ch12_24.py, _ch25.py, _ch26_27.py, _ch28_30.py) traceability/ fixtures/
 legacy/afts_original/   read-only copy of the 36 original scripts
 book/            notebooks (jupytext .py + .ipynb pairs), solutions/, _helpers.py, _checks.py, glossary.md
@@ -153,7 +153,7 @@ Other facts: layering is enforced by `tests/traceability/test_layers.py`; golden
 ## 5. What to do next
 
 **v3.0 is complete.** Nothing is left from the plan; the next moves are the owner's:
-1. **Decide whether to merge `develop` into `main`** (the owner's rule: `main` holds only the original code; there is no remote; `develop` has not been merged).
+1. **Merge `develop` into `main`: decided 2026-11-27** (merged locally; the originals are tagged `originals`; there is no remote).
 2. **Decide the data licence** (spec §13 C1): whether the repository, and the data in `data/`, may ever be public. Keep it private until then.
 3. **Decide the remote and CI.** `.github/workflows/ci.yml` is written and its commands are green locally and in a clean clone, but it has never run on GitHub: after the first push, check the three jobs and the action versions (§9).
 4. **A v3.1**, if wanted, starts from `docs/intent/intent-afts3.md` §2.3 (what the intent left out of v3.0) and the deferred list in §9 (for example: an option to omit intermediate series from reports, the stronger tests, the M2 leftovers), plus the open decisions of §7 that the owner settles. Write `docs/plan/plan-v3-1-….md` first with the *writing-plans* skill, get the owner's approval and the Haiku local-commit authorisation again (§3), and copy `docs/handover/sdd-rules/` into the plan's git-ignored workspace.
@@ -179,7 +179,7 @@ Other facts: layering is enforced by `tests/traceability/test_layers.py`; golden
 - `quant_ratio_*` statistics are sensitive to float dust: the original's ~1e-19 returns are not exact zeros (NOTE-019). Round to whole contracts or skip such a statistic in a golden compare, with a dust-free test.
 - Optimised positions are on the common index; compare them with unrounded or rounded positions only after `reindex` to one index, and compare Sharpe ratios and risk on a **common sample** (NOTE-017: the unrounded run starts in 1982, the optimised in 2000).
 - `covariance_from_correlation` is elementwise (BUG-026); never write `np.diag(s) @ m @ np.diag(s)` with NaN in `m`, one NaN spreads to the whole matrix.
-- **M7:** `tools/make_golden.py` and the legacy-copy test resolve the originals through `resolve_originals_ref`: `refs/heads/main`, else `refs/remotes/origin/main` (a fresh clone has only the latter). A repository with neither raises a `GoldenError` naming both refs; a tag called `main` never qualifies.
+- **M7:** `tools/make_golden.py` and the legacy-copy test resolve the originals through `resolve_originals_ref`, which now reads only the tag `refs/tags/originals` (no fallback to `main`; a branch called `originals` never qualifies). A repository without the tag raises a `GoldenError` telling the user to run `git fetch --tags` or recreate it with `git tag -a originals 318bcab`.
 - **M7:** the full test suite and a book writer must not run in the same tree at the same time (the hygiene test scans every notebook).
 - **M7:** BUG-009 is proven by the golden regression `test_recipe_matches_original[3]`, not by a unit test (accepted deviation from plan Task 1 Step 3); the bug-log guard checks function names only.
 
@@ -218,7 +218,7 @@ Other facts: layering is enforced by `tests/traceability/test_layers.py`; golden
    - The realised vol of every Part VIII recipe runs 1.2–1.6× the 0.10 target in the original too (VIX12 with BUG-032 fixed: 0.158); unexplained (measured only). Worth an investigation, or accept?
    - NOTE-029 (`deviation (port design)`): `quant_ratio_upper` of recipes 30 and 30-spread differs from the golden by float dust on flat days (3.4908 against 3.4648 for VIX123) and is skipped narrowly in the golden compare. Keep the skip, or round the synthetic price so that flat days are exact zeros?
    - Recipe 28 (US10/US5 spread) loses money on this data (Sharpe -0.17 with BUG-004 fixed, -0.22 as written); the book says so. Confirm that no "winning" ratio should be searched for (the originals hard-code their ratios without saying how they were chosen).
-10. When/if to merge `develop` into `main` (the owner's rule: `main` holds only the original code). **Open; the first decision of §5.**
+10. When/if to merge `develop` into `main`. **Decided 2026-11-27: merged locally; the originals are tagged `originals`.**
 11. CI provider: GitHub Actions is written (`.github/workflows/ci.yml`, spec §11.3) but has not run; it needs a remote (item 1 and §5). **Open until the first run.**
 12. **Settled in M7 (2026-11-27, at plan approval):** (a) `nbstripout`: the spec is amended, it is not a dependency (was an open carry-over since M0); (b) `check_close` hides the expected value (the M5 question under item 8); (c) the `notebook` pytest marker: the spec is amended, the book runs with `uv run pytest --nbmake book book/solutions`; (d) the CI workflow is written now. No new open decision came out of the M7 ledger: an option to omit intermediate series from reports (final review minor 8) is a deferred item for v3.1 (§9), not a decision.
 
@@ -344,6 +344,9 @@ Process decision of the owner, 2026-11-26: Haiku agents may make the M6 local co
 94. `docs/handover/m6-sdd-rules/` is renamed to `docs/handover/sdd-rules/` with M7 lessons in each rules file (M7 is the last planned milestone; a v3.1 would reuse it) — a path change in the handover and plan only.
 
 Process decisions of the owner, 2026-11-27: Haiku agents may make the M7 local commits on `develop` (local `add`/`commit` only; no push, amend, stash or `main`); no worktree, as in M0–M6. Owner decisions at plan approval ("Approve, execute"): 1 amend the spec instead of installing `nbstripout`; 2 `check_close` hides the expected value (changed from the default of keeping it); 3 amend the spec instead of adding a `notebook` marker; 4 write the CI workflow now. Ask again for any v3.1 milestone.
+
+**After M7 (2026-11-27):**
+95. Ruling: the originals are a tag (`originals`, 318bcab), not a branch tip, and the tooling (`resolve_originals_ref`, the legacy-copy test, `make_golden`) reads only the tag, with no fallback to `main`, because after the merge `main` no longer holds them. Cost if wrong: a clone without tags must run `git fetch --tags` (or `git tag -a originals 318bcab` to recreate it).
 
 ## 9. Deferred minor findings worth knowing
 

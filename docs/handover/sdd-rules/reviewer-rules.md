@@ -80,7 +80,7 @@ process behind. Tracked documents must never point to files in the git-ignored w
 - **Mutation evidence for every guard.** Break the guarded input (delete the CI job, drop a recipe from the table, remove a package from the map) and see the
   test fail; a guard satisfied by a prose mention or a substring of another step passes vacuously (found in the CI, README and architecture guards).
 - **A whole-branch Opus review beside the task reviews paid off:** it found the clean-clone/CI defect (no local `main`: `test_legacy_copy_matches_main` and
-  `test_worktree_removed_on_failure` failed in a fresh clone) that every task review had missed. Clone the repository into a scratch folder and run the
+  `test_worktree_removed_on_failure` failed in a fresh clone; the tooling now reads the tag `originals` instead) that every task review had missed. Clone the repository into a scratch folder and run the
   documented commands there before approving a close-out.
 - A review may run beside the next implementer when their files are disjoint (Task 1's review beside Task 2; Task 5's review beside Task 6's writer).
 - Check each report change against a rendered report (`afts3 chapter <id> --out`), not only the unit tests; look at odd values (NaT, None, pd.NA, bool).

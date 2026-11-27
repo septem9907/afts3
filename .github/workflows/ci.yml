@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # all branches: the tests read the originals from origin/main
+          fetch-depth: 0  # all branches and tags: the tests read the originals from the tag `originals`
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked --python 3.12
       - run: uv run ruff check src tests tools
@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # all branches: the tests read the originals from origin/main
+          fetch-depth: 0  # all branches and tags: the tests read the originals from the tag `originals`
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked --python 3.12
       - run: uv run pytest -q
@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0  # all branches: the tests read the originals from origin/main
+          fetch-depth: 0  # all branches and tags: the tests read the originals from the tag `originals`
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked --python 3.12
       - run: uv run pytest --nbmake book book/solutions

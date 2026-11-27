@@ -11,7 +11,7 @@ def test_worktree_removed_on_failure(tmp_path):
 
     def failing_runner(worktree: Path, recipes: list[str], out_dir: Path) -> None:
         seen["worktree"] = worktree
-        assert (worktree / "chapter1.py").exists()  # it really is a checkout of main
+        assert (worktree / "chapter1.py").exists()  # it really is a checkout of the tag
         raise RuntimeError("boom")
 
     with pytest.raises(GoldenError, match="recipe '1'"):
@@ -83,50 +83,52 @@ def _fake_git_with(existing: set[str], calls: list):
     return fake_git
 
 
-def test_ref_prefers_local_main():
+TAG = "refs/tags/originals"
+
+
+def test_ref_is_the_originals_tag():
     calls = []
-    fake = _fake_git_with({"refs/heads/main", "refs/remotes/origin/main"}, calls)
-    assert make_golden.resolve_originals_ref(fake) == "refs/heads/main"
+    fake = _fake_git_with({TAG, "refs/heads/main"}, calls)
+    assert make_golden.resolve_originals_ref(fake) == TAG
+    assert [c[-1] for c in calls] == [f"{TAG}^{{commit}}"]
 
 
-def test_ref_falls_back_to_origin_main():
-    calls = []
-    fake = _fake_git_with({"refs/remotes/origin/main"}, calls)
-    assert make_golden.resolve_originals_ref(fake) == "refs/remotes/origin/main"
-    assert [c[-1] for c in calls] == [
-        "refs/heads/main^{commit}",
-        "refs/remotes/origin/main^{commit}",
-    ]
-
-
-def test_ref_ignores_a_tag_named_main():
-    # only a tag exists: full-ref lookups do not find it
-    fake = _fake_git_with({"refs/tags/main"}, [])
-    with pytest.raises(GoldenError, match="refs/heads/main.*refs/remotes/origin/main"):
+def test_ref_ignores_a_branch_named_originals():
+    # only a branch exists: the lookup is by the full tag ref, so it is not found
+    fake = _fake_git_with({"refs/heads/originals", "refs/remotes/origin/originals"}, [])
+    with pytest.raises(GoldenError, match="refs/tags/originals"):
         make_golden.resolve_originals_ref(fake)
 
 
-def test_generate_uses_the_origin_ref_for_the_worktree(monkeypatch, tmp_path):
+def test_ref_does_not_fall_back_to_main():
+    # after develop is merged, main no longer holds the originals
+    fake = _fake_git_with({"refs/heads/main", "refs/remotes/origin/main"}, [])
+    with pytest.raises(GoldenError, match="git fetch --tags"):
+        make_golden.resolve_originals_ref(fake)
+
+
+def test_generate_uses_the_tag_for_the_worktree(monkeypatch, tmp_path):
     calls = []
-    monkeypatch.setattr(
-        make_golden, "_git", _fake_git_with({"refs/remotes/origin/main"}, calls)
-    )
+    monkeypatch.setattr(make_golden, "_git", _fake_git_with({TAG}, calls))
     seen = []
     make_golden.generate(["1"], out_dir=tmp_path, runner=lambda w, r, o: seen.append(r))
     add = [c for c in calls if c[:2] == ("worktree", "add")]
-    assert len(add) == 1 and add[0][-1] == "refs/remotes/origin/main"
+    assert len(add) == 1 and add[0][-1] == TAG
     assert seen == [["1"]]
 
 
-def test_missing_main_branch_fails_before_any_worktree(monkeypatch, tmp_path):
+def test_missing_tag_fails_before_any_worktree(monkeypatch, tmp_path):
     calls = []
 
     def runner(worktree: Path, recipes: list[str], out_dir: Path) -> None:
         raise AssertionError("the runner must not be called")
 
     monkeypatch.setattr(make_golden, "_git", _fake_git_with(set(), calls))
-    with pytest.raises(GoldenError, match="refs/heads/main.*refs/remotes/origin/main"):
+    with pytest.raises(GoldenError) as info:
         make_golden.generate(["1"], out_dir=tmp_path, runner=runner)
+    message = str(info.value)
+    assert "originals" in message and "git fetch --tags" in message
+    assert "git tag -a originals 318bcab" in message
     assert not [c for c in calls if c[0] == "worktree"]
 
 

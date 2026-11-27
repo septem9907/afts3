@@ -12,7 +12,7 @@ the working tree and list every created/modified file in your report (golden fix
 1. Golden harness in `tools/golden/harnesses.py` reproducing the original `__main__` (read
    `legacy/afts_original/chapterNN.py`; look at existing harnesses 4–11 and `_with_bug_004_fix` for the pattern);
    add ids to `tools/make_golden.py` `--all`; run `uv run python tools/make_golden.py <ids…>` (runs the ORIGINAL in
-   a pandas-2 env from a worktree of `main`; slow — run in the foreground with a long timeout). Never edit fixtures by
+   a pandas-2 env from a worktree of the tag `originals`; slow — run in the foreground with a long timeout). Never edit fixtures by
    hand; never regenerate existing fixtures. Workarounds go in `WORKAROUNDS` / `meta.workarounds`.
 2. Read the original; add/extend bug-log entries in `docs/bug-log.md` (summary table at the top AND a detailed
    entry, same format as existing ones) BEFORE writing the fix. Use the IDs and resolutions in context.md (Task 1 writes all entries; later tasks update them).
@@ -103,8 +103,8 @@ process behind. Tracked documents must never point to files in the git-ignored w
 - **A guard test must fail when its input breaks.** Every M7 guard (bug-log fix locations, CI against AGENTS.md, README recipe table, architecture package map) was
   first satisfied vacuously by a prose mention or a substring of another step; give mutation evidence for each (break the input, show the test fail).
 - **A guard must read the structure it claims to check** (the table row, the package map, the step's own `run` line), not search the whole file.
-- **Run the clean-clone check before claiming a criterion.** A clone has no local `main`: `make_golden` and the legacy-copy test must resolve `main` or
-  `origin/main` (`resolve_originals_ref`); the task reviews missed this and a whole-branch review found it. Never assume a branch or an untracked file exists.
+- **Run the clean-clone check before claiming a criterion.** A clone has no local `main`; this was once a defect (`make_golden` and the legacy-copy test needed `main` or
+  `origin/main`; the task reviews missed it and a whole-branch review found it). The tooling now reads only the tag `originals` (`resolve_originals_ref`, no fallback to `main`); a clone needs its tags (`git fetch --tags`). Never assume a branch or an untracked file exists.
 - Tests and code written in one pass need mutation evidence in the fix round; run mutations under `perl -e 'alarm 60; exec @ARGV' <cmd>`.
 - A book-hygiene test scans every notebook: while a book writer runs, a full-suite run by another agent can fail or interfere. Run only focused tests and linters
   on your own files when another agent works in the tree (the controller runs the full suite at the gates).

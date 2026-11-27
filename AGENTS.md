@@ -20,7 +20,7 @@ uv run pytest -m regression -q       # golden-master regression only (all ported
                                      # 4-handcrafting, 4-selection; package `afts3.portfolio`)
 uv run afts3 chapters                # list recipes; `afts3 chapter <id>` runs one
 uv run afts3 backtest <config.yaml>  # run a strategy config, e.g. examples/configs/*.yaml
-uv run python tools/make_golden.py <ids...>  # regenerate golden masters from `main`
+uv run python tools/make_golden.py <ids...>  # regenerate golden masters from the tag `originals`
 ```
 
 CI (`.github/workflows/ci.yml`) runs the lint, `uv run pytest -q` and book commands above;
@@ -32,7 +32,7 @@ fixtures by hand.
 
 Python >=3.12, pandas >=3.1. Black, isort and ruff all use 88 columns. `legacy/` and `book/`
 are excluded from linting. The original `chapterN.py` scripts live in
-`legacy/afts_original/` (the full original CSVs are on branch `main`); do not edit them.
+`legacy/afts_original/` (the full original CSVs are in the tag `originals`); do not edit them.
 
 ## Rules
 
@@ -77,4 +77,4 @@ are excluded from linting. The original `chapterN.py` scripts live in
   `cost_per_contract` on the instrument entry (no catalogue costs). With a universe rule it also needs its own
   `asset_classes` entry (a synthetic does not join its base's class), and every leg needs the same contract
   spacing (`synthetic_carry` raises otherwise and when a leg's contract date is missing, NOTE-028).
-- Work on `develop`; never commit to `main`.
+- Work on `develop`. `main` receives `develop` only by an owner-approved merge; the original code is the tag `originals`.

@@ -54,8 +54,8 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 |---|----------|---------------|------------------|
 | **Part 0** | **Before you start** | | |
 | 00.1 | [How to use this book](00_1_how_to_use_this_book.ipynb) | — | — |
-| 00.2 | [Futures 101](00_2_futures_101.ipynb) | — | original CSVs (full set on branch `main`; 30-row excerpts in `tests/fixtures/csv/`) |
-| 00.3 | [A tour of the AFTS3 data](00_3_data_tour.ipynb) | — | original CSVs (full set on branch `main`; 30-row excerpts in `tests/fixtures/csv/`) |
+| 00.2 | [Futures 101](00_2_futures_101.ipynb) | — | original CSVs (full set in the tag `originals`; 30-row excerpts in `tests/fixtures/csv/`) |
+| 00.3 | [A tour of the AFTS3 data](00_3_data_tour.ipynb) | — | original CSVs (full set in the tag `originals`; 30-row excerpts in `tests/fixtures/csv/`) |
 | 00.4 | [Honest expectations](00_4_honest_expectations.ipynb) | — | — |
 | **Part I** | **Measuring returns and risk** | | |
 | 01.1 | [Returns and performance statistics](01_1_returns_and_statistics.ipynb) | 1 | `chapter1.py` |
