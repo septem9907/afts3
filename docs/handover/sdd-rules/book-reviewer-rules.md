@@ -49,3 +49,10 @@ Output — begin directly with:
   that was not, a causal claim without a check and a carry claim about "the other side" that the data did not support.
 - Check each exercise check against the three rules (no recomputation of the dictated expression, no guessable value, no revealed answer).
 - A fix round to a notebook gets its own scoped re-review (Haiku or Sonnet) that re-executes the notebook.
+
+## M7 lessons
+- **Attempt each exercise with the naive answer** (copy the printed table, a constant, the dictated expression, a guess) and confirm the check fails it; M7
+  reviews found exercises whose answers could be read from output just above or passed by a naive solution.
+- Check that `check_close` failure messages reveal neither the expected value nor, for arrays, which element is wrong or by how much.
+- Execute notebooks in scratch copies; re-executing after a fix round is required, and a stray cell marker or a stale sentence is a typical fix-round regression.
+- The book-hygiene test scans every notebook: do not run the full suite while a book writer works in the tree.

@@ -129,3 +129,12 @@ one-line test summary, concerns, proposed commit subject.
 - Bug log entries to cite: the IDs this milestone touches. Read each entry before writing about it; numbers in the bug log are evidence
   about the original, so compute what you state in the notebook.
 - What the part must say plainly (for example: a strategy that loses money on this data, a caveat about one history).
+
+## M7 lessons (Part IX and the exercise rework)
+- **Try the naive answer to every exercise.** Reviewers found exercise answers that could be copied from a printed table just above (09.2 Ex 3 best-of-K,
+  09.3 Ex 3 carry-lag table), guessed (lead_days), or that a naive solution passed (`stale_carry_codes` with a LATEST constant). Print only what the learner
+  needs, and write the check so that the naive answer fails.
+- **`check_close` no longer reveals the expected value** (owner decision 2026-11-27); a failure says only that the value is off (arrays: no largest-difference
+  hint either, since one wrong element would then be solvable). Do not promise an expected value in the prose or the README.
+- A standard error or an "exact" claim is conservative or exact only if you computed which; say "conservative" where the formula assumes more than the data do.
+- A stray `# %% [markdown]` glued to prose breaks the cell split: check the `.py` source and the `.ipynb` cell list after every edit.

@@ -10,7 +10,7 @@ chapter, golden-master regression tests, bug log, chapter map and the AFTS3 Book
 **Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md) (accepted 2026-11-22), from
 [`docs/intent/intent-afts3.md`](../intent/intent-afts3.md) rev 2.
 
-Date: 2026-11-22. Status: **accepted; M0, M1, M2 (2026-11-22), M3 (2026-11-23), M4 (2026-11-25), M5 (2026-11-26) and M6 (2026-11-27) complete. Next: M7 (see `docs/handover/HANDOVER.md`).**
+Date: 2026-11-22. Status: **accepted; M0, M1, M2 (2026-11-22), M3 (2026-11-23), M4 (2026-11-25), M5 (2026-11-26), M6 and M7 (2026-11-27) complete. v3.0 is complete, pending the owner's decision on merging `develop` into `main` (see `docs/handover/HANDOVER.md`).**
 
 ## Why several plans
 
@@ -32,8 +32,8 @@ tasks for M2–M7 now would freeze decisions before M0–M1 have tested them, so
 | M3 | `plan-m3-forecasts.md` (executed 2026-11-23) | **first task: decide the rule-registry contract (raw forecasts + `needs`, universe inputs) and stage the engine (spec §5 status note)**; rules ch12–24, strategy allocation ch16; recipes 12–24; Part V and 04.3 (FR-06, FR-12) | as M1 |
 | M4 | `plan-m4-optimisation.md` (executed 2026-11-25) | dynamic optimisation (ch25 + costs/buffering variant), tactic4; Part VI (FR-11, FR-15) | as M1 |
 | M5 | `plan-m5-fast.md` (executed 2026-11-26) | event simulator, mean reversion ch26–27; Part VII (FR-13) | as M1 |
-| M6 | `plan-m6-relative-value.md` | synthetic instruments ch28–30; Part VIII (FR-14) | as M1 |
-| M7 | `plan-m7-finish.md` | reporting polish, README, `docs/architecture.md`, Part IX, glossary, index; CI workflow; the deferred minor items of `docs/handover/HANDOVER.md` §9. (The chapter map is already 100% (36 of 36 originals ported) and the strict-xfail `test_all_files_ported` was removed in M6, when chapter 30 emptied "Not yet ported".) | all I§6 success criteria |
+| M6 | `plan-m6-relative-value.md` (executed 2026-11-27) | synthetic instruments ch28–30; Part VIII (FR-14) | as M1 |
+| M7 | `plan-m7-finish.md` (executed 2026-11-27) | reporting polish, README, `docs/architecture.md`, Part IX, glossary, index; CI workflow; the deferred minor items of `docs/handover/HANDOVER.md` §9. (The chapter map is already 100% (36 of 36 originals ported) and the strict-xfail `test_all_files_ported` was removed in M6, when chapter 30 emptied "Not yet ported".) | all I§6 success criteria |
 
 Every milestone, for each original file it ports, follows the same loop (spec §8, §9):
 
