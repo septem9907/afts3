@@ -1,0 +1,8 @@
+{
+  "generated": "2026-11-21T18:17:39+00:00",
+  "main_sha": "318bcaba95cdd86f47b867794d64f52663d724b8",
+  "pandas_version": "2.3.3",
+  "workarounds": [
+    "harness uses `current_price.iloc[-1]` for the original `current_price[-1]`"
+  ]
+}

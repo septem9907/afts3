@@ -1,0 +1,9 @@
+{
+  "generated": "2026-11-22T14:23:00+00:00",
+  "main_sha": "318bcaba95cdd86f47b867794d64f52663d724b8",
+  "pandas_version": "2.3.3",
+  "workarounds": [
+    "BUG-010: `eur_fx.csv` dates normalised to midnight (last row per day) before the original aligns them (the original cannot parse the 23:00 rows under pandas 2); `chapter4.get_fx_prices` is patched, the original's alignment in `create_fx_series_given_adjusted_prices` is unchanged",
+    "BUG-017 fix applied (`chapter20.calculate_forecast_from_function` forwards the rule dict's `scalar` into the rule function and does not multiply again)"
+  ]
+}

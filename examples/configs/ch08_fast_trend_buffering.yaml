@@ -1,0 +1,13 @@
+name: ch08_fast_trend_buffering
+afts_chapter: 8
+original: chapter8.py
+capital: 1_000_000
+risk_target: 0.20
+idm: 1.5
+instruments:
+  SP500_micro: {weight: 0.5}
+  US10: {weight: 0.5, cost_per_contract: 5}
+rules:
+  - {rule: ewmac, fast_span: 16}
+fdm: 1.0
+position_management: {method: buffering, buffer_fraction: 0.1}

@@ -1,0 +1,9 @@
+{
+  "generated": "2026-11-22T14:15:30+00:00",
+  "main_sha": "318bcaba95cdd86f47b867794d64f52663d724b8",
+  "pandas_version": "2.3.3",
+  "workarounds": [
+    "BUG-010: `eur_fx.csv` dates normalised to midnight (last row per day) before the original aligns them (the original cannot parse the 23:00 rows under pandas 2); `chapter4.get_fx_prices` is patched, the original's alignment in `create_fx_series_given_adjusted_prices` is unchanged",
+    "module global chapter20 reads but defines only in its `__main__` is set on the module: `asset_class_groupings = dict(bonds=['us2', 'us10'], stocks=['sp500', 'eurostx'])`"
+  ]
+}

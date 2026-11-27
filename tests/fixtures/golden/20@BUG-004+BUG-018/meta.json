@@ -1,0 +1,11 @@
+{
+  "generated": "2026-11-22T21:31:35+00:00",
+  "main_sha": "318bcaba95cdd86f47b867794d64f52663d724b8",
+  "pandas_version": "2.3.3",
+  "workarounds": [
+    "BUG-010: `eur_fx.csv` dates normalised to midnight (last row per day) before the original aligns them (the original cannot parse the 23:00 rows under pandas 2); `chapter4.get_fx_prices` is patched, the original's alignment in `create_fx_series_given_adjusted_prices` is unchanged",
+    "module global chapter20 reads but defines only in its `__main__` is set on the module: `asset_class_groupings = dict(bonds=['us2', 'us10'], stocks=['sp500', 'eurostx'])`",
+    "BUG-004 fix applied (chapter10.calculate_smoothed_carry is patched; chapter20 imports calculate_forecast_for_carry, which reads it from chapter10's module globals)",
+    "BUG-018 fix applied (`relative_carry` differences the smoothed vol-adjusted carry against its class median; the runner's x50 and the combined cap at +-20 follow unchanged; `span` forwarded to the median)"
+  ]
+}

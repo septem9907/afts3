@@ -1,7 +1,7 @@
 # Intent: AFTS3 — a learnable systematic futures trading application and companion book
 
 Author: septem9907 (originator / product owner), drafted with Claude Code.
-Date: 2026-11-22. Status: **draft rev 2 — owner decisions incorporated, awaiting acceptance**.
+Date: 2026-11-22. Status: **accepted (rev 2, 2026-11-22)**.
 Stage: 1 · Plan (ANT-SDLC). Intent home: `afts3/docs/intent/`.
 Next artifact: `afts3/docs/spec/spec-afts3.md` (requirements and design), then `plan.md`.
 

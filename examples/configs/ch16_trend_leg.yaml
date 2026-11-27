@@ -1,0 +1,15 @@
+name: ch16_trend_leg
+afts_chapter: 16
+original: chapter16.py
+capital: 2_000_000
+risk_target: 0.20
+idm: 1.5
+instruments:
+  SP500_micro: {weight: 0.5}
+  GAS_US: {weight: 0.5}
+rules:
+  - {rule: ewmac, fast_span: 16}
+  - {rule: ewmac, fast_span: 32}
+  - {rule: ewmac, fast_span: 64}
+fdm: auto
+position_management: {method: buffering, buffer_fraction: 0.1}

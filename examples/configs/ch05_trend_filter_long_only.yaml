@@ -1,0 +1,10 @@
+name: ch05_trend_filter_long_only
+afts_chapter: 5
+original: chapter5.py
+capital: 1_000_000
+risk_target: 0.20
+idm: 1.5
+instruments:
+  SP500_micro: {weight: 0.5}
+  US10: {weight: 0.5, cost_per_contract: 5}
+forecast_mode: trend_filter_long_only

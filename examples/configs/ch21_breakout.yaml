@@ -1,0 +1,18 @@
+name: ch21_breakout
+afts_chapter: 21
+original: chapter21.py
+capital: 2_000_000
+risk_target: 0.20
+idm: 1.3
+instruments:
+  SP500_micro: {weight: 0.5}
+  US10: {weight: 0.5}
+rules:
+  - {rule: breakout, horizon: 10}
+  - {rule: breakout, horizon: 20}
+  - {rule: breakout, horizon: 40}
+  - {rule: breakout, horizon: 80}
+  - {rule: breakout, horizon: 160}
+  - {rule: breakout, horizon: 320}
+fdm: auto
+position_management: {method: buffering, buffer_fraction: 0.1}

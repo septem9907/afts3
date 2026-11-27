@@ -1,0 +1,16 @@
+name: ch09_multiple_trend
+afts_chapter: 9
+original: chapter9.py
+capital: 1_000_000
+risk_target: 0.20
+idm: 1.5
+instruments:
+  SP500_micro: {weight: 0.5}
+  US10: {weight: 0.5, cost_per_contract: 5}
+rules:
+  - {rule: ewmac, fast_span: 16}
+  - {rule: ewmac, fast_span: 32}
+  - {rule: ewmac, fast_span: 64}
+fdm: auto
+fdm_table: trend
+position_management: {method: buffering, buffer_fraction: 0.1}

@@ -1,0 +1,19 @@
+name: ch12_adjusted_trend
+afts_chapter: 12
+original: chapter12.py
+capital: 1_000_000
+risk_target: 0.20
+idm: 1.5
+instruments:
+  SP500_micro: {weight: 0.5}
+  US10: {weight: 0.5, cost_per_contract: 5}
+rules:
+  - {rule: adjusted_trend, fast_span: 2}
+  - {rule: adjusted_trend, fast_span: 4}
+  - {rule: adjusted_trend, fast_span: 8}
+  - {rule: adjusted_trend, fast_span: 16}
+  - {rule: adjusted_trend, fast_span: 32}
+  - {rule: adjusted_trend, fast_span: 64}
+fdm: auto
+fdm_table: trend
+position_management: {method: buffering, buffer_fraction: 0.1}

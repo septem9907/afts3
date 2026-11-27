@@ -1,0 +1,8 @@
+{
+  "generated": "2026-11-22T10:40:00+00:00",
+  "main_sha": "318bcaba95cdd86f47b867794d64f52663d724b8",
+  "pandas_version": "2.3.3",
+  "workarounds": [
+    "chapter16 has no functions: the harness reproduces its `__main__` (trend leg, carry leg, allocation); the dead `rolling(...).mean()` line, which the original overwrites, is omitted"
+  ]
+}

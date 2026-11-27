@@ -1,0 +1,68 @@
+[build-system]
+requires = ["uv_build>=0.9,<0.12"]
+build-backend = "uv_build"
+
+[project]
+name = "afts3"
+version = "3.0.0.dev0"
+description = "AFTS3: Advanced Futures Trading Strategies code as an installable package plus a Jupyter book"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "GPL-3.0-only"
+license-files = ["LICENSE"]
+dependencies = [
+    "pandas>=3.1",
+    "numpy",
+    "scipy",
+    "matplotlib",
+    "pyarrow",
+    "pyyaml",
+    "pydantic>=2",
+]
+
+[project.scripts]
+afts3 = "afts3.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest",
+    "pytest-cov",
+    "nbmake",
+    "jupyterlab",
+    "jupytext",
+    "black",
+    "isort",
+    "ruff",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "unit: fast isolated unit tests",
+    "regression: golden-master regression tests against the original code",
+    "integration: tests touching the filesystem or several modules",
+]
+filterwarnings = [
+    "error::FutureWarning:afts3",
+    "error::DeprecationWarning:afts3",
+]
+
+[tool.black]
+line-length = 88
+target-version = ["py312"]
+extend-exclude = "/(legacy|book)/"
+
+[tool.isort]
+profile = "black"
+line_length = 88
+src_paths = ["src", "tests"]
+extend_skip = ["legacy", "book"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+src = ["src", "tests"]
+extend-exclude = ["legacy", "book"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "PD"]

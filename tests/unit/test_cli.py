@@ -1,0 +1,127 @@
+from afts3 import __version__
+from afts3.cli import MAX_TITLE_WIDTH, main
+
+
+def test_version_flag(capsys):
+    assert main(["--version"]) == 0
+    assert __version__ in capsys.readouterr().out
+
+
+def test_data_convert_fails_on_incomplete_source(tmp_path, capsys):
+    from tests.conftest import REPO_ROOT
+
+    src = REPO_ROOT / "tests" / "fixtures" / "csv"
+    assert main(["data", "convert", "--source", str(src), "--dest", str(tmp_path)]) == 2
+    assert "missing source files" in capsys.readouterr().err
+
+
+def test_data_convert_subcommand_full_source(tmp_path):
+    from afts3.data.convert import _plan
+
+    src = tmp_path / "src"
+    src.mkdir()
+    from tests.conftest import REPO_ROOT
+
+    fixtures = REPO_ROOT / "tests" / "fixtures" / "csv"
+    for name, _, _ in _plan():
+        # the 7-file fixture set is only partial; reuse a fixture of the same kind
+        kind = (
+            "sp500_hourly.csv"
+            if name.endswith("_hourly.csv")
+            else (
+                "us10_carry.csv"
+                if name.endswith("_carry.csv")
+                else (
+                    "us5.csv"
+                    if name.startswith(("sp500", "eurostx", "us", "gas", "vix"))
+                    and name != "us10_carry.csv"
+                    else name
+                )
+            )
+        )
+        (src / name).write_bytes((fixtures / kind).read_bytes())
+    out = tmp_path / "out"
+    assert main(["data", "convert", "--source", str(src), "--dest", str(out)]) == 0
+    assert (out / "instruments" / "catalogue.parquet").exists()
+
+
+def test_chapters_id_column_fits_longest_id(capsys):
+    assert main(["chapters"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    header, rows = lines[0], lines[1:]
+    col = header.index("title")
+    assert all(r[col - 2 : col] == "  " and r[col] != " " for r in rows)
+    assert any(r.split()[0] == "4-handcrafting" for r in rows)
+
+
+def test_chapters_long_titles_do_not_overflow(capsys, monkeypatch):
+    import dataclasses
+
+    from afts3.chapters import RECIPES
+
+    long_title = "A recipe title that is much longer than the title column, even at 48"
+    monkeypatch.setitem(
+        RECIPES, "4", dataclasses.replace(RECIPES["4"], title=long_title)
+    )
+    assert main(["chapters"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    header, rows = lines[0], lines[1:]
+    files_col = header.index("original files")
+    assert long_title not in "\n".join(lines)
+    assert any(long_title[: MAX_TITLE_WIDTH - 3] + "..." in r for r in rows)
+    # real titles are printed in full, even the longest one
+    assert any("Correlation and covariance estimation" in r for r in rows)
+    # every row keeps the AFTS-chapter and original-files columns aligned
+    assert all(
+        r[files_col - 2 : files_col] == "  " and r[files_col] != " " for r in rows
+    )
+
+
+def test_chapters_table_prints_dash_for_no_chapter(capsys):
+    assert main(["chapters"]) == 0
+    rows = capsys.readouterr().out.splitlines()
+    row = next(r for r in rows if r.split()[0] == "tactic4")
+    assert "None" not in row and row.split()[-2] == "-"
+
+
+def test_chapter_report_prints_dash_for_no_chapter(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_report(result, out, title, info, config_text=None):
+        seen.update(info)
+        return out / "report.md"
+
+    monkeypatch.setattr("afts3.reporting.report.write_report", fake_report)
+    monkeypatch.setattr("afts3.chapters.run_recipe", lambda rid: object())
+    assert main(["chapter", "tactic4", "--out", str(tmp_path)]) == 0
+    assert seen["AFTS chapter"] == "-"
+
+
+def test_chapters_titles_not_truncated(capsys):
+    from afts3.chapters import RECIPES
+
+    assert main(["chapters"]) == 0
+    out = capsys.readouterr().out
+    assert "..." not in out
+    for recipe in RECIPES.values():
+        assert len(recipe.title) <= MAX_TITLE_WIDTH
+        assert recipe.title in out
+
+
+def test_chapter_passes_config_text_only_for_config_recipes(tmp_path, monkeypatch):
+    from afts3.chapters import RECIPES
+
+    seen = {}
+
+    def fake_report(result, out, title, info, config_text=None):
+        seen["text"] = config_text
+        return out / "report.md"
+
+    monkeypatch.setattr("afts3.reporting.report.write_report", fake_report)
+    monkeypatch.setattr("afts3.chapters.run_recipe", lambda rid: object())
+    with_config = next(r for r in RECIPES.values() if r.config is not None)
+    assert main(["chapter", with_config.id, "--out", str(tmp_path)]) == 0
+    assert seen["text"] == with_config.config.read_text()
+    runner = next(r for r in RECIPES.values() if r.config is None)
+    assert main(["chapter", runner.id, "--out", str(tmp_path)]) == 0
+    assert seen["text"] is None

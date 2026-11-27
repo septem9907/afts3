@@ -1,0 +1,152 @@
+"""Command-line entry point (``afts3``).
+
+Sub-commands:
+
+- ``afts3 chapters``: list the chapter recipes (id, title, AFTS chapter, originals);
+- ``afts3 chapter <id> [--out DIR]``: run a recipe and write a report;
+- ``afts3 backtest <config.yaml> [--out DIR]``: run a YAML strategy config (see
+  ``examples/configs/``) and write a report;
+- ``afts3 data convert --source DIR --dest DIR``: convert the original CSVs to Parquet.
+
+Configuration and data errors are printed as ``error: ...`` with exit code 2.
+"""
+
+import argparse
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+from pydantic import ValidationError
+
+from afts3 import __version__
+
+MAX_TITLE_WIDTH = 48  # longer recipe titles are truncated with "..."
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="afts3", description="Advanced Futures Trading Strategies, v3."
+    )
+    parser.add_argument("--version", action="version", version=f"afts3 {__version__}")
+    sub = parser.add_subparsers(dest="command")
+    data = sub.add_parser("data", help="data store commands")
+    data_sub = data.add_subparsers(dest="data_command", required=True)
+    convert = data_sub.add_parser("convert", help="convert original CSVs to Parquet")
+    convert.add_argument("--source", type=Path, required=True)
+    convert.add_argument("--dest", type=Path, required=True)
+    convert.set_defaults(func=_run_convert)
+    sub.add_parser("chapters", help="list chapter recipes").set_defaults(
+        func=_run_chapters
+    )
+    chapter = sub.add_parser("chapter", help="run a chapter recipe")
+    chapter.add_argument("id")
+    chapter.add_argument("--out", type=Path, default=None)
+    chapter.set_defaults(func=_run_chapter)
+    backtest = sub.add_parser("backtest", help="run a YAML strategy config")
+    backtest.add_argument("config", type=Path)
+    backtest.add_argument("--out", type=Path, default=None)
+    backtest.set_defaults(func=_run_backtest)
+    return parser
+
+
+def _run_convert(args: argparse.Namespace) -> int:
+    from afts3.data.convert import convert_all
+
+    try:
+        written = convert_all(args.source, args.dest)
+    except FileNotFoundError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(f"wrote {len(written)} files to {args.dest}")
+    return 0
+
+
+def _chapter_label(chapter: int | None) -> str:
+    """AFTS chapter number, or ``-`` for a recipe that has none (tactic 4)."""
+    return "-" if chapter is None else str(chapter)
+
+
+def _run_chapters(args: argparse.Namespace) -> int:
+    from afts3.chapters import RECIPES, recipe_ids
+
+    ids = recipe_ids()
+    w = max(len("id"), *(len(rid) for rid in ids))
+    title_width = min(MAX_TITLE_WIDTH, max(len(RECIPES[rid].title) for rid in ids))
+    print(f"{'id':>{w}}  {'title':<{title_width}} {'AFTS ch':>7}  original files")
+    for rid in ids:
+        r = RECIPES[rid]
+        title = r.title
+        if len(title) > title_width:
+            title = title[: title_width - 3] + "..."
+        print(
+            f"{rid:>{w}}  {title:<{title_width}} {_chapter_label(r.afts_chapter):>7}  "
+            f"{', '.join(r.original_files)}"
+        )
+    return 0
+
+
+def _run_chapter(args: argparse.Namespace) -> int:
+    from afts3.chapters import RECIPES, recipe_ids, run_recipe
+    from afts3.reporting.report import write_report
+
+    recipe = RECIPES.get(str(args.id))
+    if recipe is None:
+        ids = ", ".join(recipe_ids())
+        print(f"error: unknown chapter {args.id!r}; valid ids: {ids}", file=sys.stderr)
+        return 2
+    out = args.out if args.out is not None else Path("outputs") / f"chapter-{args.id}"
+    try:
+        result = run_recipe(recipe.id)
+    except (FileNotFoundError, KeyError, ValueError, ValidationError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    info = {
+        "Recipe": recipe.id,
+        "Title": recipe.title,
+        "AFTS chapter": _chapter_label(recipe.afts_chapter),
+        "Original files": ", ".join(recipe.original_files),
+    }
+    config_text = recipe.config.read_text() if recipe.config is not None else None
+    path = write_report(
+        result, out, f"Chapter {recipe.id}: {recipe.title}", info, config_text
+    )
+    print(f"wrote {path}")
+    return 0
+
+
+def _run_backtest(args: argparse.Namespace) -> int:
+    from afts3.backtest.engine import run_backtest
+    from afts3.chapters import backtest_as_chapter_result
+    from afts3.config.models import load_config
+    from afts3.data.parquet import ParquetRepository
+    from afts3.reporting.report import write_report
+
+    out = args.out if args.out is not None else Path("outputs") / args.config.stem
+    try:
+        result = run_backtest(load_config(args.config), ParquetRepository())
+    except (FileNotFoundError, KeyError, ValueError, ValidationError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    path = write_report(
+        backtest_as_chapter_result(result),
+        out,
+        f"Backtest: {args.config.stem}",
+        {"Config": str(args.config)},
+        args.config.read_text(),
+    )
+    print(f"wrote {path}")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    try:
+        args = parser.parse_args(argv)
+    except SystemExit as exc:
+        return exc.code if isinstance(exc.code, int) else 1
+    func = getattr(args, "func", None)
+    return func(args) if func else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
