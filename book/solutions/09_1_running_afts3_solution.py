@@ -52,27 +52,23 @@ with contextlib.redirect_stdout(io.StringIO()):
     assert main(["chapter", "11", "--out", str(out11)]) == 0
 
 # %% [markdown]
-# ### Exercise 1: sort the recipes
+# ### Exercise 1: survey the example configs
 #
-# Before we print the table: from `RECIPES` and the YAML files themselves, set
+# Every file in `examples/configs/` is a config you can run with `afts3 backtest`. Load them (with `load_config`) and set
 #
-# - `runner_ids`: the list of the ids of the recipes that are runners, in the order `recipe_ids()` gives;
-# - `most_rules`: the largest number of **rules** listed in the YAML file of any config recipe (read the files; the `rules:` list of each).
+# - `n_buffered`: the number of example configs whose `position_management` method is `buffering`;
+# - `n_rule_names`: the number of **different rule names** used (the `rule:` keys) across all example configs.
 
 # %%
-runner_ids = [rid for rid in recipe_ids() if RECIPES[rid].config is None]
-most_rules = max(len(yaml.safe_load(RECIPES[rid].config.read_text()).get("rules", [])) for rid in RECIPES if RECIPES[rid].config is not None)
-print(runner_ids, most_rules)
+loaded = [load_config(p) for p in sorted(CONFIG_DIR.glob("*.yaml"))]
+n_buffered = sum(c.position_management.method == "buffering" for c in loaded)
+n_rule_names = len({r.rule for c in loaded for r in c.rules})
+print(n_buffered, "of", len(loaded), "configs buffer;", n_rule_names, "different rule names")
 
 # %%
-_expected_runners = [rid for rid in recipe_ids() if RECIPES[rid].runner is not None]
-_raw_rules = [len(yaml.safe_load(RECIPES[rid].config.read_text()).get("rules", [])) for rid in RECIPES if RECIPES[rid].config is not None]
-_checks.check_true(
-    None if runner_ids is None else list(runner_ids) == _expected_runners,
-    "runner_ids",
-    "a recipe has either a YAML config or a Python function; which attribute is empty for the ones you want?",
-)
-_checks.check_close(most_rules, max(_raw_rules), "most_rules")
+_raw = [yaml.safe_load(p.read_text()) for p in sorted(CONFIG_DIR.glob("*.yaml"))]  # an independent route: the raw text, not load_config
+_checks.check_close(n_buffered, sum((d.get("position_management") or {}).get("method") == "buffering" for d in _raw), "n_buffered")
+_checks.check_close(n_rule_names, len({r["rule"] for d in _raw for r in d.get("rules", [])}), "n_rule_names")
 
 # %% [markdown]
 # ### Exercise 2: halve the risk target

@@ -296,7 +296,7 @@ print("\nrebuilt values agree with the report to its printed precision: asserted
 # %% [markdown]
 # ## Build it yourself
 #
-# Three exercises. One sorts the recipes into configs and runners, one writes a configuration and predicts what it does, one reads a statistic from the file a report wrote. They sit in the sections they belong to (the anatomy of a configuration, which the second needs, comes first in the next section), in the order of their numbers.
+# Three exercises. One surveys the example configs, one writes a configuration and predicts what it does, one reads a statistic from the file a report wrote. They sit in the sections they belong to (the anatomy of a configuration, which the second needs, comes first in the next section), in the order of their numbers.
 
 # %% [markdown]
 # ## The library way
@@ -416,29 +416,22 @@ print("a report folder was created:", (WORK / "never-written").exists())
 # %% [markdown]
 # ### Which recipes are configs, and which are runners?
 #
-# Every recipe is a `Recipe` object with a `config` (a YAML file) **or** a `runner` (a Python function), never both. Try the exercise below before you run the next cells, which print the answer to its first part.
-
-# %% [markdown]
-# ### Exercise 1: sort the recipes
+# Every recipe is a `Recipe` object with a `config` (a YAML file) **or** a `runner` (a Python function), never both. # %% [markdown]
+# ### Exercise 1: survey the example configs
 #
-# Before we print the table: from `RECIPES` and the YAML files themselves, set
+# Every file in `examples/configs/` is a config you can run with `afts3 backtest`. Load them (with `load_config`) and set
 #
-# - `runner_ids`: the list of the ids of the recipes that are runners, in the order `recipe_ids()` gives;
-# - `most_rules`: the largest number of **rules** listed in the YAML file of any config recipe (read the files; the `rules:` list of each).
+# - `n_buffered`: the number of example configs whose `position_management` method is `buffering`;
+# - `n_rule_names`: the number of **different rule names** used (the `rule:` keys) across all example configs.
 
 # %%
-runner_ids = None  # TODO: list of the ids of the runner recipes, in recipe_ids() order
-most_rules = None  # TODO: the largest length of the `rules:` list over the config recipes' YAML files
+n_buffered = None  # TODO: how many example configs use buffering
+n_rule_names = None  # TODO: how many different rule names the example configs use
 
 # %%
-_expected_runners = [rid for rid in recipe_ids() if RECIPES[rid].runner is not None]
-_raw_rules = [len(yaml.safe_load(RECIPES[rid].config.read_text()).get("rules", [])) for rid in RECIPES if RECIPES[rid].config is not None]
-_checks.check_true(
-    None if runner_ids is None else list(runner_ids) == _expected_runners,
-    "runner_ids",
-    "a recipe has either a YAML config or a Python function; which attribute is empty for the ones you want?",
-)
-_checks.check_close(most_rules, max(_raw_rules), "most_rules")
+_raw = [yaml.safe_load(p.read_text()) for p in sorted(CONFIG_DIR.glob("*.yaml"))]  # an independent route: the raw text, not load_config
+_checks.check_close(n_buffered, sum((d.get("position_management") or {}).get("method") == "buffering" for d in _raw), "n_buffered")
+_checks.check_close(n_rule_names, len({r["rule"] for d in _raw for r in d.get("rules", [])}), "n_rule_names")
 
 # %% [markdown]
 # Now the table, and the reasons.
