@@ -416,7 +416,9 @@ print("a report folder was created:", (WORK / "never-written").exists())
 # %% [markdown]
 # ### Which recipes are configs, and which are runners?
 #
-# Every recipe is a `Recipe` object with a `config` (a YAML file) **or** a `runner` (a Python function), never both. # %% [markdown]
+# Every recipe is a `Recipe` object with a `config` (a YAML file) **or** a `runner` (a Python function), never both. The table after the exercise lists them. First, a short exercise on the example configs themselves.
+
+# %% [markdown]
 # ### Exercise 1: survey the example configs
 #
 # Every file in `examples/configs/` is a config you can run with `afts3 backtest`. Load them (with `load_config`) and set
