@@ -406,6 +406,53 @@ if fdm_six is not None:
 # published constant; we use it rather than our own estimate.
 
 # %% [markdown]
+# ### Why an in-sample estimate runs high
+#
+# Is your estimate above the table value by accident of this pair of markets? The cell below
+# repeats the calculation on several samples: both instruments together, each instrument alone,
+# and each half of each instrument's history. It does the same for five rules (without span 2)
+# against `get_fdm(5, "trend")`.
+
+# %%
+def fdm_estimate(frame: pd.DataFrame) -> float:
+    rho = frame.corr().to_numpy()
+    w = np.full(len(rho), 1 / len(rho))
+    return float(1 / np.sqrt(w @ rho @ w))
+
+
+samples = {"both instruments": pd.concat(adjusted.values())}
+for code, frame in adjusted.items():
+    valid = frame.dropna()
+    half = len(valid) // 2
+    samples[f"{code}, all"] = frame
+    samples[f"{code}, first half"] = valid.iloc[:half]
+    samples[f"{code}, second half"] = valid.iloc[half:]
+in_sample = pd.DataFrame(
+    {
+        "six rules": {name: fdm_estimate(f) for name, f in samples.items()},
+        "five rules (no span 2)": {
+            name: fdm_estimate(f.drop(columns=2)) for name, f in samples.items()
+        },
+    }
+)
+in_sample["six rules, minus table"] = in_sample["six rules"] - get_fdm(6, "trend")
+in_sample["five rules, minus table"] = in_sample["five rules (no span 2)"] - get_fdm(5, "trend")
+print("table values: six rules", get_fdm(6, "trend"), "| five rules", get_fdm(5, "trend"))
+print("samples above the table value (of", len(in_sample), "):")
+print("  six rules:", int((in_sample["six rules, minus table"] > 0).sum()))
+print("  five rules:", int((in_sample["five rules, minus table"] > 0).sum()))
+in_sample.round(3)
+
+# %% [markdown]
+# Read the last two columns: a positive number means our estimate is above the table. The counts
+# above say how many of the samples are. The estimates also move from sample to sample, because
+# a correlation measured on a finite history is itself noisy. The FDM is a multiplier on
+# position size, so an estimate that is too high sizes every position up. One plausible reading
+# is that the table, a constant meant for many instruments and years, is deliberately more
+# cautious than what a short in-sample fit gives. We have not tested that reading here. This is why the
+# notebook uses the table rather than its own estimate.
+
+# %% [markdown]
 # ## The library way
 #
 # Recipe 12 is a normal backtest with six `adjusted_trend` rules
@@ -502,7 +549,7 @@ pd.Series(turnover, name="contracts traded per year").round(1)
 # - Apply `double_v` to span 8 instead of span 2 (use your own function on
 #   `scaled_forecast`). Does the portfolio change much?
 # - Remove span 2 entirely: five `ewmac` rules with `fdm_table="trend"`. The table
-#   has a 1.19 for five rules. Does the Sharpe ratio change, and how much of the
+#   has `get_fdm(5, "trend")` for five rules. Does the Sharpe ratio change, and how much of the
 #   difference is within noise?
 # - Fix NOTE-008 yourself: put `<=` where the original has `<` so that +20 maps to 0.
 #   How many days of data does it affect?

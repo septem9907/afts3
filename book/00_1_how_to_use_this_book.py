@@ -4,6 +4,8 @@
 #     text_representation:
 #       extension: .py
 #       format_name: percent
+#       format_version: '1.3'
+#       jupytext_version: 1.19.6
 #   kernelspec:
 #     display_name: Python 3
 #     language: python
@@ -92,8 +94,8 @@ _helpers.setup_plotting()
 # - `✅ name correct`: well done.
 # - `⏳ name not attempted yet`: you have not replaced `None` yet. The notebook still runs
 #   to the end, so you can read ahead and come back.
-# - a red `AssertionError`: not quite. The message shows what you got and what was
-#   expected. Fix the answer and run both cells again.
+# - a red `AssertionError`: not quite. The message shows what you entered and,
+#   for a single number, whether it is too high or too low (never the answer). Fix the answer and run both cells again.
 #
 # Stuck? Each exercise has a worked answer in `book/solutions/`, in a notebook with the
 # same name plus `_solution`. Try first: you learn far more from a wrong attempt than from
@@ -268,7 +270,7 @@ _checks.check_close(ewm_last, prices.ewm(span=3, adjust=False).mean().iloc[-1], 
 #
 # - Each notebook goes intuition → maths → build it yourself → library way → experiment.
 # - Replace `None` in an exercise, then run its check: ✅ correct, ⏳ not attempted, or an
-#   error that shows what was expected.
+#   error that shows what you entered and whether it is too high or too low.
 # - A pandas `Series` is numbers with labels (an index); arithmetic aligns by label.
 # - `shift(1)` gives yesterday's value, `diff()` gives today minus yesterday, and
 #   `ewm(span=...)` gives an average that favours recent values.

@@ -116,14 +116,19 @@ print("instrument weights:", {c: config.instruments[c].weight for c in CODES})
 # %% [markdown]
 # Recipe 25 is a *dynamic optimisation* config. To see the problem we first want its plain
 # relatives: the same positions left as fractions of a contract (`method: none`), and the same
-# positions rounded to the nearest whole contract (`round_positions: true`; the switch is
-# explained in "The library way" below). Both runs reuse the engine; they take a couple of seconds each.
+# positions rounded to the nearest whole contract (`round_positions: true`; the switch is explained
+# in "The library way" below). Both runs reuse the engine; they take a couple of seconds each.
 
 # %%
 plain = config.with_updates(position_management={"method": "none"})
 unrounded = run_backtest(plain, repo)
 rounded = run_backtest(plain.with_updates(round_positions=True), repo)
-print("unrounded positions:", unrounded.traded_positions.shape, "| first row:", unrounded.traded_positions.index[0].date())
+print(
+    "unrounded positions:",
+    unrounded.traded_positions.shape,
+    "| first row:",
+    unrounded.traded_positions.index[0].date(),
+)
 
 # %% [markdown]
 # Now one day, `DAY`. The table below has one row per instrument; the columns are explained
@@ -199,7 +204,12 @@ print(
     ),
 )
 print("capital of the account:", config.capital)
-print("instruments with enough capital for four contracts:", int((contract_table["capital for 4 contracts ($)"] <= config.capital).sum()), "of", len(CODES))
+print(
+    "instruments with enough capital for four contracts:",
+    int((contract_table["capital for 4 contracts ($)"] <= config.capital).sum()),
+    "of",
+    len(CODES),
+)
 
 # %% [markdown]
 # So the position an *average* forecast asks for is a few contracts at most (the "contracts the
@@ -222,9 +232,9 @@ print("instruments with enough capital for four contracts:", int((contract_table
 # - $w$ is the **weight** you want: the position's value as a share of capital. $n = w/m$ is the
 #   same thing in contracts, which is what the engine's positions are (they are *contracts*, as
 #   in every earlier notebook).
-# - $r$ is the whole number of contracts you can hold if you round to the nearest. This is
-#   **naive rounding**. (`pandas` and `numpy` round a tie such as 0.5 to the nearest *even* number, so
-#   0.5 rounds to 0 and 1.5 to 2; the cell below shows it.)
+# - $r$ is the whole number of contracts you can hold if you round to the nearest. This is **naive
+#   rounding**. (`pandas` and `numpy` round a tie such as 0.5 to the nearest *even* number, so 0.5
+#   rounds to 0 and 1.5 to 2; the cell below shows it.)
 #
 # Rounding leaves a gap of at most half a contract, $|r - n| \le 0.5$. In weight terms the gap is
 # $(r - n)\,m$. Half a contract of an instrument with $m = 2$ is a gap of one whole account.
@@ -301,14 +311,16 @@ plt.show()
 #
 # ### Capital changes everything
 #
-# The position the engine computes is proportional to the capital (the average position of
-# chapter 4 is capital times a share, over the risk of one contract). So the position at another
-# capital is the 50 000 position times the ratio of capitals. We check that claim against a real run at
-# ten times the capital, then use it to see how the share of days rounding to zero falls.
+# The position the engine computes is proportional to the capital (the average position of chapter 4
+# is capital times a share, over the risk of one contract). So the position at another capital is
+# the 50 000 position times the ratio of capitals. We check that claim against a real run at ten
+# times the capital, then use it to see how the share of days rounding to zero falls.
 
 # %%
 bigger = run_backtest(plain.with_updates(capital=10 * config.capital), repo)
-both = unrounded.traded_positions.dropna().index.intersection(bigger.traded_positions.dropna().index)
+both = unrounded.traded_positions.dropna().index.intersection(
+    bigger.traded_positions.dropna().index
+)
 print(
     "ten times the capital gives ten times the positions:",
     bool(np.allclose(bigger.traded_positions.loc[both], 10 * unrounded.traded_positions.loc[both])),
@@ -343,7 +355,9 @@ day_table = pd.DataFrame(
         "rounded": rounded.traded_positions.loc[DAY],
     }
 )
-day_table["risk after / risk wanted"] = day_table["rounded"].abs() / day_table["wanted (contracts)"].abs()
+day_table["risk after / risk wanted"] = (
+    day_table["rounded"].abs() / day_table["wanted (contracts)"].abs()
+)
 day_table.round(3)
 
 # %% [markdown]
@@ -384,7 +398,9 @@ pd.DataFrame(rows).T.round(3)
 common_days = unrounded.traded_positions.loc[START:].dropna(how="any")
 held_wanted = (common_days.abs() > 1e-9).sum(axis=1)
 held_rounded = (rounded.traded_positions.loc[common_days.index] != 0).sum(axis=1)
-held_rounded.value_counts().sort_index().rename("days").rename_axis("instruments held after rounding").to_frame()
+held_rounded.value_counts().sort_index().rename("days").rename_axis(
+    "instruments held after rounding"
+).to_frame()
 
 # %%
 print("days with all four instruments:", len(common_days), "| first:", common_days.index[0].date())
@@ -435,9 +451,14 @@ budget_multiple_us10 = None  # TODO: (weight per contract * ann_vol) / risk_budg
 # %%
 _checks.check_close(
     wpc_eurostx,
-    float(weight_per_contract(
-        inputs["EUROSTX"].current.loc[DAY], inputs["EUROSTX"].fx.loc[:DAY].iloc[-1], inputs["EUROSTX"].multiplier, config.capital
-    )),
+    float(
+        weight_per_contract(
+            inputs["EUROSTX"].current.loc[DAY],
+            inputs["EUROSTX"].fx.loc[:DAY].iloc[-1],
+            inputs["EUROSTX"].multiplier,
+            config.capital,
+        )
+    ),
     "wpc_eurostx",
 )
 _checks.check_close(avg_us10, float(unrounded.average_positions["US10"].loc[DAY]), "avg_us10")
@@ -459,6 +480,7 @@ _checks.check_close(
 # %%
 zero_eurostx = None  # TODO: share of days with round(position) == 0, EUROSTX, from START
 zero_us10 = None  # TODO: the same for US10
+
 
 # %%
 def _engine_zero_share(code: str) -> float:
@@ -494,13 +516,13 @@ print("round_positions equals rounding the unrounded positions:", same)
 # ### NOTE-004: P&L on the positions, costs on rounded trades
 #
 # The engine computes a day's P&L from the positions it is given. The cost of trading is computed
-# from the *rounded* positions' trades (when costs are on), because only whole contracts can be traded (the
-# original does the same in `chapter5.calculate_costs_deflated_for_vol`; NOTE-004). The two runs
-# differ only in what the P&L sees: the unrounded run earns the return of the fractional position,
-# the rounded run that of the whole contracts. Their costs are the same, which we can check
-# directly: we feed both runs' held positions to the cost function `historic_costs` (which rounds
-# its input before differencing, so it shows that the costs of the two position sets agree; the
-# engine's returns use the same function):
+# from the *rounded* positions' trades (when costs are on), because only whole contracts can be
+# traded (the original does the same in `chapter5.calculate_costs_deflated_for_vol`; NOTE-004). The
+# two runs differ only in what the P&L sees: the unrounded run earns the return of the fractional
+# position, the rounded run that of the whole contracts. Their costs are the same, which we can
+# check directly: we feed both runs' held positions to the cost function `historic_costs` (which
+# rounds its input before differencing, so it shows that the costs of the two position sets agree;
+# the engine's returns use the same function):
 
 # %%
 cost_rows = {}
@@ -523,16 +545,19 @@ pd.DataFrame(cost_rows).T
 #
 # ### Comparing the runs, and the sample trap (NOTE-017)
 #
-# We also need the optimiser's returns (recipe 25, about 3 seconds; 06.2 explains how it works).
-# The recipe reports the *unrounded* Sharpe ratio over its whole sample (from 1982) and the
-# *optimised* one from 2000, because the optimiser's dates start at `DATA_START` (2000-01-01). Put
-# next to each other these two numbers are not comparable (NOTE-017). The table shows each run on its own sample and on one
-# common sample, the days on which the optimised run has a return.
+# We also need the optimiser's returns (recipe 25, about 3 seconds; 06.2 explains how it works). The
+# recipe reports the *unrounded* Sharpe ratio over its whole sample (from 1982) and the *optimised*
+# one from 2000, because the optimiser's dates start at `DATA_START` (2000-01-01). Put next to each
+# other these two numbers are not comparable (NOTE-017). The table shows each run on its own sample
+# and on one common sample, the days on which the optimised run has a return.
 
 # %%
 recipe = run_recipe("25")
 optimised_held = recipe.backtest.traded_positions
-print("recipe 25 holds whole numbers of contracts already:", bool((optimised_held == optimised_held.round()).all().all()))
+print(
+    "recipe 25 holds whole numbers of contracts already:",
+    bool((optimised_held == optimised_held.round()).all().all()),
+)
 optimised_returns = recipe.outputs["perc_return_agg"]
 common = optimised_returns.dropna().index
 runs = {
@@ -553,7 +578,12 @@ for name, returns in runs.items():
     }
 sharpe_table = pd.DataFrame(rows).T
 print("common sample:", common[0].date(), "to", common[-1].date(), "|", len(common), "days")
-print("the recipe's own stats: unrounded", round(recipe.stats["unrounded"]["sharpe_ratio"], 4), ", optimised", round(recipe.stats["aggregate"]["sharpe_ratio"], 4))
+print(
+    "the recipe's own stats: unrounded",
+    round(recipe.stats["unrounded"]["sharpe_ratio"], 4),
+    ", optimised",
+    round(recipe.stats["aggregate"]["sharpe_ratio"], 4),
+)
 sharpe_table.round(4)
 
 # %% [markdown]
@@ -565,18 +595,29 @@ sharpe_table.round(4)
 # - On the common sample (second Sharpe column) the unrounded run changes: part of its history is
 #   gone. The print below the table gives the size of that change; it is the sample effect.
 # - How much do these Sharpe ratios mean? A rough standard error of a Sharpe ratio estimated from
-#   $T$ years of independent daily returns is $\sqrt{(1 + S^2/2)/T}$ (a textbook approximation; 04.2).
-#   Here it is:
+#   $T$ years of independent daily returns is $\sqrt{(1 + S^2/2)/T}$ (a textbook approximation;
+#   04.2). Here it is:
 
 # %%
 years = len(common) / 256
 for name in runs:
     sr = float(sharpe_table.loc[name, "Sharpe, common sample"])
-    print(f"{name}: Sharpe {sr:.3f}, rough standard error {np.sqrt((1 + sr**2 / 2) / years):.3f} ({years:.1f} years)")
-gap = float(sharpe_table["Sharpe, common sample"].max() - sharpe_table["Sharpe, common sample"].min())
-effect = float(sharpe_table.loc["unrounded", "Sharpe, common sample"] - sharpe_table.loc["unrounded", "Sharpe, own sample"])
+    print(
+        f"{name}: Sharpe {sr:.3f}, rough standard error "
+        f"{np.sqrt((1 + sr**2 / 2) / years):.3f} ({years:.1f} years)"
+    )
+gap = float(
+    sharpe_table["Sharpe, common sample"].max() - sharpe_table["Sharpe, common sample"].min()
+)
+effect = float(
+    sharpe_table.loc["unrounded", "Sharpe, common sample"]
+    - sharpe_table.loc["unrounded", "Sharpe, own sample"]
+)
 print("largest gap between two runs on the common sample:", round(gap, 3))
-print("change of the unrounded run's Sharpe ratio from its own sample to the common sample:", round(effect, 3))
+print(
+    "change of the unrounded run's Sharpe ratio from its own sample to the common sample:",
+    round(effect, 3),
+)
 
 # %% [markdown]
 # The sample effect is larger than the gap between the three runs on the common sample, and
@@ -592,8 +633,19 @@ print("change of the unrounded run's Sharpe ratio from its own sample to the com
 
 # %%
 traded = {
-    "naively rounded": rounded.traded_positions.loc[START:].ffill().fillna(0).diff().abs().sum().sum(),
-    "dynamic optimisation (recipe 25)": recipe.backtest.traded_positions.ffill().fillna(0).diff().abs().sum().sum(),
+    "naively rounded": rounded.traded_positions.loc[START:]
+    .ffill()
+    .fillna(0)
+    .diff()
+    .abs()
+    .sum()
+    .sum(),
+    "dynamic optimisation (recipe 25)": recipe.backtest.traded_positions.ffill()
+    .fillna(0)
+    .diff()
+    .abs()
+    .sum()
+    .sum(),
 }
 print({k: int(v) for k, v in traded.items()})
 
@@ -621,7 +673,8 @@ print({k: int(v) for k, v in traded.items()})
 #
 # - **Positions are contracts, weights are shares of capital.** Futures are leveraged: a weight
 #   per contract above 1 is normal.
-# - **Rounding is not neutral.** It removes some instruments and inflates others, differently each day.
+# - **Rounding is not neutral.** It removes some instruments and inflates others, differently each
+#   day.
 # - **A table of Sharpe ratios on different samples proves nothing** (NOTE-017). Put the runs on
 #   the same days, and say how noisy the numbers are.
 # - **An unrounded result is not an account result** (NOTE-004). Its P&L is that of fractions you
@@ -648,11 +701,13 @@ print({k: int(v) for k, v in traded.items()})
 #
 # ## Glossary terms
 #
-# - **Weight per contract**, **Naive rounding**, **Common sample**, **Risk budget (of an instrument)**.
+# - **Weight per contract**, **Naive rounding**, **Common sample**, **Risk budget (of an
+#   instrument)**.
 # - **Rounding error**, **Notional value**, **Minimum capital** (existing terms).
 #
 # ## Further reading
 #
-# - Robert Carver, *Advanced Futures Trading Strategies*, Chapter 25 (the problem of small accounts).
+# - Robert Carver, *Advanced Futures Trading Strategies*, Chapter 25 (the problem of small
+#   accounts).
 # - Previous: 05.11, *Skew, and Part V wrap-up*.
 # - Next: 06.2, *Dynamic optimisation*.

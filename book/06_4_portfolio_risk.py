@@ -32,13 +32,13 @@ _helpers.setup_plotting()
 # portfolio then did, and shows what happens to it if correlations change. It finishes with the
 # Part VI table: the runs of 06.1-06.3 side by side on one sample.
 #
-# **Honest scope.** The risk calculation here is *ours*, not the book's method. The original
-# script for tactic 4 (`tactic4.py`) is the chapter 11 trend-and-carry backtest of two instruments;
-# it imports two covariance functions and never calls them, so the script ends before any risk
-# is computed (NOTE-018). `afts3.portfolio.risk` completes the idea with the standard formula
-# built on the original's covariance code, and it is marked as new code, not a port. It is a
-# risk *measurement*. It is not a recommendation to size, scale or stop anything with it, and nothing
-# in the backtest uses it.
+# **Honest scope.** The risk calculation here is *ours*, not the book's method. The original script
+# for tactic 4 (`tactic4.py`) is the chapter 11 trend-and-carry backtest of two instruments; it
+# imports two covariance functions and never calls them, so the script ends before any risk is
+# computed (NOTE-018). `afts3.portfolio.risk` completes the idea with the standard formula built on
+# the original's covariance code, and it is marked as new code, not a port. It is a risk
+# *measurement*. It is not a recommendation to size, scale or stop anything with it, and nothing in
+# the backtest uses it.
 #
 # | | |
 # |---|---|
@@ -51,8 +51,8 @@ _helpers.setup_plotting()
 # What the recipe does, read from the config and the code: SP500 micro and US10, half of the
 # portfolio each, with seven rules (four carry speeds and three ewmac speeds), buffered positions,
 # capital in the millions, and a cost of 5 per US10 contract in place of the catalogue's. Then the
-# new part: the weights of the buffered positions, the covariance matrix fitted before each day, and the
-# expected risk of the two together.
+# new part: the weights of the buffered positions, the covariance matrix fitted before each day, and
+# the expected risk of the two together.
 
 # %% [markdown]
 # ## Why this matters
@@ -164,15 +164,16 @@ pd.Series(
 # ### Position to weight to leverage
 #
 # A position of $n_i$ contracts is worth $n_i \times M_i \times P_i \times \text{FX}_i$ in base
-# currency ($M$ the multiplier, $P$ the price). As a share of capital $K$ this is the
-# **weight** $w_i = n_i\, m_i$, with $m_i = M_i P_i \text{FX}_i / K$ the weight per contract of 06.1.
-# A weight of 1.5 means that the notional value held is one and a half times your capital.
-# **Leverage** is $\sum_i |w_i|$: the total exposure divided by capital (long and short both count).
-# The library function is `position_weights`.
+# currency ($M$ the multiplier, $P$ the price). As a share of capital $K$ this is the **weight**
+# $w_i = n_i\, m_i$, with $m_i = M_i P_i \text{FX}_i / K$ the weight per contract of 06.1. A weight
+# of 1.5 means that the notional value held is one and a half times your capital. **Leverage** is
+# $\sum_i |w_i|$: the total exposure divided by capital (long and short both count). The library
+# function is `position_weights`.
 #
 # ### Expected portfolio risk
 #
-# $$ \sigma_p = \sqrt{w^\top \Sigma\, w} = \sqrt{\sum_i \sum_j w_i w_j\, \sigma_i \sigma_j\, \rho_{ij}} $$
+# $$ \sigma_p = \sqrt{w^\top \Sigma\, w}
+# = \sqrt{\sum_i \sum_j w_i w_j\, \sigma_i \sigma_j\, \rho_{ij}} $$
 #
 # - $w$ is the vector of weights, one per instrument; **signed**, so a short position has a
 #   negative weight.
@@ -181,19 +182,21 @@ pd.Series(
 # - Each term $w_i w_j \sigma_i \sigma_j \rho_{ij}$ is the covariance of the return contributions of
 #   instruments $i$ and $j$. The diagonal terms are the squared stand-alone risks
 #   $(w_i\sigma_i)^2$; each pair appears twice off the diagonal.
-# - For two instruments, $\sigma_p^2 = (w_1\sigma_1)^2 + (w_2\sigma_2)^2 + 2\rho\,(w_1\sigma_1)(w_2\sigma_2)$.
-#   At $\rho = 0$ the last term vanishes and the risks add like the sides of a right-angled triangle:
-#   $\sigma_p = \sqrt{(w_1\sigma_1)^2 + (w_2\sigma_2)^2}$. At $\rho = 1$ the expression is a perfect square,
-#   $\sigma_p = |w_1\sigma_1 + w_2\sigma_2|$: the signed risks add. If both positions are long,
-#   that is the sum of the two stand-alone risks. If one is short, the two cancel in part.
+# - For two instruments, $\sigma_p^2 = (w_1\sigma_1)^2 + (w_2\sigma_2)^2 +
+#   2\rho\,(w_1\sigma_1)(w_2\sigma_2)$. At $\rho = 0$ the last term vanishes and the risks add like
+#   the sides of a right-angled triangle: $\sigma_p = \sqrt{(w_1\sigma_1)^2 + (w_2\sigma_2)^2}$. At
+#   $\rho = 1$ the expression is a perfect square, $\sigma_p = |w_1\sigma_1 + w_2\sigma_2|$: the
+#   signed risks add. If both positions are long, that is the sum of the two stand-alone risks. If
+#   one is short, the two cancel in part.
 #
-# What the number is, precisely. It is a one-day-ahead, **annualised** estimate: on each day,
-# the weights are those of the positions *held that day* and $\Sigma$ is the matrix fitted from
-# data strictly before the day (weekly returns, exponentially weighted correlations shrunk halfway
-# towards zero, volatilities from before the date: 02.2 and 06.2). It is compared below with the 20% risk target.
-# It is **not a forecast of realised risk over a year**: it says "if the matrix is right and
-# returns have this volatility, this is the yearly standard deviation of today's holdings". Volatility and
-# correlations change, positions change, and the estimate itself is noisy (02.2).
+# What the number is, precisely. It is a one-day-ahead, **annualised** estimate: on each day, the
+# weights are those of the positions *held that day* and $\Sigma$ is the matrix fitted from data
+# strictly before the day (weekly returns, exponentially weighted correlations shrunk halfway
+# towards zero, volatilities from before the date: 02.2 and 06.2). It is compared below with the 20%
+# risk target. It is **not a forecast of realised risk over a year**: it says "if the matrix is
+# right and returns have this volatility, this is the yearly standard deviation of today's
+# holdings". Volatility and correlations change, positions change, and the estimate itself is noisy
+# (02.2).
 #
 # ### On a toy, with the library
 #
@@ -216,13 +219,18 @@ pd.DataFrame(
         "weight A": toy_weights["A"],
         "weight B": toy_weights["B"],
         "portfolio_risk": portfolio_risk(toy_weights, toy_list),
-        "by hand": [np.nan, risk_of([0.5, 1.0], toy_matrix.to_numpy()), 0.0, risk_of([0.0, 1.0], toy_matrix.to_numpy())],
+        "by hand": [
+            np.nan,
+            risk_of([0.5, 1.0], toy_matrix.to_numpy()),
+            0.0,
+            risk_of([0.0, 1.0], toy_matrix.to_numpy()),
+        ],
     }
 )
 
 # %% [markdown]
-# Row by row: the first date is before the only fit date, so there is no matrix fitted strictly before
-# it (the function does not borrow a later one, which would look ahead); the second is the
+# Row by row: the first date is before the only fit date, so there is no matrix fitted strictly
+# before it (the function does not borrow a later one, which would look ahead); the second is the
 # toy of the introduction at correlation 0.3; the third holds nothing; the fourth has a missing
 # weight for A, which counts as no position in A, so the risk is that of B alone (the last column
 # computes each by hand).
@@ -232,16 +240,17 @@ pd.DataFrame(
 #
 # ### Exercise 1: two-asset risk by hand at correlations 0 and 1
 #
-# Two instruments with weights $w = (0.80, 1.50)$ (both long) and volatilities
-# $\sigma = (0.15, 0.06)$. Using the formulas above, without building a matrix, set `risk_rho0`
-# to the portfolio risk if the correlation is 0 and `risk_rho1` if it is 1. Before running: is the
-# second one larger or smaller than the first, and is it equal to the sum of the two stand-alone risks?
+# Two instruments with weights $w = (0.80, 1.50)$ (both long) and volatilities $\sigma = (0.15,
+# 0.06)$. Using the formulas above, without building a matrix, set `risk_rho0` to the portfolio risk
+# if the correlation is 0 and `risk_rho1` if it is 1. Before running: is the second one larger or
+# smaller than the first, and is it equal to the sum of the two stand-alone risks?
 
 # %%
 ex_weights = np.array([0.80, 1.50])
 ex_vols = np.array([0.15, 0.06])
 risk_rho0 = None  # TODO: portfolio risk at correlation 0
 risk_rho1 = None  # TODO: portfolio risk at correlation 1
+
 
 # %%
 def _library_risk(rho: float) -> float:
@@ -272,7 +281,16 @@ backtest = recipe.backtest
 config = backtest.config
 CODES = list(config.instruments)
 inputs = prepare_inputs(config, repo)
-print("instruments:", CODES, "| capital:", config.capital, "| risk target:", config.risk_target, "| IDM:", config.idm)
+print(
+    "instruments:",
+    CODES,
+    "| capital:",
+    config.capital,
+    "| risk target:",
+    config.risk_target,
+    "| IDM:",
+    config.idm,
+)
 covariances = covariance_matrices(
     {c: i.adjusted for c, i in inputs.items()},
     {c: i.current for c, i in inputs.items()},
@@ -286,8 +304,16 @@ weights = position_weights(
     config.capital,
 )
 risk = portfolio_risk(weights, covariances)
-print("rebuilt risk equals the recipe's output:", bool(np.allclose(risk.fillna(-1), recipe.outputs["portfolio_risk"].fillna(-1))))
-print("first covariance fit date:", covariances.fit_dates[0].date(), "| matrices:", len(covariances.matrices))
+print(
+    "rebuilt risk equals the recipe's output:",
+    bool(np.allclose(risk.fillna(-1), recipe.outputs["portfolio_risk"].fillna(-1))),
+)
+print(
+    "first covariance fit date:",
+    covariances.fit_dates[0].date(),
+    "| matrices:",
+    len(covariances.matrices),
+)
 
 # %% [markdown]
 # ### Weights and leverage on a day
@@ -313,7 +339,12 @@ corr_day = float(matrix_day.iloc[0, 1] / np.sqrt(matrix_day.iloc[0, 0] * matrix_
 print("leverage (sum of |weights|):", round(float(np.abs(w_day).sum()), 3))
 print("correlation in the matrix (after shrinking):", round(corr_day, 3))
 print("sum of stand-alone risks:", round(float(day_table["stand-alone risk"].sum()), 4))
-print("expected portfolio risk (by hand):", round(risk_of(w_day, matrix_day.to_numpy()), 4), "| library:", round(float(risk.loc[DAY]), 4))
+print(
+    "expected portfolio risk (by hand):",
+    round(risk_of(w_day, matrix_day.to_numpy()), 4),
+    "| library:",
+    round(float(risk.loc[DAY]), 4),
+)
 
 # %% [markdown]
 # The leverage printed is the total weight, and exceeds 1 as in 06.1. The expected risk is
@@ -324,9 +355,10 @@ print("expected portfolio risk (by hand):", round(risk_of(w_day, matrix_day.to_n
 # ### What is NaN, and what the mean skips
 #
 # `portfolio_risk` returns NaN where it has no honest answer. The matrices start at the first fit
-# date, and `CovarianceList.most_recent_before` returns the *first* matrix for any earlier date. That
-# would use data from after the date. The function therefore reports NaN for a day with a held position
-# before any matrix was fitted. We look at what the two behaviours give on a date before the first fit:
+# date, and `CovarianceList.most_recent_before` returns the *first* matrix for any earlier date.
+# That would use data from after the date. The function therefore reports NaN for a day with a held
+# position before any matrix was fitted. We look at what the two behaviours give on a date before
+# the first fit:
 
 # %%
 before_fit = pd.Timestamp("1999-06-01")
@@ -334,17 +366,34 @@ borrowed = covariances.most_recent_before(before_fit)
 print("most_recent_before(1999-06-01) is the first matrix:", borrowed is covariances.matrices[0])
 print("held position on that date:", backtest.traded_positions.loc[before_fit, CODES].to_dict())
 print("portfolio_risk on that date:", risk.loc[before_fit])
-print("days in the series:", len(risk), "| NaN days:", int(risk.isna().sum()), "| first covariance fit:", covariances.fit_dates[0].date(), "| first day with a risk above zero:", risk[risk > 0].index[0].date())
-print("days with zero risk (no position yet):", int((risk == 0).sum()), "| last such day:", risk[risk == 0].index[-1].date())
-print("the recipe's mean_portfolio_risk equals the mean of the series:", bool(np.isclose(recipe.stats["extra"]["mean_portfolio_risk"], risk.mean())))
+print(
+    "days in the series:",
+    len(risk),
+    "| NaN days:",
+    int(risk.isna().sum()),
+    "| first covariance fit:",
+    covariances.fit_dates[0].date(),
+    "| first day with a risk above zero:",
+    risk[risk > 0].index[0].date(),
+)
+print(
+    "days with zero risk (no position yet):",
+    int((risk == 0).sum()),
+    "| last such day:",
+    risk[risk == 0].index[-1].date(),
+)
+print(
+    "the recipe's mean_portfolio_risk equals the mean of the series:",
+    bool(np.isclose(recipe.stats["extra"]["mean_portfolio_risk"], risk.mean())),
+)
 
 # %% [markdown]
 # The held position on that date is not zero, yet the risk is NaN: the function refuses to pair the
-# 1999 position with a matrix fitted in 2000. The recipe's mean is the pandas mean of the series, which
-# skips NaN, so it averages the days from the first fit on, plus the days counted above as zero
-# risk (a day with no position at all gets 0, not NaN, and those days fall before the first fit). It is
-# not a mean over the whole history, and it is not a number you can compare with a mean that
-# includes the NaN years.
+# 1999 position with a matrix fitted in 2000. The recipe's mean is the pandas mean of the series,
+# which skips NaN, so it averages the days from the first fit on, plus the days counted above as
+# zero risk (a day with no position at all gets 0, not NaN, and those days fall before the first
+# fit). It is not a mean over the whole history, and it is not a number you can compare with a mean
+# that includes the NaN years.
 #
 # ### Risk through time against the 20% target
 #
@@ -374,14 +423,16 @@ plt.show()
 
 # %% [markdown]
 # The expected risk wanders around the target rather than sitting on it. The sum of the stand-alone
-# risks can never be below it (that is the upper bound of the maths section), and the leverage panel moves
-# with it. The numbers behind the plot:
+# risks can never be below it (that is the upper bound of the maths section), and the leverage panel
+# moves with it. The numbers behind the plot:
 
 # %%
 expected = risk.dropna()
-forecast_strength = pd.concat(
-    [recipe.outputs["forecast__sp500"], recipe.outputs["forecast__us10"]], axis=1
-).abs().mean(axis=1)
+forecast_strength = (
+    pd.concat([recipe.outputs["forecast__sp500"], recipe.outputs["forecast__us10"]], axis=1)
+    .abs()
+    .mean(axis=1)
+)
 both = pd.concat([expected, forecast_strength, leverage], axis=1, join="inner")
 both.columns = ["risk", "mean |forecast|", "leverage"]
 pd.Series(
@@ -398,12 +449,13 @@ pd.Series(
 ).round(3)
 
 # %% [markdown]
-# Positions are proportional to forecasts (03.4: a forecast of 10 is the average strength, and 0 means no
-# position), so when forecasts are weak the portfolio holds less and its risk falls. The correlation with the
-# mean absolute forecast, printed above, shows how closely the two move together here; that is
-# a statement about the two series moving together in this history, not that nothing else matters (the
-# instruments' volatility, the buffer and the correlation matter too). The target is an average over
-# forecasts of average strength; the held risk is a daily number that follows the forecasts.
+# Positions are proportional to forecasts (03.4: a forecast of 10 is the average strength, and 0
+# means no position), so when forecasts are weak the portfolio holds less and its risk falls. The
+# correlation with the mean absolute forecast, printed above, shows how closely the two move
+# together here; that is a statement about the two series moving together in this history, not that
+# nothing else matters (the instruments' volatility, the buffer and the correlation matter too). The
+# target is an average over forecasts of average strength; the held risk is a daily number that
+# follows the forecasts.
 
 # %% [markdown]
 # ### Exercise 2: the day the two positions diversify most
@@ -411,8 +463,8 @@ pd.Series(
 # Take the days on which the two weights have **opposite signs** (use `weights`) and the expected
 # risk is above zero. On such a day a long position in one instrument and a short position in the
 # other offset each other when the two instruments move together, so the day's risk can be well
-# below the sum of the stand-alone risks $\sum_i |w_i|\sigma_i$ ($\sigma_i$ is the square root of the
-# matrix's diagonal; the matrix is `covariances.most_recent_before(day)` with only the two
+# below the sum of the stand-alone risks $\sum_i |w_i|\sigma_i$ ($\sigma_i$ is the square root of
+# the matrix's diagonal; the matrix is `covariances.most_recent_before(day)` with only the two
 # instruments' columns in the order of `CODES`). Find the opposite-sign day on which the ratio of
 # the expected risk to that sum was **lowest** (`best_date`). Recompute that day's expected risk
 # yourself as $\sqrt{w^\top\Sigma w}$ (`best_risk`) and set `best_ratio` to the ratio.
@@ -433,7 +485,8 @@ _day = _ratios.idxmin()
 _checks.check_true(
     None if best_date is None else bool(pd.Timestamp(best_date) == _day),
     "best_date",
-    "keep only the days with opposite signs, divide each day's risk by its stand-alone sum, take the minimum",
+    "keep only the days with opposite signs, divide each day's risk by its stand-alone sum, "
+    "take the minimum",
 )
 _checks.check_close(best_risk, float(risk[_day]), "best_risk")
 _checks.check_close(best_ratio, float(_ratios.min()), "best_ratio")
@@ -441,12 +494,12 @@ _checks.check_close(best_ratio, float(_ratios.min()), "best_ratio")
 # %% [markdown]
 # ### Expected risk against realised volatility
 #
-# The expected risk is a model's estimate. To see how it relates to what happened, we compute the realised
-# volatility of the backtest's daily returns in each calendar month (the standard deviation of the
-# days' returns times 16, the square root of the 256 trading days of the year; 01.1) and put it next to the
-# expected risk on the month's first day. A month has only about twenty returns, so each realised
-# number is noisy: for normally distributed returns the standard error of a standard deviation from $T$
-# observations is about $1/\sqrt{2T}$ of its size.
+# The expected risk is a model's estimate. To see how it relates to what happened, we compute the
+# realised volatility of the backtest's daily returns in each calendar month (the standard deviation
+# of the days' returns times 16, the square root of the 256 trading days of the year; 01.1) and put
+# it next to the expected risk on the month's first day. A month has only about twenty returns, so
+# each realised number is noisy: for normally distributed returns the standard error of a standard
+# deviation from $T$ observations is about $1/\sqrt{2T}$ of its size.
 
 # %%
 returns = backtest.portfolio_returns.loc[covariances.fit_dates[0] :]
@@ -458,7 +511,12 @@ compare = pd.concat([start_of_month, realised, days_in_month], axis=1).dropna()
 compare.columns = ["expected", "realised", "days"]
 compare = compare[compare["expected"] > 0]
 ratio = compare["realised"] / compare["expected"]
-print("months compared:", len(compare), "| typical standard error of one month's realised vol (normal returns):", round(float(1 / np.sqrt(2 * compare["days"].mean())), 3))
+print(
+    "months compared:",
+    len(compare),
+    "| typical standard error of one month's realised vol (normal returns):",
+    round(float(1 / np.sqrt(2 * compare["days"].mean())), 3),
+)
 fig, ax = plt.subplots()
 ax.scatter(compare["expected"], compare["realised"], s=12, alpha=0.6)
 top = float(max(compare["expected"].max(), compare["realised"].max()))
@@ -482,27 +540,27 @@ pd.Series(
 ).round(3)
 
 # %% [markdown]
-# Read the table with the standard error printed above in mind. The two series move together, so
-# the estimate carries information about the volatility that follows it. The spread of the ratio is wide, and
-# a good part of that spread is the noise of measuring a standard deviation from about twenty
-# days, plus whatever the estimate misses (a change in volatility inside the month, a change of position,
-# an estimate that is itself noisy). The last two rows compare long-run averages and should not be read as
-# an exact match either. Expected risk is a useful *gauge*, not a promise.
+# Read the table with the standard error printed above in mind. The two series move together, so the
+# estimate carries information about the volatility that follows it. The spread of the ratio is
+# wide, and a good part of that spread is the noise of measuring a standard deviation from about
+# twenty days, plus whatever the estimate misses (a change in volatility inside the month, a change
+# of position, an estimate that is itself noisy). The last two rows compare long-run averages and
+# should not be read as an exact match either. Expected risk is a useful *gauge*, not a promise.
 
 # %% [markdown]
 # ### A correlation shock
 #
 # What if the correlation between the two instruments changed tomorrow? We keep a day's weights and
-# volatilities fixed and replace the correlation in its matrix by a chosen value, computing
-# the risk each time. **The assumption** is stated plainly: only the correlation changes; the weights do not
-# (nobody rebalances), the volatilities do not (in a real stress they usually rise too, which
-# would add to the risk), and the matrix is the estimate of the day, in which correlations
-# were shrunk halfway to zero (02.2). With two instruments there is one correlation to set. It is an
+# volatilities fixed and replace the correlation in its matrix by a chosen value, computing the risk
+# each time. **The assumption** is stated plainly: only the correlation changes; the weights do not
+# (nobody rebalances), the volatilities do not (in a real stress they usually rise too, which would
+# add to the risk), and the matrix is the estimate of the day, in which correlations were shrunk
+# halfway to zero (02.2). With two instruments there is one correlation to set. It is an
 # illustration of how sensitive the number is, not a scenario with a probability.
 #
-# We take two days chosen by a rule, not by looking at the answer: the last day up to the end of 2019 on
-# which both exposures are at least half of capital in size, once with the two weights of the same sign
-# and once with opposite signs.
+# We take two days chosen by a rule, not by looking at the answer: the last day up to the end of
+# 2019 on which both exposures are at least half of capital in size, once with the two weights of
+# the same sign and once with opposite signs.
 
 # %%
 big = weights.loc[covariances.fit_dates[0] : "2019-12-31"].dropna()
@@ -516,7 +574,12 @@ for label, date in [("same signs", same_sign_day), ("opposite signs", opposite_s
     matrix = covariances.most_recent_before(date).loc[CODES, CODES].to_numpy()
     sigma = np.sqrt(np.diag(matrix))
     estimated = float(matrix[0, 1] / (sigma[0] * sigma[1]))
-    row = {"date": date.date(), "weights": np.round(w, 2).tolist(), "estimated correlation": estimated, "risk as estimated": risk_of(w, matrix)}
+    row = {
+        "date": date.date(),
+        "weights": np.round(w, 2).tolist(),
+        "estimated correlation": estimated,
+        "risk as estimated": risk_of(w, matrix),
+    }
     for level in shock_levels:
         row[f"risk at correlation {level:+.1f}"] = risk_of(w, covariance_for(sigma, level))
     row["sum of stand-alone risks"] = float(np.abs(w) @ sigma)
@@ -526,25 +589,26 @@ pd.DataFrame(rows).T
 # %% [markdown]
 # For the day with same-sign weights, risk rises with the correlation and the sum of the stand-alone
 # risks is reached at $+1$. For the day with opposite signs the pattern is reversed: the two
-# positions offset each other, a *higher* correlation lowers the risk, and the sum of the stand-alone
-# risks is reached at $-1$. So "correlations go to one in a crisis" is bad news for a portfolio whose
-# positions have the same sign and not for one that is long one market and short a similar one. The risk at the
-# estimated correlation is below the worst case in both rows, which is the diversification benefit the
-# IDM relies on. Under the assumption above, the table shows how much of that benefit
-# is left if the correlation moves.
+# positions offset each other, a *higher* correlation lowers the risk, and the sum of the
+# stand-alone risks is reached at $-1$. So "correlations go to one in a crisis" is bad news for a
+# portfolio whose positions have the same sign and not for one that is long one market and short a
+# similar one. The risk at the estimated correlation is below the worst case in both rows, which is
+# the diversification benefit the IDM relies on. Under the assumption above, the table shows how
+# much of that benefit is left if the correlation moves.
 
 # %% [markdown]
 # ## Part VI wrap-up: the runs side by side
 #
-# Part VI has built four ways of holding whole contracts with 50 000: leave the positions
-# unrounded (not possible in a real account, 06.1), round them one by one (06.1), run the plain dynamic
-# optimiser (06.2), and add the cost penalty and buffer (06.3). We put the four on **one sample**, the days on
-# which the optimised runs have a return (NOTE-017), and add what this notebook measures: the mean expected
-# risk of each run's held portfolio, and the average tracking error of the held portfolio against
-# the wanted (unrounded) one that its decision could see (the same formula as the portfolio risk,
-# applied to the gap: 06.2). "Could see" matters: the optimised runs decide on data from before the
-# date (NOTE-013), so each is compared with the previous wanted position; comparing it with the same
-# day's would add a gap that comes from the lag and not from rounding.
+# Part VI has built four ways of holding whole contracts with 50 000: leave the positions unrounded
+# (not possible in a real account, 06.1), round them one by one (06.1), run the plain dynamic
+# optimiser (06.2), and add the cost penalty and buffer (06.3). We put the four on **one sample**,
+# the days on which the optimised runs have a return (NOTE-017), and add what this notebook
+# measures: the mean expected risk of each run's held portfolio, and the average tracking error of
+# the held portfolio against the wanted (unrounded) one that its decision could see (the same
+# formula as the portfolio risk, applied to the gap: 06.2). "Could see" matters: the optimised runs
+# decide on data from before the date (NOTE-013), so each is compared with the previous wanted
+# position; comparing it with the same day's would add a gap that comes from the lag and not from
+# rounding.
 #
 # This runs four backtests and takes about ten seconds.
 
@@ -559,13 +623,23 @@ covariances4 = covariance_matrices(
 )
 plain_recipe = run_recipe("25")
 costly_recipe = run_recipe("25-costs-buffering")
-unrounded_run = run_backtest(plain_config.with_updates(position_management={"method": "none"}), repo)
-rounded_run = run_backtest(plain_config.with_updates(position_management={"method": "none"}, round_positions=True), repo)
+unrounded_run = run_backtest(
+    plain_config.with_updates(position_management={"method": "none"}), repo
+)
+rounded_run = run_backtest(
+    plain_config.with_updates(position_management={"method": "none"}, round_positions=True), repo
+)
 runs = {
     "unrounded": (unrounded_run.portfolio_returns, unrounded_run.traded_positions),
     "naively rounded": (rounded_run.portfolio_returns, rounded_run.traded_positions),
-    "dynamic optimisation (06.2)": (plain_recipe.outputs["perc_return_agg"], plain_recipe.backtest.traded_positions),
-    "with cost penalty and buffer (06.3)": (costly_recipe.outputs["perc_return_agg"], costly_recipe.backtest.traded_positions),
+    "dynamic optimisation (06.2)": (
+        plain_recipe.outputs["perc_return_agg"],
+        plain_recipe.backtest.traded_positions,
+    ),
+    "with cost penalty and buffer (06.3)": (
+        costly_recipe.outputs["perc_return_agg"],
+        costly_recipe.backtest.traded_positions,
+    ),
 }
 wanted = plain_recipe.backtest.positions  # the unrounded positions every run starts from
 common = runs["dynamic optimisation (06.2)"][0].dropna().index
@@ -574,7 +648,9 @@ for returns_, _ in runs.values():
 years = len(common) / 256
 START = pd.Timestamp("2000-01-01")
 unit_costs4 = {
-    c: (deflated_cost_per_contract(inputs4[c].vol, inputs4[c].cost_per_contract) * inputs4[c].fx).dropna()
+    c: (
+        deflated_cost_per_contract(inputs4[c].vol, inputs4[c].cost_per_contract) * inputs4[c].fx
+    ).dropna()
     for c in CODES4
 }
 
@@ -600,7 +676,8 @@ def cost_dollars(positions: pd.DataFrame) -> float:
     """Dollars of cost of the trades of the *rounded* positions (NOTE-004), deflated costs."""
     trades = traded_each_day(positions.round())
     return sum(
-        float((trades[c] * align_to_index(unit_costs4[c], trades.index).fillna(0)).sum()) for c in CODES4
+        float((trades[c] * align_to_index(unit_costs4[c], trades.index).fillna(0)).sum())
+        for c in CODES4
     )
 
 
@@ -616,7 +693,9 @@ for name, (returns_, held) in runs.items():
     held_weights = weights_of(held)
     held_risk = portfolio_risk(held_weights, covariances4).reindex(common)
     if name in OPTIMISED:
-        seen = pd.DataFrame({c: values_before(wanted[c].dropna(), held.index) for c in CODES4}, index=held.index)
+        seen = pd.DataFrame(
+            {c: values_before(wanted[c].dropna(), held.index) for c in CODES4}, index=held.index
+        )
         reference = weights_of(seen)
     else:
         reference = wanted_same_day
@@ -637,33 +716,33 @@ pd.DataFrame(table).T.round(4)
 # %% [markdown]
 # How to read this table, and what it can and cannot say.
 #
-# - **Sharpe ratios** differ by much less than their standard error (second column), as in 06.1-06.3. The four
-#   runs share their forecasts, so their returns are strongly related, but one four-instrument history
-#   still cannot rank them. Do not read an order into that column.
-# - **The mechanical columns** are what the methods do: the unrounded run trades fractions of a contract (its
-#   count is in fractional contracts and is not comparable with the others; its cost uses the rounded trades,
-#   as the engine does, NOTE-004), and its tracking error is zero by definition. Compare the other three on
-#   contracts traded and cost per year (the brakes of 06.3 show here) and on the tracking-error column,
-#   which is the gap to the wanted weights each run could see, not a ranking of the methods: its three
-#   values are on a similar scale and the column is not tested for noise.
-# - **Risk.** The expected risk of each run's held portfolio and the realised standard deviation
-#   are both next to the 0.20 target. Rounding and optimising change the held risk, as 06.1 showed
-#   for single positions. The mean expected risk skips days before any covariance exists (above) and
-#   averages whatever instruments have data on each date, so it is not a measure of the same portfolio in
-#   every year.
+# - **Sharpe ratios** differ by much less than their standard error (second column), as in
+#   06.1-06.3. The four runs share their forecasts, so their returns are strongly related, but one
+#   four-instrument history still cannot rank them. Do not read an order into that column.
+# - **The mechanical columns** are what the methods do: the unrounded run trades fractions of a
+#   contract (its count is in fractional contracts and is not comparable with the others; its cost
+#   uses the rounded trades, as the engine does, NOTE-004), and its tracking error is zero by
+#   definition. Compare the other three on contracts traded and cost per year (the brakes of 06.3
+#   show here) and on the tracking-error column, which is the gap to the wanted weights each run
+#   could see, not a ranking of the methods: its three values are on a similar scale and the column
+#   is not tested for noise.
+# - **Risk.** The expected risk of each run's held portfolio and the realised standard deviation are
+#   both next to the 0.20 target. Rounding and optimising change the held risk, as 06.1 showed for
+#   single positions. The mean expected risk skips days before any covariance exists (above) and
+#   averages whatever instruments have data on each date, so it is not a measure of the same
+#   portfolio in every year.
 # - **Realised against expected.** In every row the realised standard deviation is above the mean
 #   expected risk, and above the 0.20 target. This is one sample, and we do not explain it here. The
 #   last two rows of the tactic 4 comparison above point the same way for that portfolio.
 # - **Costs are in all four runs.** The table has no column for the diversification that rounding
 #   removes; it shows up only indirectly in the risk columns.
 #
-# What Part VI does and does not establish. It shows, on one history, how far whole contracts
-# move a 50 000 portfolio from the one the strategy wants (06.1). It shows a search that can reduce
-# that gap (06.2; the column above shows a small difference and we have not tested it against noise)
-# and two brakes that reduce trading (06.3, where the toy shows a larger gap as the price). It also
-# gives a way to measure the risk of what is held (06.4). It does not show that any of this earns more,
-# and none of it is advice. If you
-# trade a small account, paper trade the whole chain first.
+# What Part VI does and does not establish. It shows, on one history, how far whole contracts move a
+# 50 000 portfolio from the one the strategy wants (06.1). It shows a search that can reduce that
+# gap (06.2; the column above shows a small difference and we have not tested it against noise) and
+# two brakes that reduce trading (06.3, where the toy shows a larger gap as the price). It also
+# gives a way to measure the risk of what is held (06.4). It does not show that any of this earns
+# more, and none of it is advice. If you trade a small account, paper trade the whole chain first.
 
 # %% [markdown]
 # ## Experiment
@@ -686,32 +765,34 @@ pd.DataFrame(table).T.round(4)
 #   forecast of a year.
 # - **NaN is information.** Before the first covariance fit the risk is NaN, by design. A mean
 #   over the series skips those days; know which days a mean covers.
-# - **The sum of the risks is an upper bound only when the signs agree.** With a long and a short position
-#   the worst correlation is $-1$, not $+1$.
+# - **The sum of the risks is an upper bound only when the signs agree.** With a long and a short
+#   position the worst correlation is $-1$, not $+1$.
 # - **A correlation shock needs its assumptions stated**: weights and volatilities fixed, one
 #   correlation changed. A real crisis moves everything at once.
 # - **This risk calculation is ours (NOTE-018).** The book's script stops before it; do not quote
 #   it as the book's method.
-# - **Four runs on one history rank nothing.** Compare on one sample and keep the standard errors in view.
+# - **Four runs on one history rank nothing.** Compare on one sample and keep the standard errors in
+#   view.
 # - **Not financial advice.** Paper trade first.
 
 # %% [markdown]
 # ## Recap
 #
-# - A position's **weight** is contracts times the weight per contract; **leverage** is the sum of the
-#   absolute weights.
+# - A position's **weight** is contracts times the weight per contract; **leverage** is the sum of
+#   the absolute weights.
 # - **Expected portfolio risk** is $\sqrt{w^\top\Sigma w}$, a one-day-ahead annualised estimate from
-#   the covariance matrix fitted before the day; it is at most the **sum of the stand-alone risks**, with
-#   equality only when the correlation is at its worst for the signs held.
-# - A **correlation shock** (weights and volatilities fixed, one correlation changed) shows how much of the
-#   diversification benefit is at stake, and its direction depends on the signs of the positions.
-# - The expected risk wanders around the 20% target with the forecasts, and is a noisy guide to realised
-#   volatility.
-# - The risk calculation is ours, not the book's (**NOTE-018**); `portfolio_risk` is NaN before the first fit
-#   so that it never looks ahead.
-# - **Part VI**: whole contracts distort a small portfolio (06.1); dynamic optimisation searches for a closer
-#   one (06.2); a cost penalty and a buffer trade less (06.3); the covariance matrix also measures
-#   the risk held (06.4). The comparisons are on one common sample and are noisy.
+#   the covariance matrix fitted before the day; it is at most the **sum of the stand-alone risks**,
+#   with equality only when the correlation is at its worst for the signs held.
+# - A **correlation shock** (weights and volatilities fixed, one correlation changed) shows how much
+#   of the diversification benefit is at stake, and its direction depends on the signs of the
+#   positions.
+# - The expected risk wanders around the 20% target with the forecasts, and is a noisy guide to
+#   realised volatility.
+# - The risk calculation is ours, not the book's (**NOTE-018**); `portfolio_risk` is NaN before the
+#   first fit so that it never looks ahead.
+# - **Part VI**: whole contracts distort a small portfolio (06.1); dynamic optimisation searches for
+#   a closer one (06.2); a cost penalty and a buffer trade less (06.3); the covariance matrix also
+#   measures the risk held (06.4). The comparisons are on one common sample and are noisy.
 #
 # ## Glossary terms
 #
@@ -721,6 +802,7 @@ pd.DataFrame(table).T.round(4)
 #
 # ## Further reading
 #
-# - Robert Carver, *Advanced Futures Trading Strategies*, tactic 4 (the backtest; the risk step is ours).
+# - Robert Carver, *Advanced Futures Trading Strategies*, tactic 4 (the backtest; the risk step is
+#   ours).
 # - Previous: 06.3, *Dynamic optimisation with costs and buffering*.
 # - Next: [07.1](07_1_hourly_data_orders_fills.ipynb), *Hourly data, orders and fills* (Part VII).

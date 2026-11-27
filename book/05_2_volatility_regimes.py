@@ -440,7 +440,7 @@ high_minus_low = None  # TODO: mean attenuation in top-tenth vol days minus bott
 _checks.check_true(
     None if intent_corr is None else bool(-1.0 <= intent_corr < -0.3),
     "intent_corr",
-    "a correlation between -1 and 1; compare it with what the intent demands",
+    "compare the sign and size of your correlation with the intent: should the multiplier be higher or lower when normalised vol is high, and how strongly?",
 )
 _checks.check_true(
     None if high_minus_low is None else bool(-1.5 <= high_minus_low < -0.2),

@@ -29,7 +29,7 @@ with a `# TODO` comment. Replace `None` with your answer, then run the check cel
 
 - `✅ name correct` - you got it.
 - `⏳ name not attempted yet` - you have not filled it in yet (the notebook still runs).
-- an `AssertionError` - not quite; the message shows what you got and what was expected.
+- an `AssertionError` - not quite; the message shows what you entered and, for a single number, whether it is too high or too low. It never shows the answer.
 
 Stuck? Peek at the matching notebook in `book/solutions/`.
 

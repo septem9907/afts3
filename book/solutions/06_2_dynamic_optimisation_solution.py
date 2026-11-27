@@ -73,7 +73,9 @@ te_hold_two_a = float(np.sqrt(gap @ toy2.covariance @ gap))
 print(gap, te_hold_two_a)
 
 # %%
-_checks.check_close(te_hold_two_a, tracking_error(w_two_a, toy2.optimal_weights, toy2.covariance), "te_hold_two_a")
+_checks.check_close(
+    te_hold_two_a, tracking_error(w_two_a, toy2.optimal_weights, toy2.covariance), "te_hold_two_a"
+)
 
 # %% [markdown]
 # Both gaps are negative (short of A and of B), so the cross term adds to the error.
@@ -98,6 +100,7 @@ _checks.check_true(
 
 # %% [markdown]
 # ### Exercise 3: the greedy solution and brute force
+
 
 # %%
 def my_greedy(inputs: OptimisationInputs) -> list[int]:
@@ -127,9 +130,13 @@ print(greedy_contracts, greedy_te, brute_contracts, brute_te, te_ratio)
 _library = np.round(greedy_weights(toy2) / (toy2.weight_per_contract * toy2.direction))
 _grid = {k: te_of(k, toy2) for k in itertools.product(range(GRID_MAX + 1), repeat=2)}
 _best = min(_grid, key=_grid.get)
-_checks.check_close(None if greedy_contracts is None else list(greedy_contracts), _library, "greedy_contracts")
+_checks.check_close(
+    None if greedy_contracts is None else list(greedy_contracts), _library, "greedy_contracts"
+)
 _checks.check_close(greedy_te, te_of(_library, toy2), "greedy_te")
-_checks.check_close(None if brute_contracts is None else list(brute_contracts), list(_best), "brute_contracts")
+_checks.check_close(
+    None if brute_contracts is None else list(brute_contracts), list(_best), "brute_contracts"
+)
 _checks.check_close(brute_te, _grid[_best], "brute_te")
 _checks.check_close(te_ratio, te_of(_library, toy2) / _grid[_best], "te_ratio")
 

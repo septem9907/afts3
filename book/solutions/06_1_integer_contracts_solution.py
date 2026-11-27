@@ -78,9 +78,14 @@ print(wpc_eurostx, avg_us10, budget_multiple_us10)
 # %%
 _checks.check_close(
     wpc_eurostx,
-    float(weight_per_contract(
-        inputs["EUROSTX"].current.loc[DAY], inputs["EUROSTX"].fx.loc[:DAY].iloc[-1], inputs["EUROSTX"].multiplier, config.capital
-    )),
+    float(
+        weight_per_contract(
+            inputs["EUROSTX"].current.loc[DAY],
+            inputs["EUROSTX"].fx.loc[:DAY].iloc[-1],
+            inputs["EUROSTX"].multiplier,
+            config.capital,
+        )
+    ),
     "wpc_eurostx",
 )
 _checks.check_close(avg_us10, float(unrounded.average_positions["US10"].loc[DAY]), "avg_us10")
@@ -97,6 +102,7 @@ _checks.check_close(
 # %% [markdown]
 # ### Exercise 2: the share of days that round to zero
 
+
 # %%
 def share_zero(code: str) -> float:
     wanted = unrounded.traded_positions[code].loc[START:].dropna()
@@ -106,6 +112,7 @@ def share_zero(code: str) -> float:
 zero_eurostx = share_zero("EUROSTX")
 zero_us10 = share_zero("US10")
 print(zero_eurostx, zero_us10)
+
 
 # %%
 def _engine_zero_share(code: str) -> float:

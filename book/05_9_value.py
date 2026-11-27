@@ -181,10 +181,11 @@ pd.DataFrame(
 #
 # `r.shift(D)` is empty for the first $D$ rows, so $O$ is `NaN` there. Table for each
 # instrument: when its price starts, when its relative price starts, and when its first
-# forecast appears. Note that the relative price needs the instrument's **class** (05.5):
-# it starts when the second member of a class exists.
+# forecast appears (the S&P 500's first forecast is left for Exercise 2). Note that the
+# relative price needs the instrument's **class** (05.5): it starts when the second member of a class exists.
 
 # %%
+HELD_BACK = "SP500_micro"  # its first forecast date is Exercise 2, so the table hides it
 rows = {}
 for code in CODES:
     first_price = universe.members[code].adjusted_price.index[0]
@@ -192,8 +193,12 @@ for code in CODES:
     rows[code] = {
         "first price": first_price.date(),
         "first relative price": rel[code].first_valid_index().date(),
-        "first forecast": first_forecast.date(),
-        "years of price without a forecast": (first_forecast - first_price).days / 365.25,
+        "first forecast": "Exercise 2" if code == HELD_BACK else first_forecast.date(),
+        "years of price without a forecast": (
+            "Exercise 2"
+            if code == HELD_BACK
+            else (first_forecast - first_price).days / 365.25
+        ),
         "forecast rows": int(value_f[code].notna().sum()),
         "price rows": len(universe.members[code].adjusted_price),
     }
@@ -364,9 +369,8 @@ _checks.check_close(
 # %% [markdown]
 # ### Exercise 2: when does the first forecast appear?
 #
-# Without reading it off the table: find the first date on which SP500_micro's relative
-# price (`rel["SP500_micro"]`) has a value, then count `D` rows ahead in that series' own
-# index (the rows include dates on which the relative price is missing). Set
+# Find the first date on which SP500_micro's relative price (`rel["SP500_micro"]`) has a
+# value, then count `D` rows ahead in that series' own index (the rows include dates on which the relative price is missing). Set
 # `first_forecast_date` to that date. It should be the date of the instrument's first value
 # forecast.
 

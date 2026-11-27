@@ -136,8 +136,8 @@ print("covariance matrix:\n", pd.DataFrame(toy.covariance, index=["A", "B"], col
 #
 # A position in contracts $n_i$ becomes a **weight** $w_i = n_i m_i$, with $m_i$ the weight per
 # contract of 06.1 (the share of capital one contract is worth). Weights put instruments with very
-# different contract sizes on one scale. $w^*$ is the vector of **optimal weights** (the
-# unrounded positions of the strategy, as weights) and $w$ the weights of a whole-contract portfolio.
+# different contract sizes on one scale. $w^*$ is the vector of **optimal weights** (the unrounded
+# positions of the strategy, as weights) and $w$ the weights of a whole-contract portfolio.
 #
 # ### The covariance matrix
 #
@@ -156,9 +156,9 @@ print("covariance matrix:\n", pd.DataFrame(toy.covariance, index=["A", "B"], col
 #   or lose each year from being different from the ideal. Its square root is the **tracking
 #   error**: the typical annual size, as a share of capital, of the return difference.
 #   0.01 means one percent of capital per year.
-# - For two assets, $\text{TE}^2 = \sigma_A^2 g_A^2 + \sigma_B^2 g_B^2 + 2\rho\sigma_A\sigma_B g_A g_B$.
-#   The last term is the point. If both gaps have the same sign and the assets move together, it
-#   adds to the error. If the gaps have opposite signs (short of A, a surplus of B), it
+# - For two assets, $\text{TE}^2 = \sigma_A^2 g_A^2 + \sigma_B^2 g_B^2 + 2\rho\sigma_A\sigma_B g_A
+#   g_B$. The last term is the point. If both gaps have the same sign and the assets move together,
+#   it adds to the error. If the gaps have opposite signs (short of A, a surplus of B), it
 #   *subtracts*: that is the **substitute effect**.
 #
 # ### The greedy search
@@ -169,9 +169,10 @@ print("covariance matrix:\n", pd.DataFrame(toy.covariance, index=["A", "B"], col
 # 3. Keep the single step that lowers the tracking error the most. If none lowers it, stop.
 # 4. Repeat from 2.
 #
-# The library's `greedy_weights` does exactly this; the instruments keep the configuration's order and
-# the first one wins ties, which is what BUG-013's fix (the original's order depended on a hash)
-# gives. With a `cost_multiplier` the quantity being lowered also includes a cost penalty; that is 06.3.
+# The library's `greedy_weights` does exactly this; the instruments keep the configuration's order
+# and the first one wins ties, which is what BUG-013's fix (the original's order depended on a hash)
+# gives. With a `cost_multiplier` the quantity being lowered also includes a cost penalty; that is
+# 06.3.
 #
 # Why not search every combination? With many instruments the number of combinations explodes,
 # and this must run every day. The price of the shortcut: greedy is **not guaranteed** to find the
@@ -199,7 +200,10 @@ def greedy_trace(inputs: OptimisationInputs):
             trial[i] += 1
             candidates.append((te_of(trial, inputs), i, trial))
         for value, i, trial in candidates:
-            print(f"   try +1 contract of asset {'AB'[i]}: {trial.astype(int).tolist()}  TE {value:.5f}")
+            print(
+                f"   try +1 contract of asset {'AB'[i]}: "
+                f"{trial.astype(int).tolist()}  TE {value:.5f}"
+            )
         value, i, trial = min(candidates, key=lambda c: (c[0], c[1]))
         if value >= best:
             print("   no step lowers it: stop")
@@ -230,7 +234,9 @@ library_toy = greedy_weights(toy) / (toy.weight_per_contract * toy.direction)
 pd.DataFrame(
     {
         "contracts (A, B)": {
-            "optimal (unrounded)": str(np.round(toy.optimal_weights / toy.weight_per_contract, 2).tolist()),
+            "optimal (unrounded)": str(
+                np.round(toy.optimal_weights / toy.weight_per_contract, 2).tolist()
+            ),
             "naive rounding": str(rounded_toy.astype(int).tolist()),
             "greedy (our trace)": str(traced.astype(int).tolist()),
             "greedy (library)": str(np.round(library_toy).astype(int).tolist()),
@@ -294,7 +300,9 @@ w_two_a = np.array([2 * toy2.weight_per_contract[0], 0.0])
 te_hold_two_a = None  # TODO: sqrt(gap @ covariance @ gap) with gap = w_two_a - toy2.optimal_weights
 
 # %%
-_checks.check_close(te_hold_two_a, tracking_error(w_two_a, toy2.optimal_weights, toy2.covariance), "te_hold_two_a")
+_checks.check_close(
+    te_hold_two_a, tracking_error(w_two_a, toy2.optimal_weights, toy2.covariance), "te_hold_two_a"
+)
 
 # %% [markdown]
 # ### Exercise 2: one greedy step
@@ -321,8 +329,8 @@ _checks.check_true(
 #
 # Write your own greedy loop for `toy2` (as in `greedy_trace`, without the printing) and set
 # `greedy_contracts` to the contracts it ends with and `greedy_te` to its tracking error. Then try
-# every combination of 0 to `GRID_MAX` contracts of each asset (in the direction of the optimum) and set
-# `brute_contracts` and `brute_te` to the best one, and `te_ratio` to `greedy_te / brute_te`.
+# every combination of 0 to `GRID_MAX` contracts of each asset (in the direction of the optimum) and
+# set `brute_contracts` and `brute_te` to the best one, and `te_ratio` to `greedy_te / brute_te`.
 # Before running: do you expect the ratio to be 1?
 
 # %%
@@ -336,9 +344,13 @@ te_ratio = None  # TODO: greedy_te / brute_te
 _library = np.round(greedy_weights(toy2) / (toy2.weight_per_contract * toy2.direction))
 _grid = {k: te_of(k, toy2) for k in itertools.product(range(GRID_MAX + 1), repeat=2)}
 _best = min(_grid, key=_grid.get)
-_checks.check_close(None if greedy_contracts is None else list(greedy_contracts), _library, "greedy_contracts")
+_checks.check_close(
+    None if greedy_contracts is None else list(greedy_contracts), _library, "greedy_contracts"
+)
 _checks.check_close(greedy_te, te_of(_library, toy2), "greedy_te")
-_checks.check_close(None if brute_contracts is None else list(brute_contracts), list(_best), "brute_contracts")
+_checks.check_close(
+    None if brute_contracts is None else list(brute_contracts), list(_best), "brute_contracts"
+)
 _checks.check_close(brute_te, _grid[_best], "brute_te")
 _checks.check_close(te_ratio, te_of(_library, toy2) / _grid[_best], "te_ratio")
 
@@ -363,7 +375,12 @@ covariances = covariance_matrices(
     {c: i.current for c, i in inputs.items()},
     {c: i.vol for c, i in inputs.items()},
 )
-print("weekly matrices:", len(covariances.matrices), "| first fit date:", covariances.fit_dates[0].date())
+print(
+    "weekly matrices:",
+    len(covariances.matrices),
+    "| first fit date:",
+    covariances.fit_dates[0].date(),
+)
 DAY = pd.Timestamp("2019-06-14")
 matrix = covariances.most_recent_before(DAY)
 vols = pd.Series(np.sqrt(np.diag(matrix)), index=CODES)
@@ -378,8 +395,13 @@ corr.round(2)
 # `values_before`. A toy shows its rule, including that it keeps NaN rows as stored:
 
 # %%
-series = pd.Series([10.0, 11.0, np.nan, 13.0], index=pd.to_datetime(["2020-01-01", "2020-01-02", "2020-01-03", "2020-01-06"]))
-asked = pd.DatetimeIndex(["2020-01-01", "2020-01-02", "2020-01-03", "2020-01-04", "2020-01-06", "2020-01-07"])
+series = pd.Series(
+    [10.0, 11.0, np.nan, 13.0],
+    index=pd.to_datetime(["2020-01-01", "2020-01-02", "2020-01-03", "2020-01-06"]),
+)
+asked = pd.DatetimeIndex(
+    ["2020-01-01", "2020-01-02", "2020-01-03", "2020-01-04", "2020-01-06", "2020-01-07"]
+)
 pd.DataFrame({"value known before the date": values_before(series, asked)})
 
 # %% [markdown]
@@ -392,7 +414,9 @@ pd.DataFrame({"value known before the date": values_before(series, asked)})
 # now passes each series without its NaNs, so a gap holds the last known value:
 
 # %%
-pd.DataFrame({"value known before the date (NaN rows dropped)": values_before(series.dropna(), asked)})
+pd.DataFrame(
+    {"value known before the date (NaN rows dropped)": values_before(series.dropna(), asked)}
+)
 
 # %% [markdown]
 # ### One day of recipe 25, rebuilt
@@ -442,9 +466,17 @@ pd.DataFrame(
 # the answer does not change if we pretend we held something else.
 
 # %%
-print("rebuilt equals engine on DAY:", bool(np.array_equal(rebuilt.to_numpy(), held.loc[DAY].to_numpy())))
-other = optimise_positions(**day_inputs, previous=pd.Series(7.0, index=CODES), capital=config.capital)
-print("same answer from a different previous position:", bool(np.array_equal(other.to_numpy(), rebuilt.to_numpy())))
+print(
+    "rebuilt equals engine on DAY:",
+    bool(np.array_equal(rebuilt.to_numpy(), held.loc[DAY].to_numpy())),
+)
+other = optimise_positions(
+    **day_inputs, previous=pd.Series(7.0, index=CODES), capital=config.capital
+)
+print(
+    "same answer from a different previous position:",
+    bool(np.array_equal(other.to_numpy(), rebuilt.to_numpy())),
+)
 
 # %% [markdown]
 # ### Greedy against rounding, on many days
@@ -470,12 +502,21 @@ for date in sample:
     rows.append(
         {
             "date": date,
-            "rounded": tracking_error((x["optimal"].round() * per_contract).to_numpy(), wanted, sigma),
+            "rounded": tracking_error(
+                (x["optimal"].round() * per_contract).to_numpy(), wanted, sigma
+            ),
             "greedy": tracking_error((greedy * per_contract).to_numpy(), wanted, sigma),
         }
     )
 errors = pd.DataFrame(rows).set_index("date")
-print("dates compared:", len(errors), "| first:", errors.index[0].date(), "| last:", errors.index[-1].date())
+print(
+    "dates compared:",
+    len(errors),
+    "| first:",
+    errors.index[0].date(),
+    "| last:",
+    errors.index[-1].date(),
+)
 pd.Series(
     {
         "average tracking error, rounding": errors["rounded"].mean(),
@@ -488,8 +529,8 @@ pd.Series(
 
 # %% [markdown]
 # Read the shares. On some dates greedy and rounding choose the same portfolio, on some greedy is
-# lower, and the last row shows it is also higher on some dates. That is a measurement on one history of
-# four instruments and one set of dates, not a proof that the search beats rounding.
+# lower, and the last row shows it is also higher on some dates. That is a measurement on one
+# history of four instruments and one set of dates, not a proof that the search beats rounding.
 #
 # ### The whole path: returns and trading
 #
@@ -516,7 +557,9 @@ for name, returns, positions in [
         "rough standard error": float(np.sqrt((1 + stats["sharpe_ratio"] ** 2 / 2) / years)),
         "annual std": stats["ann_std"],
         "contracts traded": window.ffill().fillna(0).diff().abs().sum().sum(),
-        "average instruments held": (window.loc[window.index >= full[0]].fillna(0) != 0).sum(axis=1).mean(),
+        "average instruments held": (window.loc[window.index >= full[0]].fillna(0) != 0)
+        .sum(axis=1)
+        .mean(),
     }
 pd.DataFrame(table).T.round(3)
 
@@ -530,23 +573,31 @@ pd.DataFrame(table).T.round(3)
 # ### NOTE-013: what the lag costs, here
 #
 # To undo the lag we let the position labelled $t$ earn from day $t$ instead of $t+1$: shift the
-# held positions one row back and recompute the returns. This is our approximation of
-# the lag-free run on the common index; the bug log records the measurement on the original's own code.
+# held positions one row back and recompute the returns. This is our approximation of the lag-free
+# run on the common index; the bug log records the measurement on the original's own code.
 
 # %%
 shifted = held.shift(-1)
 no_lag = aggregate_returns(
     pd.concat(compute_returns(config, inputs, {c: shifted[c] for c in CODES}), axis=1, sort=True)
 )
-print("Sharpe, as the engine runs it :", round(calculate_stats(optimised_returns.reindex(common).dropna())["sharpe_ratio"], 4))
-print("Sharpe, lag undone (approx.)  :", round(calculate_stats(no_lag.reindex(common).dropna())["sharpe_ratio"], 4))
+print(
+    "Sharpe, as the engine runs it :",
+    round(calculate_stats(optimised_returns.reindex(common).dropna())["sharpe_ratio"], 4),
+)
+print(
+    "Sharpe, lag undone (approx.)  :",
+    round(calculate_stats(no_lag.reindex(common).dropna())["sharpe_ratio"], 4),
+)
 sharpe_engine = calculate_stats(optimised_returns.reindex(common).dropna())["sharpe_ratio"]
-print("rough standard error          :", round(float(np.sqrt((1 + sharpe_engine**2 / 2) / years)), 3))
+print(
+    "rough standard error          :", round(float(np.sqrt((1 + sharpe_engine**2 / 2) / years)), 3)
+)
 
 # %% [markdown]
-# The two Sharpe ratios differ by much less than the standard error (the prints above), so this is not evidence about
-# the lag either way. The lag is kept because it guarantees no look-ahead; what it costs is a
-# day of delay in every decision.
+# The two Sharpe ratios differ by much less than the standard error (the prints above), so this is
+# not evidence about the lag either way. The lag is kept because it guarantees no look-ahead; what
+# it costs is a day of delay in every decision.
 #
 # ### NOTE-014: trades on closed markets
 #
@@ -623,7 +674,10 @@ broken = OptimisationInputs(
     cost_per_weight=broken.cost_per_weight,
     covariance=broken.covariance,
 )
-print("original-style loop, B's optimal weight missing:", unguarded_greedy(broken) / broken.weight_per_contract + 0.0)
+print(
+    "original-style loop, B's optimal weight missing:",
+    unguarded_greedy(broken) / broken.weight_per_contract + 0.0,
+)
 try:
     greedy_weights(broken)
 except ValueError as error:
@@ -639,7 +693,9 @@ except ValueError as error:
 # %%
 with_nan = day_inputs["optimal"].copy()
 with_nan["US10"] = np.nan
-without_us10 = optimise_positions(**{**day_inputs, "optimal": with_nan}, previous=previous, capital=config.capital)
+without_us10 = optimise_positions(
+    **{**day_inputs, "optimal": with_nan}, previous=previous, capital=config.capital
+)
 pd.DataFrame({"US10 optimal missing": without_us10, "all data present": rebuilt})
 
 # %% [markdown]
@@ -680,7 +736,10 @@ fixed_inputs = OptimisationInputs(
 print("weight per contract of A:", per_contract[0])
 print("original rule, contracts:", np.round(greedy_weights(bug_inputs) / per_contract, 3) + 0.0)
 print("fixed rule, contracts   :", np.round(greedy_weights(fixed_inputs) / per_contract, 3))
-print("lowest price in the four instruments' data:", {c: float(inputs[c].current.min()) for c in CODES})
+print(
+    "lowest price in the four instruments' data:",
+    {c: float(inputs[c].current.min()) for c in CODES},
+)
 
 # %% [markdown]
 # With the original's direction all positions stay at zero (asset B too, whose price is fine) and
@@ -713,7 +772,8 @@ print("lowest price in the four instruments' data:", {c: float(inputs[c].current
 # - **Greedy is not optimal.** It stops at the first point where no single step helps.
 # - **Tracking error is measured with an estimated covariance.** A wrong correlation gives the
 #   wrong substitutes (02.2).
-# - **The lag is by design** (NOTE-013): a decision uses data before the date and earns the day after.
+# - **The lag is by design** (NOTE-013): a decision uses data before the date and earns the day
+#   after.
 # - **Trades on closed markets are free in the backtest** (NOTE-014), a small flattering effect.
 # - **A search that returns zero is not a signal.** Check for silent failures (BUG-023, BUG-024).
 # - **A Sharpe ratio comparison on four instruments proves nothing.** Do not read the backtest
@@ -724,14 +784,16 @@ print("lowest price in the four instruments' data:", {c: float(inputs[c].current
 # ## Recap
 #
 # - **Dynamic optimisation** looks for the whole-contract portfolio with the smallest **tracking
-#   error** against the unrounded optimal portfolio, $\sqrt{g^\top\Sigma g}$ with $g = w - w^*$ in weights.
+#   error** against the unrounded optimal portfolio, $\sqrt{g^\top\Sigma g}$ with $g = w - w^*$ in
+#   weights.
 # - The **greedy algorithm** starts at zero, adds the one contract that lowers the tracking error
 #   most, and stops when none does; it is not guaranteed to find the best portfolio.
 # - The **substitute effect**: a correlated instrument can make up for another's missing size,
 #   so an instrument may be held although its own wanted position rounds to zero.
 # - **NOTE-013**: each input is read strictly before the date, and P&L adds a day, so decisions lag.
 #   **NOTE-014**: some trades fall on dates with no price and their cost is never charged.
-# - **BUG-023** and **BUG-024** were silent failures that put positions at zero; neither affected the recipes.
+# - **BUG-023** and **BUG-024** were silent failures that put positions at zero; neither affected
+#   the recipes.
 #
 # ## Glossary terms
 #

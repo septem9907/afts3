@@ -56,6 +56,7 @@ risk_rho0 = float(np.sqrt((stand_alone**2).sum()))  # right-angled triangle
 risk_rho1 = float(stand_alone.sum())  # both long: the risks add
 print(stand_alone, risk_rho0, risk_rho1)
 
+
 # %%
 def _library_risk(rho: float) -> float:
     """The package's portfolio_risk on a one-row table (a different route from the formulas)."""
@@ -70,8 +71,8 @@ _checks.check_close(risk_rho0, _library_risk(0.0), "risk_rho0")
 _checks.check_close(risk_rho1, _library_risk(1.0), "risk_rho1")
 
 # %% [markdown]
-# At correlation 1 the two stand-alone risks add up (both positions are long), so the portfolio
-# risk equals their sum and is the larger of the two answers; at correlation 0 the risks combine like the
+# At correlation 1 the two stand-alone risks add up (both positions are long), so the portfolio risk
+# equals their sum and is the larger of the two answers; at correlation 0 the risks combine like the
 # sides of a right-angled triangle, which is smaller than their sum.
 
 # %% [markdown]
@@ -102,7 +103,9 @@ opposite = (weights[CODES[0]] * weights[CODES[1]] < 0).reindex(risk.index, fill_
 ratios = {}
 for day in risk[opposite & (risk > 0)].index:
     matrix = covariances.most_recent_before(day).loc[CODES, CODES].to_numpy()
-    ratios[day] = risk[day] / (np.abs(weights.loc[day, CODES].to_numpy()) @ np.sqrt(np.diag(matrix)))
+    ratios[day] = risk[day] / (
+        np.abs(weights.loc[day, CODES].to_numpy()) @ np.sqrt(np.diag(matrix))
+    )
 ratios = pd.Series(ratios)
 best_date = ratios.idxmin()
 w = weights.loc[best_date, CODES].to_numpy()
@@ -122,18 +125,20 @@ _day = _ratios.idxmin()
 _checks.check_true(
     None if best_date is None else bool(pd.Timestamp(best_date) == _day),
     "best_date",
-    "keep only the days with opposite signs, divide each day's risk by its stand-alone sum, take the minimum",
+    "keep only the days with opposite signs, divide each day's risk by its stand-alone sum, "
+    "take the minimum",
 )
 _checks.check_close(best_risk, float(risk[_day]), "best_risk")
 _checks.check_close(best_ratio, float(_ratios.min()), "best_ratio")
 
 # %% [markdown]
 # The mask keeps the days on which the product of the two weights is negative and the risk is above
-# zero (that also drops the NaN days before the first covariance fit). The by-hand risk agrees with the
-# library's (`portfolio_risk` is the same formula applied day by day). The ratio is the share of the
-# stand-alone risks that is left after diversification. The correlation printed below is positive on
-# that day, which is why a long and a short position offset each other; a mask on the sign alone
-# would not have moved the highest-risk day, which is why this exercise asks for the ratio instead.
+# zero (that also drops the NaN days before the first covariance fit). The by-hand risk agrees with
+# the library's (`portfolio_risk` is the same formula applied day by day). The ratio is the share of
+# the stand-alone risks that is left after diversification. The correlation printed below is
+# positive on that day, which is why a long and a short position offset each other; a mask on the
+# sign alone would not have moved the highest-risk day, which is why this exercise asks for the
+# ratio instead.
 
 # %%
 print("correlation on that day:", matrix[0, 1] / np.sqrt(matrix[0, 0] * matrix[1, 1]))

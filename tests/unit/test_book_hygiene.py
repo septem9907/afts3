@@ -28,11 +28,27 @@ def test_every_notebook_has_py_pair():
         assert nb.with_suffix(".py").exists(), nb
 
 
-def test_check_close_messages(capsys):
+def test_check_close_hides_expected(capsys):
     check_close(1.0, 1.0, "x")
     assert "✅ x" in capsys.readouterr().out
-    with pytest.raises(AssertionError, match="expected 2.0"):
-        check_close(1.0, 2.0, "x")
+    with pytest.raises(AssertionError) as low:
+        check_close(1.2345, 7.8901, "x")
+    assert "1.2345" in str(low.value) and "too low" in str(low.value)
+    assert "7.89" not in str(low.value)
+    with pytest.raises(AssertionError) as high:
+        check_close(9.8765, 3.2109, "x")
+    assert "9.8765" in str(high.value) and "too high" in str(high.value)
+    assert "3.21" not in str(high.value)
+    # arrays and Series: a non-revealing summary, never the expected values
+    import pandas as pd
+
+    with pytest.raises(AssertionError) as arr:
+        check_close(pd.Series([1.0, 2.0, 3.0]), pd.Series([1.0, 2.5, 4.75]), "y")
+    msg = str(arr.value)
+    assert "2 of 3" in msg
+    assert "4.75" not in msg and "2.5" not in msg
+    with pytest.raises(AssertionError, match="shape"):
+        check_close([1.0, 2.0], [1.0, 2.0, 3.0], "z")
     check_close(None, 2.0, "y")
     assert "⏳ y not attempted yet" in capsys.readouterr().out
 

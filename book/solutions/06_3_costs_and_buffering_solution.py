@@ -42,7 +42,9 @@ from afts3.trading.optimisation import (
 TOY_CAPITAL = 50_000
 
 
-def make_toy(optimal_contracts, previous_contracts, per_contract, vols, corr, costs) -> OptimisationInputs:
+def make_toy(
+    optimal_contracts, previous_contracts, per_contract, vols, corr, costs
+) -> OptimisationInputs:
     """Two-asset inputs. Contracts times weight per contract give weights; costs are dollars."""
     optimal = np.array(optimal_contracts, dtype=float)
     previous = np.array(previous_contracts, dtype=float)
@@ -72,7 +74,9 @@ print(trade_cost_dollars, penalty)
 
 # %%
 _cand_weights = candidate * toy2.weight_per_contract
-_check_dollars = cost_penalty(_cand_weights, toy2, 50) * TOY_CAPITAL / 50  # via weights, then back to dollars
+_check_dollars = (
+    cost_penalty(_cand_weights, toy2, 50) * TOY_CAPITAL / 50
+)  # via weights, then back to dollars
 _checks.check_close(trade_cost_dollars, _check_dollars, "trade_cost_dollars")
 _checks.check_close(penalty, cost_penalty(_cand_weights, toy2, 50), "penalty")
 
@@ -96,18 +100,26 @@ print(te_prev, te_unrounded, factor, new_a)
 
 # %%
 _after = buffered_weights(optimised2, toy2, BUFFER2) / toy2.weight_per_contract
-_checks.check_close(te_prev, tracking_error(toy2.previous_weights, optimised2, toy2.covariance), "te_prev")
-_checks.check_close(te_unrounded, tracking_error(toy2.previous_weights, toy2.optimal_weights, toy2.covariance), "te_unrounded")
+_checks.check_close(
+    te_prev, tracking_error(toy2.previous_weights, optimised2, toy2.covariance), "te_prev"
+)
+_checks.check_close(
+    te_unrounded,
+    tracking_error(toy2.previous_weights, toy2.optimal_weights, toy2.covariance),
+    "te_unrounded",
+)
 _checks.check_close(
     factor,
-    buffer_adjustment_factor(tracking_error(toy2.previous_weights, optimised2, toy2.covariance), BUFFER2),
+    buffer_adjustment_factor(
+        tracking_error(toy2.previous_weights, optimised2, toy2.covariance), BUFFER2
+    ),
     "factor",
 )
 _checks.check_close(new_a, _after[0], "new_a")
 
 # %% [markdown]
-# The buffer compares yesterday with the optimised weights, so `te_prev` is the number that
-# sets the factor; `te_unrounded` is larger here and would give a larger factor, which is why it
-# matters which of the two the code uses. The factor is a little over a half, the desired trade of A is two
-# contracts, and half of two rounds to one: the buffer lets one of the two trades through.
-# B's desired trade is zero, so it stays at one contract.
+# The buffer compares yesterday with the optimised weights, so `te_prev` is the number that sets the
+# factor; `te_unrounded` is larger here and would give a larger factor, which is why it matters
+# which of the two the code uses. The factor is a little over a half, the desired trade of A is two
+# contracts, and half of two rounds to one: the buffer lets one of the two trades through. B's
+# desired trade is zero, so it stays at one contract.
