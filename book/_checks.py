@@ -17,7 +17,14 @@ def check_close(actual, expected, name: str, rtol: float = 1e-6) -> None:
         return
     got = np.asarray(actual, dtype=float)
     want = np.asarray(expected, dtype=float)
-    if got.shape != want.shape:
+    if want.size == 1 and got.size > 1:
+        raise AssertionError(
+            f"{name} is not right yet: it has {got.size} values, but the answer is a "
+            "single number. Re-read the exercise."
+        )
+    if got.size == 1 and want.size == 1:
+        got, want = got.reshape(()), want.reshape(())
+    elif got.shape != want.shape:
         raise AssertionError(
             f"{name} is not right yet: it has shape {got.shape}, which is not the "
             "shape the answer needs. Re-read the exercise."
@@ -26,23 +33,24 @@ def check_close(actual, expected, name: str, rtol: float = 1e-6) -> None:
     if close.all():
         print(f"✅ {name} correct")
         return
-    # Never reveal the expected value: say what was entered and which way it is off.
-    if got.size == 1:
-        got, want = got.reshape(()), want.reshape(())
-        side = "too high" if float(got) > float(want) else "too low"
-        if np.isnan(got) or np.isnan(want):
-            side = "not a number where a number is needed"
+    # Never reveal the expected value, or anything that would let you solve for it.
+    if got.ndim == 0:
+        value = float(got)
+        if np.isnan(value):
+            verdict = "not a number, and a number is needed"
+        elif np.isnan(float(want)):
+            verdict = "a number that differs from the answer"
+        else:
+            verdict = "too high" if value > float(want) else "too low"
         raise AssertionError(
-            f"{name} is not right yet: you got {float(got)}, which is {side}. "
+            f"{name} is not right yet: you got {value}, which is {verdict}. "
             "Re-read the formula above and check each term."
         )
-    bad = ~close
-    with np.errstate(invalid="ignore", divide="ignore"):
-        rel = np.abs(got - want) / np.abs(want)
-    worst = np.nanmax(rel[bad]) if np.isfinite(rel[bad]).any() else float("nan")
+    bad = (~close).ravel()
+    first = int(np.argmax(bad))
     raise AssertionError(
-        f"{name} is not right yet: {int(bad.sum())} of {got.size} values differ "
-        f"(largest relative difference {worst:.3g}). "
+        f"{name} is not right yet: {int(bad.sum())} of {got.size} values differ; the "
+        f"first is at position {first} (you entered {got.ravel()[first]}). "
         "Re-read the formula above and check each term."
     )
 

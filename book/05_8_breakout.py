@@ -572,7 +572,7 @@ pd.DataFrame(singles).T.round(3)
 #   position is bounded and why a new high reads exactly at the top.
 # - **Short horizons trade a lot.** Check costs before reading a Sharpe ratio (03.2).
 # - **Noisy evidence.** Two instruments, one history.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

@@ -300,7 +300,7 @@ plt.show()
 # - **Survivorship.** The S&P 500 is the most successful stock index of the last forty
 #   years, which is partly why it is the example everyone uses. Other markets did worse.
 # - **Not financial advice.** Buy and hold one contract is a teaching example, not a
-#   recommendation; paper trade first.
+#   recommendation; paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

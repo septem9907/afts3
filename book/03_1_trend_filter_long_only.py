@@ -324,7 +324,7 @@ _helpers.show_stats(
 #   fake trends.
 # - **Two instruments prove nothing.** These results describe one 40-year history of two
 #   markets that both rose.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

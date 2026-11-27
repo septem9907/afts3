@@ -315,7 +315,7 @@ _helpers.show_stats(
 # - **Re-capping matters.** The FDM is applied before the ±20 cap, never after.
 # - **More rules is not automatically better.** Highly correlated rules add little; each
 #   extra rule is another chance to overfit.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

@@ -555,7 +555,7 @@ for label, part in [("first half", trio.iloc[:half]), ("second half", trio.iloc[
 #   (MILKWET), ETHANOL aside.
 # - **Swallowed errors.** A bare `except:` turned a crash into plausible-looking equal
 #   weights (BUG-014).
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

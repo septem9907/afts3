@@ -424,7 +424,7 @@ plt.show()
 #   `combined` table (1.29), not the carry table or the trend table.
 # - **Expecting diversification to raise returns.** It mostly lowers the risk of a bad
 #   choice; on a given history the combination can trail its best part.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

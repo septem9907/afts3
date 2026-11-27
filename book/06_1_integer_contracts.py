@@ -681,7 +681,7 @@ print({k: int(v) for k, v in traded.items()})
 #   cannot hold; its costs are those of whole contracts.
 # - **Capital matters through the number of contracts.** A conclusion drawn at 50 000 need not hold
 #   at 5 million, and the reverse.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

@@ -778,7 +778,7 @@ print(
 # - **A search that returns zero is not a signal.** Check for silent failures (BUG-023, BUG-024).
 # - **A Sharpe ratio comparison on four instruments proves nothing.** Do not read the backtest
 #   table as a ranking.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

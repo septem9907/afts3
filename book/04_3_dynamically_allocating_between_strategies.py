@@ -501,7 +501,7 @@ risk.round(4)
 # - **Reading a small Sharpe ratio difference as skill.** Differences of the size
 #   between the variants in the table above are inside the noise of a backtest of two
 #   instruments (the sample length is printed at the top of this notebook).
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

@@ -596,7 +596,7 @@ plt.show()
 #   would change what is being measured.
 # - **Two instruments, one history.** The comparison shows how the idea works, not
 #   whether it is worth it.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

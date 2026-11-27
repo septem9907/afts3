@@ -590,7 +590,7 @@ print(
 #   candidate chosen *after* the result is tuning (experiment section).
 # - **Open means open.** The candidate failed, the original is kept, and the intended
 #   behaviour is unknown.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

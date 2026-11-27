@@ -846,7 +846,7 @@ print("limit trades: never better for you than the tested price:", bool((gap[~ma
 # - **The last price is never tested.** An order decided on one price is tested against the next,
 #   and fills carry the stamp of the later bar (NOTE-020).
 # - **A missing number must stop the loop or skip the bar, never fill an order** (BUG-031).
-# - **Not financial advice.** Paper trade first: learn with simulated money before any real order.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

@@ -535,7 +535,7 @@ _helpers.show_stats(
 # - **A difference of forecasts is noisy.** Acceleration amplifies wiggles in the trend.
 # - **Acceleration can disagree with trend.** That is the point of it, but it also means a
 #   strategy of both can partly cancel.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

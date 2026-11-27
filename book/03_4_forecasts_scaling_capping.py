@@ -311,7 +311,7 @@ _helpers.show_stats(
 # - **Wrong scalar for the speed.** Each speed has its own scalar; reusing 4.1 for EWMAC
 #   64/256 would make forecasts about twice too big (Carver's scalar there is 1.91).
 # - **Uncapped forecasts** can produce positions many times the average.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

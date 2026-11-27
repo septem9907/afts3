@@ -4,8 +4,6 @@
 #     text_representation:
 #       extension: .py
 #       format_name: percent
-#       format_version: '1.3'
-#       jupytext_version: 1.19.6
 #   kernelspec:
 #     display_name: Python 3
 #     language: python
@@ -67,8 +65,9 @@ _helpers.setup_plotting()
 #
 # It is **not** a trading signal service and nothing here is a recommendation. Every number
 # you will see comes from historical data, and the past does not promise anything about the
-# future. **This is not financial advice; paper trade first** (paper trading means running
-# your strategy with pretend money while watching real prices, so mistakes cost nothing).
+# future. **This is not financial advice; paper trade anything you build before risking money**
+# (paper trading means running your strategy with pretend money while watching real prices,
+# so mistakes cost nothing).
 #
 # ### How a notebook is laid out
 #
@@ -95,7 +94,8 @@ _helpers.setup_plotting()
 # - `⏳ name not attempted yet`: you have not replaced `None` yet. The notebook still runs
 #   to the end, so you can read ahead and come back.
 # - a red `AssertionError`: not quite. The message shows what you entered and,
-#   for a single number, whether it is too high or too low (never the answer). Fix the answer and run both cells again.
+#   for a single number, whether it is too high or too low (never the answer). Fix the
+#   answer and run both cells again.
 #
 # Stuck? Each exercise has a worked answer in `book/solutions/`, in a notebook with the
 # same name plus `_solution`. Try first: you learn far more from a wrong attempt than from
@@ -274,7 +274,8 @@ _checks.check_close(ewm_last, prices.ewm(span=3, adjust=False).mean().iloc[-1], 
 # - A pandas `Series` is numbers with labels (an index); arithmetic aligns by label.
 # - `shift(1)` gives yesterday's value, `diff()` gives today minus yesterday, and
 #   `ewm(span=...)` gives an average that favours recent values.
-# - Nothing in this book is financial advice; paper trade first.
+# - Nothing in this book is financial advice; paper trade anything you build before risking
+#   money.
 #
 # ## Glossary terms
 #

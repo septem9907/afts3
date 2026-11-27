@@ -676,7 +676,7 @@ _checks.check_true(
 # 3. **Put every Sharpe ratio next to its standard error**, and the number of years next to that.
 # 4. **Count your tries** and read the best of them against the table of the best of $K$.
 # 5. **Hold some data back** that no choice ever sees, and look at it once.
-# 6. **Paper trade** before risking money: live prices are the one sample no choice has touched. None of this is financial advice.
+# 6. **Paper trade anything you build before risking money**: live prices are the one sample no choice has touched. None of this is financial advice.
 
 # %% [markdown]
 # ## Pitfalls
@@ -697,7 +697,7 @@ _checks.check_true(
 # - The **standard error** of a Sharpe ratio is about $\sqrt{(1+\text{SR}^2/2)/Y}$ (a slightly conservative approximation, valid under independent returns); with $Y$ years of data it shrinks as $1/\sqrt{Y}$; a backtest of a few instruments leaves a wide band, and a **bootstrap** gives a second opinion.
 # - **Multiple testing**: among many zero-edge strategies, some look good by chance; the best of $K$ tries typically sits more than two standard errors above zero for a hundred tries (the table), and roughly $\sqrt{2\ln K}$ is a crude upper rule of thumb. **Selection bias** (the winner's curse) means the chosen strategy's in-sample number overstates what comes next.
 # - An in-sample choice must be judged out of sample; one such split is one draw and shows only what happened once.
-# - A backtest is where ideas are found. **Paper trade** (09.3) before risking money. Not financial advice.
+# - A backtest is where ideas are found. Paper trade anything you build before risking money (09.3). Not financial advice.
 #
 # ## Glossary terms
 #

@@ -729,7 +729,7 @@ pd.DataFrame(sweep).T
 # - **A missing square root** (BUG-012) turned a Sharpe ratio of 0.95 into 2.4 and changed
 #   the choices. An implausibly good number is a reason to check the code, not to
 #   celebrate.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

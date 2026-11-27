@@ -365,7 +365,7 @@ plt.show()
 # - **Forgetting hindsight.** Forty years of the US stock market, one of the best
 #   performing markets in history, is not a promise about the next forty.
 # - **A good-looking Sharpe ratio is not a reason to trade.** This is not financial advice;
-#   paper trade first.
+#   paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

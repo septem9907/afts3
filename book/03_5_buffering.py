@@ -335,7 +335,7 @@ table.round(5)
 # - **Crediting luck to the buffer.** Compare gross returns too, not just net.
 # - **A band that is too wide** lets the position drift far from the strategy's intent
 #   (tracking error); too narrow and it does nothing.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

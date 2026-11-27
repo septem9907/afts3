@@ -538,7 +538,7 @@ _helpers.show_stats(
 # - **Seasonality.** Much of gas carry is the calendar: winter contracts are dear every
 #   year. A short span makes the forecast swing with the seasons; a long span averages
 #   them out. Carver deals with seasonal carry in a later strategy (notebook 05.4).
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

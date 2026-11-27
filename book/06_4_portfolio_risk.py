@@ -742,7 +742,8 @@ pd.DataFrame(table).T.round(4)
 # gap (06.2; the column above shows a small difference and we have not tested it against noise) and
 # two brakes that reduce trading (06.3, where the toy shows a larger gap as the price). It also
 # gives a way to measure the risk of what is held (06.4). It does not show that any of this earns
-# more, and none of it is advice. If you trade a small account, paper trade the whole chain first.
+# more, and none of it is advice. If you trade a small account, paper trade anything you build
+# before risking money.
 
 # %% [markdown]
 # ## Experiment
@@ -773,7 +774,7 @@ pd.DataFrame(table).T.round(4)
 #   it as the book's method.
 # - **Four runs on one history rank nothing.** Compare on one sample and keep the standard errors in
 #   view.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

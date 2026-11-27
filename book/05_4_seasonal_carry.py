@@ -646,7 +646,7 @@ plt.show()
 #   value when the seasonal is mapped back to dates.
 # - **One instrument.** Recipe 15 is EUROSTX only. The comparison illustrates a method; it
 #   does not say the method works.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

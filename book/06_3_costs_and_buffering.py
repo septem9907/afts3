@@ -954,7 +954,7 @@ print(grid["Sharpe"].unstack().round(3))
 #   the data; add data, and old positions can change.
 # - **Four instruments, one history.** Differences of Sharpe ratios between settings are within
 #   noise (NOTE-017: compare on one sample, and say how noisy it is).
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

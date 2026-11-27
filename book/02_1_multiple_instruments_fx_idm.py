@@ -587,7 +587,7 @@ print("largest gap to the formula by hand:", (by_hand - engine).abs().max())
 #   `align_to_index`, never with an exact `reindex(...).ffill()` (BUG-010).
 # - **Instruments with different histories.** Before an instrument's data starts, its
 #   slice of the account sits idle and the account takes less risk than planned.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

@@ -354,7 +354,7 @@ _helpers.show_stats(
 #   returns; in the first ten years the long-run average is shorter than ten years.
 # - **Expecting protection from crashes.** A volatility estimate reacts to what has
 #   happened; it does not forecast the next shock.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

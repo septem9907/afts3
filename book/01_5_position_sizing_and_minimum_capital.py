@@ -365,7 +365,7 @@ _helpers.show_stats(rows).sort_values("min capital (USD)")
 #   volatility.
 # - **Ignoring turnover.** Every unit of turnover is paid for in commissions and spreads
 #   (Part III).
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

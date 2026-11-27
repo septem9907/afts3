@@ -53,6 +53,43 @@ def test_check_close_hides_expected(capsys):
     assert "⏳ y not attempted yet" in capsys.readouterr().out
 
 
+def test_check_close_array_message_does_not_leak_expected():
+    import numpy as np
+
+    got = np.array([1.0, 2.0, 3.5])
+    want = np.array([1.0, 2.0, 4.0])
+    with pytest.raises(AssertionError) as err:
+        check_close(got, want, "v")
+    msg = str(err.value)
+    assert "1 of 3" in msg
+    assert "4.0" not in msg and "0.125" not in msg and "relative" not in msg
+    # no number in the message other than the counts, the position and the entered value
+    import re
+
+    numbers = {float(x) for x in re.findall(r"\d+\.?\d*", msg)}
+    assert numbers <= {1.0, 3.0, 2.0, 3.5}
+
+
+def test_check_close_nan_and_shapes(capsys):
+    import numpy as np
+    import pandas as pd
+
+    with pytest.raises(AssertionError) as err:
+        check_close(3.0, float("nan"), "n")
+    assert "not a number" not in str(err.value) and "differs" in str(err.value)
+    with pytest.raises(AssertionError, match="not a number"):
+        check_close(float("nan"), 3.0, "n")
+    # list vs ndarray, np.float64 vs 0-d, one element vs scalar all pass
+    check_close([1.0, 2.0], np.array([1.0, 2.0]), "a")
+    check_close(np.float64(2.0), np.array(2.0), "b")
+    check_close(pd.Series([2.0]), 2.0, "c")
+    check_close(np.array([2.0]), 2.0, "d")
+    assert capsys.readouterr().out.count("✅") == 4
+    with pytest.raises(AssertionError) as err:
+        check_close(pd.Series([1.0, 2.0]), 2.0, "e")
+    assert "single number" in str(err.value)
+
+
 def test_check_true_messages(capsys):
     check_true(True, "a", "hint")
     assert "✅ a correct" in capsys.readouterr().out

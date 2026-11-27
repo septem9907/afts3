@@ -576,7 +576,7 @@ eurostx
 #   no price; positions there are not real trades.
 # - **Few instruments.** Classes of two members are a weak diversifier; the class price of a
 #   one-member class is the instrument's own normalised price.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

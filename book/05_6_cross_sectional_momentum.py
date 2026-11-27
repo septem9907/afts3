@@ -577,7 +577,7 @@ eurostx
 # - **Scale (BUG-021).** The same price-unit issue as 05.5 is here, and the combined forecast
 #   is at the cap for large parts of the sample for some instruments. Check the scale before the profit.
 # - **Unpriced dates (NOTE-011).** The original holds positions on dates without a price; `afts3` does not.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

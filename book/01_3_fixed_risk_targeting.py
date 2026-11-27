@@ -310,7 +310,7 @@ plt.show()
 #   in a single day (as on 19 October 1987).
 # - **Fractional contracts.** You cannot hold 4.69 contracts; notebook 01.5 shows the
 #   consequences.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

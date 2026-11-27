@@ -535,7 +535,7 @@ _helpers.show_stats({f"{a} / {b}": forecast_errors(a, b) for a, b in pairs})
 #   risky than it is.
 # - **Daily correlations of markets in different time zones** are biased towards zero;
 #   use weekly returns.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

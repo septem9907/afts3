@@ -40,9 +40,8 @@ _helpers.setup_plotting()
 # was too good to be true.
 #
 # > **This is not financial advice. Nothing in this book is a recommendation to trade.
-# > Paper trade first**: run any strategy with pretend money on live prices for months
-# > before you consider risking real money, and never risk money you cannot afford to
-# > lose.
+# > Paper trade anything you build before risking money**: run it with pretend money on
+# > live prices for months, and never risk money you cannot afford to lose.
 
 # %% [markdown]
 # ## Learning objectives
@@ -363,7 +362,7 @@ print("square root of that:  ", constants.ROOT_BDAYS_INYEAR)
 #   compound growth $\approx L\mu - \tfrac{1}{2}L^2\sigma^2$ peaks and then falls.
 # - Costs per trade are small but add up with frequent trading.
 # - The best of many backtests is flattered by luck (overfitting).
-# - **This is not financial advice. Paper trade first.**
+# - **This is not financial advice. Paper trade anything you build before risking money.**
 #
 # ## Glossary terms
 #

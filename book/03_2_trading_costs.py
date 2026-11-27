@@ -390,7 +390,7 @@ print("largest difference from Carver's costs:", (same - carver).abs().max())
 #   (Part VI looks at trading small accounts).
 # - **The deflation look-ahead** (NOTE-001): it sets the level of historical costs from
 #   the last day of the data. Treat old cost numbers as an assumption, not a measurement.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

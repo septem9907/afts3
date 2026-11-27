@@ -712,7 +712,7 @@ plt.show()
 # - **Do not rank recipes by the wrap-up table.** Different instruments, different histories,
 #   tiny samples.
 # - **Costs depend on how often the forecast flips.** Short horizons flip more.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

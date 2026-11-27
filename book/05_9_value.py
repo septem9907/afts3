@@ -182,7 +182,8 @@ pd.DataFrame(
 # `r.shift(D)` is empty for the first $D$ rows, so $O$ is `NaN` there. Table for each
 # instrument: when its price starts, when its relative price starts, and when its first
 # forecast appears (the S&P 500's first forecast is left for Exercise 2). Note that the
-# relative price needs the instrument's **class** (05.5): it starts when the second member of a class exists.
+# relative price needs the instrument's **class** (05.5): it starts when the second member
+# of a class exists.
 
 # %%
 HELD_BACK = "SP500_micro"  # its first forecast date is Exercise 2, so the table hides it
@@ -370,9 +371,9 @@ _checks.check_close(
 # ### Exercise 2: when does the first forecast appear?
 #
 # Find the first date on which SP500_micro's relative price (`rel["SP500_micro"]`) has a
-# value, then count `D` rows ahead in that series' own index (the rows include dates on which the relative price is missing). Set
-# `first_forecast_date` to that date. It should be the date of the instrument's first value
-# forecast.
+# value, then count `D` rows ahead in that series' own index (the rows include dates on which
+# the relative price is missing). Set `first_forecast_date` to that date. It should be the
+# date of the instrument's first value forecast.
 
 # %%
 first_forecast_date = None  # TODO: the date D rows after the first relative price
@@ -516,7 +517,7 @@ pd.DataFrame(smooth_rows).T.round(4)
 #   moved the gap; it can be wrong for a long time.
 # - **The scalar is a published constant**, and the bond forecasts average below the target
 #   of 10; measure, do not assume.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

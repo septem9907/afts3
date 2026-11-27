@@ -406,7 +406,7 @@ if fdm_six is not None:
 # published constant; we use it rather than our own estimate.
 
 # %% [markdown]
-# ### Why an in-sample estimate runs high
+# ### Is an in-sample estimate above the table?
 #
 # Is your estimate above the table value by accident of this pair of markets? The cell below
 # repeats the calculation on several samples: both instruments together, each instrument alone,
@@ -568,7 +568,7 @@ pd.Series(turnover, name="contracts traded per year").round(1)
 #   gives 1.27 (NOTE-010). Not a bug, but know which one a config uses.
 # - **Running published code unchanged (BUG-003).** The original chapter 12 script
 #   raised `TypeError` on three calls; always run code before you trust it.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap

@@ -177,7 +177,8 @@ intent_corr, high_minus_low
 _checks.check_true(
     -1.0 <= intent_corr < -0.3,
     "intent_corr",
-    "compare the sign and size of your correlation with the intent: should the multiplier be higher or lower when normalised vol is high, and how strongly?",
+    "compare the sign and size of your correlation with the intent: should the multiplier "
+    "be higher or lower when normalised vol is high, and how strongly?",
 )
 _checks.check_true(
     -1.5 <= high_minus_low < -0.2,

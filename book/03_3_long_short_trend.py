@@ -348,7 +348,7 @@ _helpers.show_stats(
 #   can disappear.
 # - **Double the trades, double the costs.** Always-in-the-market rules flip the whole
 #   position twice per round trip.
-# - **Not financial advice.** Paper trade first.
+# - **Not financial advice.** Paper trade anything you build before risking money.
 
 # %% [markdown]
 # ## Recap
