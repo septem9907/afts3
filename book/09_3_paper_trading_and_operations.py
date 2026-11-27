@@ -23,8 +23,7 @@ _helpers.setup_plotting()
 #
 # ## Where this comes from
 #
-# A backtest ends with a table of positions, one row per day. A real account needs something else: **tomorrow's trades**, as whole contracts, from data you have checked, sent to a broker, and recorded. The distance between the two is not mathematics. It is plumbing, routine and a few habits, and most of the
-# money lost by people who run a good-looking backtest is lost in that gap. This notebook walks through the first part of the gap with code you can run (the trades, the capital, the checks on the data) and describes the rest in general terms.
+# A backtest ends with a table of positions, one row per day. A real account needs something else: **tomorrow's trades**, as whole contracts, from data you have checked, sent to a broker, and recorded. The distance between the two is not mathematics. It is plumbing, routine and a few habits, and it is a gap this notebook cannot measure: a backtest has no data about it. This notebook walks through the first part of the gap with code you can run (the trades, the capital, the checks on the data) and describes the rest in general terms.
 #
 # There is no AFTS chapter and no original file behind the operational part: `afts3` has no live trading in this version (the project's intent lists it as out of scope for v3.0). What the notebook uses is the package you already know: recipe 11, the minimum-capital formula of chapter 2, the buffering of chapter 8 and the data repository of 00.3.
 # The second half of the notebook is the **wrap-up of the whole book**: the four things the book set out to teach, each mapped to the notebooks that teach it, each with one cell that computes something with `afts3`.
@@ -35,7 +34,7 @@ _helpers.setup_plotting()
 # | Original file | none (the checks and the trade list are new in `afts3`); `chapter2.py` (`calculate_minimum_capital`) and `chapter8.py` (`apply_buffering_to_positions`) for the formulas reused |
 # | `afts3` modules | `afts3.data.parquet` (`ParquetRepository`), `afts3.chapters` (`run_recipe`, `CONFIG_DIR`), `afts3.backtest.engine` (`run_backtest`), `afts3.config.models` (`load_config`, `with_updates`), `afts3.risk.sizing` (`minimum_capital`, `position_variable_risk`), `afts3.risk.volatility` (`blended_vol`), `afts3.analytics.stats` |
 # | Recipe ids | `11` (the worked example), `25` (the small-account recap) |
-# | Bug-log entries | [NOTE-024](../docs/bug-log.md) (the daily S&P 500 and US10 data end earlier than the rest; the notebook computes the dates), [NOTE-014](../docs/bug-log.md) (an instrument whose data ended keeps its last target under dynamic optimisation) |
+# | Bug-log entries | [NOTE-024](../docs/bug-log.md) (the daily S&P 500 and US10 data end earlier than the rest; the notebook computes the dates), [NOTE-014](../docs/bug-log.md) (dynamic-optimisation positions live on the union of all instruments' calendars, so there are rows after an instrument's data ends; the notebook prints what recipe 25 holds on them) |
 #
 # Everything here is a **description of this data and of a way of working**. It is not advice, it does not say that any strategy works, and nothing here talks to a broker. The "today" of the notebook is the last date in the data.
 
@@ -114,6 +113,50 @@ print("recipe 11 instruments and weights:", {code: spec.weight for code, spec in
 print(f"capital {cfg11.capital:,.0f} | risk target {cfg11.risk_target} | IDM {cfg11.idm} | position management: {cfg11.position_management.method}")
 
 # %% [markdown]
+# ## The maths, explained
+#
+# Three small formulas carry the notebook. Each is explained symbol by symbol and used below.
+#
+# ### A trade is a change of position
+#
+# $$q_t = N_t - N_{t-1}$$
+#
+# - $N_t$: the position held after the decision on day $t$, in contracts (negative is short).
+# - $q_t$: the trade needed on day $t$ to get there from yesterday's position: contracts bought (positive) or sold (negative).
+#
+# Python's `diff()` computes exactly this, but a table with gaps needs one extra step first: a missing value must be read as "not held" before the difference is taken (below).
+#
+# ### Minimum capital of a portfolio
+#
+# A strategy sized to a risk target needs a certain account size before whole contracts stop hurting. 01.5 derived the minimum capital from the position formula and Carver's rule of at least four contracts, and the package computes it with `minimum_capital`.
+# In a portfolio each instrument gets only a share of the capital, so the formula takes the portfolio's multiplier and the instrument's weight:
+#
+# $$C_{\min} = \frac{N\, M\, p\, x\, \sigma}{\tau \cdot \text{IDM} \cdot w}$$
+#
+# - $N$: the number of contracts you want to be able to hold, four (Carver's rule of thumb);
+# - $M$, $p$, $x$: the contract's multiplier, its latest price and the exchange rate to your account currency, so $M p x$ is the money value of one contract;
+# - $\sigma$: the instrument's latest yearly volatility as a fraction (the blended estimate of 01.4), so $M p x \sigma$ is how many dollars **one contract** typically moves in a year;
+# - $\tau$: your risk target (a fraction of capital per year);
+# - IDM and $w$: the instrument diversification multiplier and the instrument's weight (02.1): the instrument's share of the risk budget is $\tau \cdot \text{IDM} \cdot w$.
+#
+# Read it as: *the capital at which the instrument's share of the risk budget buys $N$ contracts' worth of yearly risk.* A **lower** risk target, a **smaller** weight or a **more volatile** contract each push the minimum up.
+#
+# ### A move in vol units
+#
+# $$z_t = \frac{P_t - P_{t-1}}{\sigma_{t-1}}$$
+#
+# - $P_t$: the back-adjusted price on day $t$ (00.2); its change is the real profit or loss of one contract;
+# - $\sigma_{t-1}$: yesterday's daily volatility in price points (the blended estimate of 01.4; the **previous** day's, so that a spike cannot hide itself by raising the estimate);
+# - $z_t$: how many "usual days" the move was worth. A reading of one is a move of the usual size; a reading of five is five times the usual daily size.
+#
+# The standard error of a Sharpe ratio, used in the paper-trading section, is the formula of 09.2.
+
+# %% [markdown]
+# ## Build it yourself
+#
+# The next sections are hands-on: tomorrow's trades and minimum capital (exercises 1 and 2), then three checks on the repository (exercise 3), then paper trading. Each shows the code, then reads the output.
+
+# %% [markdown]
 # ## From a backtest to tomorrow's trades
 #
 # ### The positions you hold
@@ -134,14 +177,7 @@ pd.concat({"optimal": optimal, "held (buffered)": held}, axis=1).tail(6).round(2
 #
 # ### From positions to trades
 #
-# A **trade** is the change in position from one day to the next: contracts bought (positive) or sold (negative).
-#
-# $$q_t = N_t - N_{t-1}$$
-#
-# - $N_t$: the position held after the decision on day $t$, in contracts (negative is short).
-# - $q_t$: the trade needed on day $t$ to get there from yesterday's position.
-#
-# Python's `diff()` computes exactly this, but a table with gaps needs one extra step first. A missing value must be read as **"not held"** before the difference is taken: the position starts at zero before the instrument's first row, and after its last row we have to decide what we hold. The book's lesson since 06.3 is `ffill().fillna(0)`: carry the last known position forward, and read what is still empty (before the first value) as zero.
+# A **trade** is the change in position from one day to the next ($q_t = N_t - N_{t-1}$, above). A table with gaps needs one extra step before `diff()`. A missing value must be read as **"not held"** before the difference is taken: the position starts at zero before the instrument's first row, and after its last row we have to decide what we hold. The book's lesson since 06.3 is `ffill().fillna(0)`: carry the last known position forward, and read what is still empty (before the first value) as zero.
 # We show what goes wrong without it.
 
 # %%
@@ -150,21 +186,18 @@ filled = held.ffill().fillna(0)
 trades = filled.diff().fillna(filled)  # the first row's trade is the position itself
 comparison = pd.DataFrame(
     {
-        "plain diff, last row": plain_diff.iloc[-1],
-        "ffill().fillna(0) first, last row": trades.iloc[-1],
+        "last row, plain diff": plain_diff.iloc[-1],
         "days 'traded' by the plain diff (!= 0)": (plain_diff != 0).sum(),
-        "days traded after ffill().fillna(0)": (trades != 0).sum(),
-        "position held after the last row": filled.iloc[-1],
+        "position held after the last row, ffill().fillna(0)": filled.iloc[-1],
     }
 )
-print("trade rule applied to the last row of the table:", held.index[-1].date())
 comparison.T
 
 # %% [markdown]
-# **What is measured.** For the S&P 500 both routes agree on the last row. For gas, the plain `diff()` gives `NaN` (no number to act on) and, counted over the whole history, it calls every empty row a trade, because `NaN != 0` is true. After `ffill().fillna(0)` the count is the number of days on which the position
-# really changed, and the S&P 500's count differs from the plain one by the first row, where `diff()` has nothing to subtract.
+# **What is measured.** For gas, the plain `diff()` gives `NaN` on the last row (no number to act on) and, counted over the whole history, it calls every empty row a trade, because `NaN != 0` is true: the plain count is far above the number of days on which gas's position can really have changed (exercise 1 asks you for that number).
+# For the S&P 500 the plain count includes the first row, where `diff()` has nothing to subtract.
 #
-# **But read the gas column honestly.** `ffill()` carries gas's last position forward, so tomorrow's gas trade is zero. That is a *convention*, not knowledge: zero here means "no data, so no change", and from a trader's seat "no trade needed" and "no data" look the same. The routine must therefore run the data checks **before** it
+# **But read the gas column honestly.** `ffill()` carries gas's last position forward, so the trade on gas's empty last row is zero. That is a *convention*, not knowledge: zero here means "no data, so no change", and from a trader's seat "no trade needed" and "no data" look the same. The routine must therefore run the data checks **before** it
 # trusts a trade list. That is why they come next.
 #
 # ### Whole contracts
@@ -198,6 +231,7 @@ print(
 #
 # 1. A toy position table with gaps, `toy`, is below. Each column is an instrument, each row a day, and the position of an instrument before its first value and after its last value is not known to the table. Set `toy_traded` to the **total number of contracts traded** (sum of absolute trades, all rows, both columns), reading a gap as "not held" before the first value and as "unchanged" after the last. Work it out by hand on the printed table first.
 # 2. Set `trades_tomorrow` to a Series indexed by the instrument codes of `held`: the trade that takes yesterday's holdings (the second-last row of `held`) to the last row of `held`, for each instrument.
+# 3. Set `gas_trade_days` to the number of days on which `GAS_US` was traded over its whole history: days on which its held position differs from the position of the day before (the position is zero before the first value).
 
 # %%
 toy = pd.DataFrame({"A": [np.nan, 2.0, 2.0, 5.0, np.nan], "B": [1.0, 1.0, np.nan, -3.0, -3.0]})
@@ -206,27 +240,19 @@ print(toy)
 # %%
 toy_traded = None  # TODO: total contracts traded over the toy table
 trades_tomorrow = None  # TODO: Series with the index of held.columns
+gas_trade_days = None  # TODO: number of days on which GAS_US was traded
 
 # %%
 _checks.check_close(toy_traded, 10.0, "toy_traded")
 _tomorrow = pd.Series({c: 0.0 if pd.isna(held[c].iloc[-1]) else held[c].iloc[-1] - held[c].iloc[-2] for c in held.columns})
 _checks.check_close(None if trades_tomorrow is None else trades_tomorrow.reindex(held.columns).to_numpy(), _tomorrow.to_numpy(), "trades_tomorrow")
+_gas = held["GAS_US"].dropna()
+_checks.check_close(gas_trade_days, int((_gas.diff().dropna() != 0).sum() + (_gas.iloc[0] != 0)), "gas_trade_days")
 
 # %% [markdown]
 # ## Minimum capital
 #
-# A strategy sized to a risk target needs a certain account size before whole contracts stop hurting. 01.5 derived it from the position formula and Carver's rule of at least four contracts, and the package computes it with `minimum_capital`.
-# In a portfolio each instrument gets only a share of the capital, so the formula takes the portfolio's multiplier and the instrument's weight:
-#
-# $$C_{\min} = \frac{N\, M\, p\, x\, \sigma}{\tau \cdot \text{IDM} \cdot w}$$
-#
-# - $N$: the number of contracts you want to be able to hold, four (Carver's rule of thumb);
-# - $M$, $p$, $x$: the contract's multiplier, its latest price and the exchange rate to your account currency, so $M p x$ is the money value of one contract;
-# - $\sigma$: the instrument's latest yearly volatility as a fraction (the blended estimate of 01.4), so $M p x \sigma$ is how many dollars **one contract** typically moves in a year;
-# - $\tau$: your risk target (a fraction of capital per year);
-# - IDM and $w$: the instrument diversification multiplier and the instrument's weight (02.1): the instrument's share of the risk budget is $\tau \cdot \text{IDM} \cdot w$.
-#
-# Read it as: *the capital at which the instrument's share of the risk budget buys four contracts' worth of yearly risk.* A **lower** risk target, a **smaller** weight or a **more volatile** contract each push the minimum up.
+# The formula is the one of the maths section: the capital at which the instrument's share of the risk budget buys the wanted number of contracts (`minimum_capital`, 01.5).
 # We compute it for each instrument of recipe 11 from its latest data.
 
 # %%
@@ -263,21 +289,25 @@ print(f"largest minimum capital in the portfolio: {largest_minimum:,.0f} (instru
 # %% [markdown]
 # ### Exercise 2: the capital a portfolio needs
 #
-# Compute `needed_capital`: the smallest capital at which **every** instrument of `cfg11` can hold four contracts at its latest data, using the configuration's risk target, IDM and weights, the latest price, the latest `blended_vol` value and the catalogue multiplier (the currency is US dollars, so the exchange rate is 1). Also name `binding_code`, the instrument whose minimum sets that figure (as written in `cfg11.instruments`).
-# Use `repo.daily_prices(code).dropna()` as in the cell above, but write the formula yourself.
+# Both answers use `cfg11`, the latest price, the latest `blended_vol` value and the catalogue multiplier of each instrument (the currency is US dollars, so the exchange rate is 1); write the formula yourself, using `repo.daily_prices(code).dropna()` as in the cell above.
+#
+# - `needed_capital_ten`: the smallest capital at which **every** instrument can hold **ten** contracts, with the configuration's risk target, IDM and weights.
+# - `needed_capital_no_idm`: the same for **four** contracts, but for an account that does **not** use the diversification multiplier (IDM of one, the weights unchanged).
 
 # %%
-needed_capital = None  # TODO: the capital at which the hardest instrument holds four contracts
-binding_code = None  # TODO: the code of that instrument
+needed_capital_ten = None  # TODO: capital for ten contracts of every instrument
+needed_capital_no_idm = None  # TODO: capital for four contracts, IDM = 1
 
 # %%
-_each = {}
+_ten, _no_idm = [], []
 for _code, _spec in cfg11.instruments.items():
     _p = repo.daily_prices(_code).dropna()
     _v = blended_vol(_p["adjusted"], _p["current"]).values.iloc[-1]
-    _each[_code] = minimum_capital(catalogue.get(_code).multiplier, _p["current"].iloc[-1], 1.0, _v, cfg11.risk_target, cfg11.idm, _spec.weight)
-_checks.check_close(needed_capital, max(_each.values()), "needed_capital")
-_checks.check_true(None if binding_code is None else binding_code == max(_each, key=_each.get), "binding_code", "the portfolio is only as workable as its hardest instrument")
+    _args = (catalogue.get(_code).multiplier, _p["current"].iloc[-1], 1.0, _v, cfg11.risk_target)
+    _ten.append(minimum_capital(*_args, cfg11.idm, _spec.weight, contracts=10))
+    _no_idm.append(minimum_capital(*_args, 1.0, _spec.weight))
+_checks.check_close(needed_capital_ten, max(_ten), "needed_capital_ten")
+_checks.check_close(needed_capital_no_idm, max(_no_idm), "needed_capital_no_idm")
 
 # %% [markdown]
 # ## Operational checks on the repository
@@ -287,7 +317,7 @@ _checks.check_true(None if binding_code is None else binding_code == max(_each, 
 # ### Check 1: stale data
 #
 # **Stale data** is data that has stopped arriving: a series whose last date is well before the latest date seen anywhere. "Well before" has to be measured against the **other data**, not against the calendar: in this stored data set every series is old by today's date, so
-# we ask how far each one is behind the newest. We count **business days** (Monday to Friday; this ignores exchange holidays, so a gap of a day or two is not a signal). The table has one row per instrument and one column per table: daily prices, the carry table (04.1), and the hourly prices that three instruments have (07.1).
+# we ask how far each one is behind the newest. We count **business days** (Monday to Friday; this ignores exchange holidays, so a gap of a day or two is not a signal). The table has one row per instrument and one column per table: daily prices, the carry table (04.1), and the hourly prices that only some instruments have (07.1; the printout below counts them).
 
 # %%
 def last_dates() -> pd.DataFrame:
@@ -322,7 +352,8 @@ print(behind.fillna(-1).astype(int).replace(-1, "-").to_string())
 
 # %%
 ends = table_dates["daily price"]
-print(f"daily SP500_micro ends {ends['sp500_micro'].date()} and daily US10 ends {ends['us10'].date()}; daily US2 ends {ends['us2'].date()}, and the hourly series of the three instruments end {table_dates['hourly price'].dropna().max().date()} at the latest.")
+print(f"daily SP500_micro ends {ends['sp500_micro'].date()} and daily US10 ends {ends['us10'].date()}; daily US2 ends {ends['us2'].date()}, and the {int(table_dates['hourly price'].notna().sum())} instruments that have hourly series have them end {table_dates['hourly price'].dropna().max().date()} at the latest.")
+print(f"daily series that end before the latest date: {int((table_dates['daily price'] < LATEST).sum())} of {len(table_dates)}")
 print(f"{business_days_between(ends['sp500_micro'], LATEST)} business days separate the daily S&P 500 from the latest date, and {business_days_between(ends['gas_us'], LATEST)} separate daily gas, which ends earlier than both.")
 print(f"the carry table of SP500_micro ends {table_dates.loc['sp500_micro', 'carry table'].date()}, {business_days_between(table_dates.loc['sp500_micro', 'carry table'], ends['sp500_micro'])} business days before its own daily prices.")
 fig, ax = plt.subplots(figsize=(8, 3.2))
@@ -333,28 +364,29 @@ plt.show()
 
 # %% [markdown]
 # **What this is.** The daily S&P 500 and US10 series end on the same date, earlier than the rest: that is [NOTE-024](../docs/bug-log.md) in the bug log, and the first sentence above computes it. Gas ends earlier still, and the carry table of the S&P 500 ends before its own prices (those two facts are not in NOTE-024, which lists the price tables; the check found them).
-# For the book this is a property of a stored snapshot: it is why recipes 26 and 27 show a frozen last stretch (NOTE-024), and why a result that depends on the last months is a result of fewer instruments than the headline says.
+# For the book this is a property of a stored snapshot: it is why recipes 26 and 27 show a frozen last stretch (NOTE-024), and why a result that depends on the last months rests on fewer instruments than the first months did (the count printed above is the number of daily series that stop early).
 #
 # **In a live system** the same table is a daily alarm: if an instrument's last date falls behind, **do not trade it on that day's numbers**. What to do instead (skip, flatten, use another source) is a decision you make *in advance*, in writing, so that you do not decide it in a hurry. The limit you choose is a judgement: a series that is a day late for a holiday is normal; one that is weeks late is not.
-# What the check **cannot** tell you: a series that keeps updating with the same stale value (a price that repeats) has a fresh last date and passes. Check 2 helps a little with that.
+# What the check **cannot** tell you: a series that keeps updating with the same stale value (a price that repeats) has a fresh last date and passes.
 #
 # ### Exercise 3: write a stale-data check
 #
-# Using `table_dates` (last date per instrument and table) and the same business-day rule, set:
+# Suppose the snapshot had been taken earlier, on `AS_OF`: the newest date you know is `AS_OF`, and a series that ends **after** it is simply up to date (zero business days behind). Using `table_dates` (last date per instrument and table) and the same business-day rule, set:
 #
-# - `lag_gas`: the number of business days by which the daily gas series (`gas_us` in the repository's names) is behind `LATEST`;
-# - `stale_codes`: the sorted list of the repository's instrument names whose **daily-price** series is more than `LIMIT_BDAYS` business days behind `LATEST`.
+# - `lag_us10`: the number of business days by which the **daily-price** series of `us10` is behind `AS_OF`;
+# - `stale_carry_codes`: the sorted list of the repository's instrument names whose **carry table** is more than `LIMIT_BDAYS` business days behind `AS_OF`.
 
 # %%
-LIMIT_BDAYS = 30
-lag_gas = None  # TODO: business days behind LATEST for the daily gas series
-stale_codes = None  # TODO: sorted list of names more than LIMIT_BDAYS business days behind
+AS_OF = pd.Timestamp("2022-10-21")
+LIMIT_BDAYS = 10
+lag_us10 = None  # TODO: business days behind AS_OF for the daily US10 series
+stale_carry_codes = None  # TODO: sorted list of names whose carry table is more than LIMIT_BDAYS behind AS_OF
 
 # %%
-_last = table_dates["daily price"]
-_lags = {code: len(pd.bdate_range(_last[code], LATEST)) - 1 for code in _last.index}
-_checks.check_close(lag_gas, _lags["gas_us"], "lag_gas")
-_checks.check_true(None if stale_codes is None else sorted(stale_codes) == sorted(c for c, n in _lags.items() if n > LIMIT_BDAYS), "stale_codes", "measure against LATEST, not today's date, and use the daily-price column only")
+_carry = table_dates["carry table"]
+_behind = {code: max(len(pd.bdate_range(_carry[code], AS_OF)) - 1, 0) for code in _carry.index}
+_checks.check_close(lag_us10, len(pd.bdate_range(table_dates.loc["us10", "daily price"], AS_OF)) - 1, "lag_us10")
+_checks.check_true(None if stale_carry_codes is None else sorted(stale_carry_codes) == sorted(c for c, n in _behind.items() if n > LIMIT_BDAYS), "stale_carry_codes", "use the carry column and AS_OF")
 
 # %% [markdown]
 # ### Check 2: price spikes, in vol units
@@ -362,10 +394,7 @@ _checks.check_true(None if stale_codes is None else sorted(stale_codes) == sorte
 # A **price spike** is a daily move far larger than the instrument's usual. We do not measure "large" in dollars (a move that is large in gas is small in the S&P 500) but in **vol units**: the day's change of the back-adjusted price divided by the previous day's volatility, in the same price points. This is the same vol of 01.4 (the blended estimate), taken from the **previous** day so that
 # the spike does not hide itself by raising today's estimate. A reading of one means "a move of the usual size"; a reading of five means five times the usual daily size.
 #
-# $$z_t = \frac{P_t - P_{t-1}}{\sigma_{t-1}}$$
-#
-# - $P_t$: the back-adjusted price on day $t$ (00.2); its change is the real profit or loss of one contract;
-# - $\sigma_{t-1}$: yesterday's daily volatility in price points; $z_t$ is how many "usual days" the move was worth.
+# The formula $z_t$ is in the maths section above.
 #
 # We count the days above `SPIKE_LIMIT` for every instrument and list the largest move of each.
 
@@ -397,7 +426,7 @@ spike_table["largest move (vol units)"] = spike_table["largest move (vol units)"
 spike_table
 
 # %% [markdown]
-# **Read the table.** Every instrument has some days above the limit, and the largest moves have dates you can look up. If a bell curve described returns, days this far out would almost never occur; real returns have **fat tails** (00.4), so a handful of flags in a long history is normal and many of them are real events.
+# **Read the table.** Every instrument has some days above the limit, and the largest moves have dates you can look up. If a bell curve described returns, days this far out would almost never occur; real returns have **fat tails** (00.4), so a handful of flags in a long history is normal, and some of them may be real events (the dates are there to look up; the notebook has not checked any).
 # So the check cannot say *error* or *event*. What it does is **make a person look**: before a trade is sent, if the latest day is a flag, look at the price (another source, the news) and decide. The sensible routine is to check every flag of the **latest day**, and to read the history of flags once to learn what your instruments' real outliers look like.
 #
 # A second use is to see why the check runs on the **back-adjusted** price. On a roll date the price of the contract you hold jumps to the next contract's price; the back-adjusted price removes that jump (00.2). We test it on gas, whose roll dates we can read from the carry table (check 3 below), counting the flagged days of both columns.
@@ -433,7 +462,7 @@ roll_table
 
 # %% [markdown]
 # **Read the table.** (The function `roll_dates` is defined in the spike cell above, because gas's roll dates are used there.) Each instrument has a rhythm that comes from how often its contracts expire, and the "per year" and "median days between" columns show it. What to check in a live system is a **departure from the instrument's own rhythm**: the longest gap far above the median means that a roll was missed or the data stalled; a roll earlier than the last one by only a few days means a flapping
-# contract date. The check cannot tell you *which* contract to hold, and it does not reveal a roll whose date is wrong by a week. (The last roll of each series is also a useful line for tomorrow's trade list: **on a roll date the list needs two orders per position**, selling the old contract and buying the next.)
+# contract date. The check cannot tell you *which* contract to hold, and it does not reveal a roll whose date is wrong by a week. (The last roll of each series is also a useful line for tomorrow's trade list: **on a roll date the list in general needs two orders per position**, selling the old contract and buying the next.)
 # We also ask how long each series has gone since its last roll, at the end of its own carry table.
 
 # %%
@@ -498,7 +527,7 @@ se_by_period.round(3)
 # - **order entry**: sending an order, changing it, cancelling it, and learning whether it was filled, partly filled or rejected;
 # - **a simulated (paper) account**, where the broker offers one.
 #
-# The catalogue of `afts3` already has optional columns for broker identifiers (a symbol, an exchange, a currency, a multiplier), "so a later production phase does not need a data-model rewrite" (the intent). Filling them in is optional in this version and nothing uses them yet. We print them for the two instruments of recipe 11.
+# The catalogue of `afts3` already has optional columns for broker identifiers (a symbol, an exchange, a currency, a multiplier), "so a later production phase does not need a data-model rewrite" (the intent). Filling them in is optional in this version and nothing uses them yet, so blanks (the currency column below) are expected. We print them for the two instruments of recipe 11.
 
 # %%
 broker_columns = ["ib_symbol", "ib_exchange", "ib_currency", "ib_multiplier"]
@@ -552,7 +581,8 @@ sp_position = position_variable_risk(CAPITAL_RECAP, TARGET_RECAP, pd.Series(1.0,
 n_ideal = float(sp_position.iloc[-1])
 risk_of = lambda contracts: contracts * sp_multiplier * float(sp["current"].iloc[-1]) * float(sp_vol.values.iloc[-1]) / CAPITAL_RECAP  # noqa: E731
 print(f"capital {CAPITAL_RECAP:,}, risk target {TARGET_RECAP}, latest date {sp.index[-1].date()}")
-print(f"ideal position {n_ideal:.2f} contracts -> yearly risk as a fraction of capital {risk_of(n_ideal):.3f} (the target)")
+assert abs(risk_of(n_ideal) - TARGET_RECAP) < 1e-9  # the formula inverted returns the target
+print(f"ideal position {n_ideal:.2f} contracts -> yearly risk as a fraction of capital {risk_of(n_ideal):.3f} (equal to the target; asserted)")
 print(f"whole contracts {round(n_ideal)} -> yearly risk {risk_of(round(n_ideal)):.3f}")
 
 # %% [markdown]
@@ -575,10 +605,13 @@ for name, run in runs.items():
     rows[name] = {"Sharpe ratio": sr, "approx. standard error": float(np.sqrt((1 + sr**2 / 2) / (len(r) / BUSINESS_DAYS_IN_YEAR))), "realised yearly std": float(calculate_stats(r)["ann_std"]), "rules": len(variants[name])}
 pairwise = pd.concat([runs["trend only"].portfolio_returns, runs["carry only"].portfolio_returns], axis=1, keys=["trend", "carry"]).dropna().corr().iloc[0, 1]
 print(f"correlation of the daily returns of trend only and carry only: {pairwise:.3f}")
-pd.DataFrame(rows).T.round(3)
+outcome2 = pd.DataFrame(rows).T
+se_recipe11 = float(outcome2.loc["trend and carry (recipe 11)", "approx. standard error"])
+print(f"largest difference between two of the three Sharpe ratios {outcome2['Sharpe ratio'].max() - outcome2['Sharpe ratio'].min():.3f} | largest standard error in the table {outcome2['approx. standard error'].max():.3f}")
+outcome2.round(3)
 
 # %% [markdown]
-# **What is measured.** The correlation of the two single-idea returns is far from one, so the two ideas are not the same bet in two coats (which is the reason to combine). Look at the Sharpe ratios **against their standard errors**: the three are within a standard error or two of each other, so on this
+# **What is measured.** The correlation of the two single-idea returns is well below one, so the two ideas are not the same bet in two coats (which is the reason to combine). Look at the Sharpe ratios **against their standard errors**: the largest difference between two of them (printed above) is a small multiple of one standard error, so on this
 # two-instrument history the table does not show that the combination is better. It shows the machinery working, not that it pays (09.2).
 #
 # ### Outcome 3: costs and buffering
@@ -597,11 +630,13 @@ for label, management in {"buffered (recipe 11)": {"method": "buffering", "buffe
     gross = run_backtest(cfg11.with_updates(position_management=management, costs_enabled=False), repo)
     sr_net, sr_gross = (float(calculate_stats(x.portfolio_returns.dropna())["sharpe_ratio"]) for x in (net, gross))
     rows[label] = {"contracts traded": contracts_traded(net), "Sharpe ratio, gross": sr_gross, "Sharpe ratio, net": sr_net, "cost drag (gross minus net)": sr_gross - sr_net}
-pd.DataFrame(rows).T.round(3)
+outcome3 = pd.DataFrame(rows).T
+print(f"difference between the two cost drags {outcome3.iloc[1, 3] - outcome3.iloc[0, 3]:.4f} | approx. standard error of recipe 11's Sharpe ratio (outcome 2 table) {se_recipe11:.3f}")
+outcome3.round(3)
 
 # %% [markdown]
 # **What is measured.** Without a buffer the account trades more contracts and pays a larger gap between gross and net: the "cost drag" column is the Sharpe ratio lost to costs. Buffering reduces it without removing it. Two cautions from 03.2 and 06.3: the costs here are the catalogue's per-contract figures, and
-# real costs depend on size, on time of day and on your broker. A cost figure from a backtest is an assumption to be checked in paper trading.
+# real costs depend on size, on time of day and on your broker. A cost figure from a backtest is an assumption to be checked in paper trading. Note the size of the effect: the difference between the two cost drags (printed above) is far smaller than the standard error of a Sharpe ratio on this history, so these backtests cannot rank the two settings by Sharpe ratio; the reduction in contracts traded is the clearer measure.
 #
 # ### Outcome 4: why small accounts need dynamic optimisation
 #
@@ -616,24 +651,54 @@ small["rounding changes the position by (share of wanted)"] = (small["rounded on
 print(f"recipe 25: capital {run25.config.capital:,.0f}, instruments {list(run25.config.instruments)}, date {last_full.date()}")
 print(f"instruments for which the wanted position is below one contract in size: {int((small['wanted (fractional)'].abs() < 1).sum())}")
 print(f"instruments whose rounded position differs from the optimiser's: {int((small['rounded on its own'] != small['dynamic optimisation']).sum())}")
+ended = [c for c in run25.positions.columns if run25.positions[c].isna().iloc[-1]]
+print(f"on the last row of the table ({run25.positions.index[-1].date()}) the wanted positions of {ended} are empty, while the held positions are:")
+print(run25.traded_positions[ended].tail(2).to_string())
 small.round(2)
 
 # %% [markdown]
 # **What is measured.** At this size the wanted positions are a handful of contracts at most, so rounding each instrument alone changes some of them by a large share of what was wanted (the last column); the optimiser, which chooses all four together to stay close to the **whole** portfolio, ends up with positions that differ from the independently rounded ones in the number of instruments printed above.
-# This is one date: 06.1 to 06.4 measure the difference over the whole history and with costs. **A caution**: an instrument whose data has ended keeps its last target under dynamic optimisation ([NOTE-014](../docs/bug-log.md)), which is why this cell takes the last date where all four have a position, not the last date of the table. That is the same lesson as check 1, from the other side.
+# This is one date: 06.1 to 06.4 measure the difference over the whole history and with costs. **A caution**: the printout above shows that, on the last row, the instruments whose data has ended have no wanted position but still have a held one (the optimiser's positions live on the union of all calendars, which is what [NOTE-014](../docs/bug-log.md) describes; the bug log says nothing more about the held values, this is what the printout shows). That is why this cell takes the last date where all four have a position. It is the same lesson as check 1, from the other side.
 #
 # ### Honest limits of the whole book
 #
-# - **Every Sharpe ratio in the book comes from a few instruments and a few decades of one history.** The standard errors printed in this notebook and in 09.2 are the size of the noise, and they are the same size as many of the differences the book discusses.
+# - **Every Sharpe ratio in the book comes from a few instruments and a few decades of one history.** The standard errors printed in this notebook (outcome 2) and in 09.2 are the size of the noise; in the outcome 2 table the largest difference between two Sharpe ratios is only a small multiple of one standard error.
 # - **Look-ahead and multiple testing make a backtest look better than live trading will** (09.2). The package removes the look-ahead it knows about; it cannot count your tries.
-# - **The data stop where they stop.** The last months of the stored data are fewer instruments than the first (check 1).
+# - **The data stop where they stop.** Some of the daily series stop before the others (the count printed in check 1), so the last months of the stored data rest on fewer instruments.
 # - **The reproductions keep the original's quirks where the bug log says so**, and the bug log is the place to look when a number surprises you.
 # - **Nothing here is financial advice.** The book teaches how a systematic strategy is built and tested. Whether to run one with money, which, and with how much, are decisions for you, after paper trading.
 
 # %% [markdown]
-# ## Library way: what the package gives you, and what it does not
+# ## Experiment
 #
-# - **Data and positions** come from `ParquetRepository` and from `run_recipe` / `run_backtest`; the checks above use only those public pieces, so you can run them on your own series by passing a repository that loads them.
+# **An experiment, not a recommendation.** The minimum capital above says where the sizing formula stops describing what you hold. What does falling below it do to a backtest? We run recipe 11's configuration without buffering (so that rounding is the only difference) at several multiples of the largest minimum capital, once with fractional positions and once with positions rounded to whole contracts (`round_positions`), and compare the two. One history, one configuration: a description of this case.
+
+# %%
+no_buffer = cfg11.with_updates(position_management={"method": "none"})
+sweep = {}
+for share in (0.05, 0.1, 0.25, 0.5, 1.0, 2.0):
+    capital = share * largest_minimum
+    free = run_backtest(no_buffer.with_updates(capital=capital), repo)
+    whole = run_backtest(no_buffer.with_updates(capital=capital, round_positions=True), repo)
+    stats_free, stats_whole = (calculate_stats(x.portfolio_returns.dropna()) for x in (free, whole))
+    sweep[f"{share:g} x the largest minimum"] = {
+        "capital": capital,
+        "Sharpe ratio, fractional": stats_free["sharpe_ratio"],
+        "Sharpe ratio, whole contracts": stats_whole["sharpe_ratio"],
+        "yearly std, fractional": stats_free["ann_std"],
+        "yearly std, whole contracts": stats_whole["ann_std"],
+    }
+sweep_table = pd.DataFrame(sweep).T
+print(f"range of the fractional Sharpe ratios over the capitals: {sweep_table['Sharpe ratio, fractional'].max() - sweep_table['Sharpe ratio, fractional'].min():.4f} (returns are fractions of capital; only the fixed per-contract costs depend a little on it)")
+sweep_table.round(3)
+
+# %% [markdown]
+# **What is measured.** Only the smallest capital shows a clearly different result with whole contracts: its Sharpe ratio is well below the fractional one and its realised volatility is above it. From the next rows up the two columns are close, the whole-contract Sharpe ratio is sometimes above the fractional one and sometimes below, and the gaps are far smaller than the standard error of a Sharpe ratio on this history (outcome 2 table). So on this one configuration, rounding costs little unless the account is very small, and the result does not switch at the minimum capital: that figure is a rule of thumb for how many contracts you hold, not a cliff edge. What the experiment does not show is how a different portfolio, or the optimiser of 06.2, would do at these sizes; 06.1 and 06.2 take that up.
+
+# %% [markdown]
+# ## The library way: what the package gives you, and what it does not
+#
+# - **Data and positions** come from `ParquetRepository` and from `run_recipe` / `run_backtest`.
 # - **`minimum_capital`** and **`position_variable_risk`** are the sizing formulas; `with_updates` turns a configuration into a variant without editing a file (09.1).
 # - **It does not send orders.** `afts3` ends at the trade list. There is no broker connection, no scheduler and no monitoring in this version, and the notebook has not claimed otherwise.
 # - **It does not make decisions for you.** Each check prints something to look at; deciding what to do about a flag is yours.
@@ -645,7 +710,7 @@ small.round(2)
 # - **A plain `diff()` on a table with gaps.** It returns `NaN` for the trade you need and counts every gap as a trade. Fill, then difference.
 # - **Rounding the trade instead of the position.** The errors add up (the figures above).
 # - **Measuring staleness against today's date.** In a stored data set everything is old. Measure against the newest series, in business days, and remember that holidays make a day or two of lag normal.
-# - **Treating a spike flag as an error.** The largest S&P 500 flag above, on a date you can look up, is a market event and not a mistake. Flags are for a person to read.
+# - **Treating a spike flag as an error.** A flag, such as the largest S&P 500 one printed above, is a reason to look at a date; the check cannot say whether it is an event or a mistake. Flags are for a person to read.
 # - **Treating "paper trading went well" as proof.** Three months cannot show an edge (the standard errors above). It shows that your routine runs.
 # - **Skipping the written plan.** What you will do when the data are stale, when a flag fires, when a roll is missed: decide when calm.
 # - **Quoting a minimum capital as a safe account size.** It is where the sizing formula starts to describe what you hold, not a statement about risk of ruin.

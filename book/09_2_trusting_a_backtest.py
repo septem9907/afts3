@@ -708,7 +708,7 @@ _checks.check_true(
 #
 # - Robert Carver, *Advanced Futures Trading Strategies*, the chapters named at the top; 05.4, 04.3, 06.3, 07.2 of this book for the look-ahead cases.
 # - Previous: [09.1](09_1_running_afts3.ipynb), *Running AFTS3 as an application*.
-# - Next: 09.3, *Paper trading and operations* (coming later).
+# - Next: [09.3](09_3_paper_trading_and_operations.ipynb), *Paper trading and operations; what Interactive Brokers and pysystemtrade add, and the book wrap-up*.
 
 # %%
 print(f"notebook run time: {time.perf_counter() - T0:.1f} s")

@@ -1,6 +1,6 @@
 # Glossary
 
-Plain-English definitions of the terms used in the book, in alphabetical order. The
+Plain-English definitions of the terms used in the book, in alphabetical order (compared letter by letter, ignoring case, text in brackets and punctuation other than hyphens, with a space sorting before a hyphen, so "Price vol" comes before "Price-difference volatility"). The
 number in brackets is the notebook where the term is introduced.
 
 - **Acceleration**: the change in a trend forecast: the scaled, uncapped EWMAC minus its value `fast_span` rows earlier, times a scalar, capped at ±20 (chapter 23, recipe 23); BUG-022 (open) repeats span 16 in the recipe's list. (05.10)
@@ -60,8 +60,8 @@ number in brackets is the notebook where the term is introduced.
 - **Correlation shock**: replacing the estimated correlation by a chosen value while the weights and volatilities stay fixed, to see how much the portfolio risk depends on it; raising the correlation raises the risk of positions with the same sign and lowers it for positions with opposite signs. (06.4)
 - **Cost deflation**: Carver's way of scaling today's cost per contract back through history in proportion to daily price volatility, dividing by the last value (a deliberate look-ahead, NOTE-001, which reaches trading decisions in the cost-aware optimiser, NOTE-015). (03.2, 06.3)
 - **Cost drag**: how much trading costs lower the average yearly return (gross minus net). (03.2)
-- **Cost per contract**: the cost of trading one contract once: half the bid-ask spread in money plus the commission. (03.2)
 - **Cost penalty**: in dynamic optimisation with costs, `cost_multiplier` times the cost of the trades from yesterday's portfolio, as a share of capital; it is added to the tracking error that the search lowers. (06.3)
+- **Cost per contract**: the cost of trading one contract once: half the bid-ask spread in money plus the commission. (03.2)
 - **Covariance**: the average product of two series' deviations from their means; positive when they tend to move together. (02.2, 03.3)
 - **Covariance matrix** ($\Sigma$): the table of covariances of every pair of instruments, built as $\operatorname{diag}(\sigma)\,\rho\,\operatorname{diag}(\sigma)$ from volatilities and correlations. (02.2)
 - **Cross-sectional carry** (relative carry): an instrument's carry forecast minus the median class carry, times 50, with exact zeros mapped to missing values (chapter 20, recipe 20); the original scales forecasts that are already scaled and capped (BUG-018, open). (05.7)
@@ -156,6 +156,7 @@ number in brackets is the notebook where the term is introduced.
 - **Normalised volatility**: volatility divided by its own rolling 2500-day mean; 1 means normal for this market. (05.2)
 - **Notional capital**: cash equal to the notional value of a position, so there is no leverage. (01.2)
 - **Notional value**: price × multiplier; the exposure one contract carries. (00.2)
+- **Operational risk**: the risk of losing money or trading wrongly because data, software, process or people fail, rather than because the strategy's idea is wrong. (09.3)
 - **Opposing-trend round trip**: a position that the overlay strategy opens against the trend sign and closes again, in the original with a market order on the next bar (BUG-029); the filter on new orders removes almost all of them. (07.3)
 - **Optimal position**: the position a strategy would ideally hold today, before buffering. (03.5)
 - **Order function**: the function an event loop calls at each bar, with the stamp, price, position and daily values, to get the orders for the next stamp. (07.1)
@@ -172,10 +173,13 @@ number in brackets is the notebook where the term is introduced.
 - **Pre-registered decision rule**: a rule for accepting or rejecting a change that is written down before the result is seen, so the verdict cannot be bent to the answer one wanted; BUG-018's scale test is one. (05.7)
 - **Price change** ($\Delta p_t$): today's price minus yesterday's. (00.1)
 - **Price contract**: the contract a strategy actually holds; its price is the `current` price. (04.1)
+- **Price spike**: a daily move far larger than the instrument's usual, measured in vol units; it may be a real event or a data error, and the check only asks a person to look. (09.3)
 - **Price vol**: the daily standard deviation of a price in price points (the blended vol times the price, over the square root of 256); the original calls it `hourly_stdev_prices`, but it is daily. (07.2)
 - **Price-difference volatility**: the blended volatility of the daily price changes in points (`use_perc_returns: false`), used for synthetic instruments whose price is a difference and can approach zero; the config requires it (BUG-032). (08.1)
+- **Production system**: the software around a strategy that runs it live: data pipelines, broker connectivity, order handling, process control and reporting; pysystemtrade is the intent's reference for these concerns. (09.3)
 - **Realised volatility**: the volatility actually observed afterwards, as opposed to an estimate. (01.3)
 - **Recipe**: one of the book's strategies, runnable with `afts3.chapters.run_recipe`. (01.2)
+- **Reconciliation**: comparing the positions and fills your own records show with the broker's, and resolving any difference. (09.3)
 - **Regression**: fitting the best straight line through pairs of values, here strategy returns against benchmark returns. (03.3)
 - **Relative performance**: the trailing 256-day sum of the daily return gap between two strategies divided by the risk target; +1 means the first beat the second by a full risk target. (04.3)
 - **Relative price**: the normalised price minus the asset class price (the class includes the instrument); it moves only when the instrument outperforms or underperforms its class; exact zeros become missing values. (05.6, 05.9)
@@ -217,6 +221,7 @@ number in brackets is the notebook where the term is introduced.
 - **Span**: the setting that controls how fast an EWMA forgets; Carver uses 32 days for volatility. (00.1, 01.4)
 - **Spot trend**: the EWMAC trend rule applied to the synthetic spot price instead of the adjusted price (chapter 14). (05.3)
 - **Spread**: a synthetic instrument of two components, such as -1 x US10 + 1.5 x US5; you hold it by holding its legs. (08.1)
+- **Stale data**: data whose last date is well behind the newest series, counted in business days (the daily S&P 500 and US10 end earlier than most, NOTE-024). (09.3)
 - **Standard error (of the Sharpe ratio)**: the approximate size of the random error of an estimated yearly Sharpe ratio, $\sqrt{(1+\mathrm{SR}^2/2)/\text{years}}$, a slightly conservative approximation that assumes independent (i.i.d.) returns (the exact daily-data second term is $\mathrm{SR}^2/(2N)$); real returns clump, so the true error can be larger. (08.2, 08.3, 09.2)
 - **Static instrument selection**: choosing once, up front, which instruments an account will trade (Carver's greedy search on costs, minimum capital and correlations). (02.4)
 - **Stopping rule**: the selection keeps adding instruments while the expected Sharpe ratio stays above 90% of the best seen so far. (02.4)
@@ -229,6 +234,7 @@ number in brackets is the notebook where the term is introduced.
 - **Test of intent**: a test that checks what the output must do (for example, attenuation falls as vol rises), not just that code runs and returns numbers in a sane range; it would have caught BUG-016. (05.2)
 - **Tick size**: the smallest possible price step of a contract (0.25 index points for the micro S&P 500). (03.2)
 - **Time-series momentum**: trend following where an instrument is compared with its own past prices (as opposed to cross-sectional momentum). (05.6)
+- **Tomorrow's trades**: the change from the position held at the previous date to the position wanted at the last date, per instrument, in whole contracts, taken after `ffill().fillna(0)` so that a gap reads as not held. (09.3)
 - **Trace (of splits)**: the list of every two-way split handcrafting made, in order; reading it shows where the weights came from. (02.3)
 - **Tracking error (of a portfolio)**: $\sqrt{g^\top\Sigma g}$, the typical yearly size, as a share of capital, of the return gap between a held and a wanted portfolio. (06.2)
 - **Tracking error (of a position)**: the gap between the position held and the optimal position. (03.5)
@@ -246,8 +252,9 @@ number in brackets is the notebook where the term is introduced.
 - **Value**: a five-year mean-reversion rule: minus the average daily outperformance of the relative price, smoothed with span 32 and times 7.27 (chapter 22, recipe 22); the original scaled twice (BUG-017) and smoothed with a centre of mass (BUG-019). (05.9)
 - **Variance**: volatility squared; for independent returns, variances add up over time. (01.1)
 - **VIX**: an index of expected S&P 500 volatility over the next month; VIX futures trade on it. (00.3)
-- **Vol-adjusted carry**: annualised carry divided by the annual volatility in price points; reads like a Sharpe ratio of carry alone. (04.1)
 - **Vol attenuation (regime multiplier)**: the multiplier 2 − 1.5q from the expanding quantile q of normalised vol, smoothed with an EWMA of span 10, applied to the forecast before the scalar and cap. (05.2)
+- **Vol units**: a price change divided by the previous day's volatility in price points, so that a move reads as a number of usual days. (09.3)
+- **Vol-adjusted carry**: annualised carry divided by the annual volatility in price points; reads like a Sharpe ratio of carry alone. (04.1)
 - **Volatility (standard deviation, $\sigma$)**: the typical size of moves around the average. (00.4)
 - **Volatility clustering**: big moves tend to follow big moves, and quiet days follow quiet days. (01.4)
 - **Volatility drag**: the gap between average return and compound growth, which grows with volatility. (00.4)
