@@ -407,16 +407,16 @@ _checks.check_true(
     "se10",
     "an independent bootstrap of the same returns gives an error of nearly this size; check the years of data and the square root",
 )
-_grid = np.arange(1, 1000.0, 0.01)
-_needed = _grid[np.argmax(abs(_boot["Sharpe ratio"]) / np.sqrt((1 + _boot["Sharpe ratio"] ** 2 / 2) / _grid) >= 2)]
-_checks.check_close(None if years_needed is None else round(years_needed, 1), round(float(_needed), 1), "years_needed")
+_sr_boot = float(_boot["Sharpe ratio"])
+_needed = 4 * (1 + _sr_boot**2 / 2) / _sr_boot**2 if abs(_sr_boot) > 1e-6 else np.inf  # SR = 2 SE, solved for Y; no finite answer at SR = 0
+_checks.check_close(years_needed, _needed, "years_needed", rtol=1e-3)
 
 # %% [markdown]
 # ## Multiple testing
 #
 # ### The thirteen recipes of Part V
 #
-# Part V (05.1 to 05.11) tried **thirteen** recipes, numbered 12 to 24 (twelve of them have a Sharpe ratio: recipe 15 computes a forecast and runs no backtest, so it has none; the table below has twelve rows), each changing one thing about the trend-and-carry forecast, on a handful of instruments. The wrap-up table printed their Sharpe ratios and warned against ranking. Here is the ranking problem in numbers.
+# Part V (05.1 to 05.11) tried **thirteen** recipes, numbered 12 to 24 (twelve of them have a Sharpe ratio: recipe 15 computes a forecast and runs no backtest, so it has none; the table below has twelve rows), each changing one thing about the trend-and-carry forecast, except recipe 16, which is the allocation of 04.3, on a handful of instruments. The wrap-up table printed their Sharpe ratios and warned against ranking. Here is the ranking problem in numbers.
 # We run them again and put each Sharpe ratio next to its standard error.
 
 # %%
@@ -512,7 +512,7 @@ assert best_se > np.percentile(draws, 95)
 
 # %% [markdown]
 # **Read the table.** With one try the typical best is zero; with a hundred tries it is already more than two standard errors; with a thousand, three. The right-hand column is a rule of thumb for the largest of $K$ bell-curve draws, $\text{SE}\times\sqrt{2\ln K}$ ($\ln$ is the natural logarithm): the
-# rule is crude: it overstates the simulated median at every $K$ in the table, by less (in proportion) as $K$ grows, so use it for the order of magnitude only. The lesson for the **thirteen recipes**: a pick from thirteen zero-edge strategies would typically look like the "$K=13$" row;
+# rule is crude: it overstates the simulated median at every $K$ above 1 in the table (at $K=1$ both are about zero), by less (in proportion) as $K$ grows, so use it for the order of magnitude only. The lesson for the **thirteen recipes**: a pick from thirteen zero-edge strategies would typically look like the "$K=13$" row;
 # to have evidence, the best of many must stand well beyond that, and you must count *all* tries, not just those you wrote down.
 #
 # **Part V's best against the benchmark.** The printout above puts the best recipe of Part V beyond the 95th percentile of the best of twelve independent zero-edge strategies: luck among twelve independent tries is an unlikely *sole* explanation of its number. That is weaker
@@ -523,7 +523,7 @@ assert best_se > np.percentile(draws, 95)
 # %% [markdown]
 # ### Exercise 2: find a planted look-ahead by shifting
 #
-# Below is `planted_forecast`, a trend forecast for the S&P 500 (an EWMAC like 03.4's) that **someone else wrote**. It contains look-ahead of a whole number of days. Treat it as a black box: **do not read its body**; find the leak with the shift test.
+# Below is `planted_forecast`, a trend forecast for the S&P 500 (an EWMAC like 03.4's) that **someone else wrote**. It contains look-ahead of a whole number of days. Treat it as a black box: **do not read its body** (the size of the leak is written inside it, so reading it gives the answer away); find the leak with the shift test.
 # The profit series to use is `forecast.shift(1 + d) * change_over_vol`, where `change_over_vol` is the day's price change divided by the previous day's volatility in price points, and `d` is the number of **extra** days of delay (zero is the honest alignment the engine uses:
 # yesterday's forecast, today's change). Set:
 #
@@ -539,7 +539,7 @@ change_over_vol = price.diff() / vol_price.shift(1)
 
 def planted_forecast(price: pd.Series, vol_price: pd.Series) -> pd.Series:
     """Someone else's trend forecast (defined here so the notebook runs; do not read it, test it)."""
-    fast = price.shift(-2).ewm(span=16, min_periods=2).mean()
+    fast = price.shift(-int(np.log2(4))).ewm(span=16, min_periods=2).mean()
     slow = price.ewm(span=64, min_periods=2).mean()
     return ((fast - slow) / vol_price * 4.1).clip(-20, 20)
 
@@ -645,21 +645,18 @@ print(f"average in-sample Sharpe ratio of the chosen one: {winner_in.mean():+.3f
 # Use `sharpes` from the simulation above (a thousand zero-edge strategies of `YEARS_SIM` years) and the threshold `GOOD`. Set:
 #
 # - `n_extreme`: how many strategies have a Sharpe ratio **beyond `GOOD` in either direction** (above `GOOD` or below minus `GOOD`);
-# - `typical_best_of_13`: split the first 988 strategies, in order, into 76 groups of 13 (as if each group were a Part V of thirteen tries), take the best Sharpe ratio in each group, and report the **median** of those 76 bests.
+# - `typical_best_of_7`: split the first 994 strategies, in order, into 142 groups of 7 (as if each group were one person trying seven ideas), take the best Sharpe ratio in each group, and report the **median** of those 142 bests.
 
 # %%
 n_extreme = None  # TODO: number of strategies with a Sharpe ratio above GOOD or below minus GOOD
-typical_best_of_13 = None  # TODO: median over the 76 groups of the best Sharpe ratio in a group
+typical_best_of_7 = None  # TODO: median over the 142 groups of the best Sharpe ratio in a group
 
 # %%
 _sorted = np.sort(sharpes)
 _checks.check_close(n_extreme, (len(_sorted) - np.searchsorted(_sorted, GOOD, side="right")) + np.searchsorted(_sorted, -GOOD, side="left"), "n_extreme")
-_reference = np.median(np.random.default_rng(12345).normal(0.0, se_zero, size=(20000, 13)).max(axis=1))
-_checks.check_true(
-    None if typical_best_of_13 is None else abs(typical_best_of_13 / _reference - 1) < 0.2,
-    "typical_best_of_13",
-    "the best of thirteen is a maximum, taken inside each group, before the median across groups",
-)
+_group_best = np.sort(sharpes[:994].reshape(142, 7), axis=1)[:, -1]  # sort inside each group, take the last
+_best_sorted = np.sort(_group_best)
+_checks.check_close(typical_best_of_7, (_best_sorted[70] + _best_sorted[71]) / 2, "typical_best_of_7")
 
 # %% [markdown]
 # ## Library way: what the package does for you, and what it cannot

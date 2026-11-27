@@ -243,7 +243,8 @@ trades_tomorrow = None  # TODO: Series with the index of held.columns
 gas_trade_days = None  # TODO: number of days on which GAS_US was traded
 
 # %%
-_checks.check_close(toy_traded, 10.0, "toy_traded")
+_toy_held = toy.ffill().fillna(0.0).to_numpy()  # gap = not held before the first value, unchanged after the last
+_checks.check_close(toy_traded, np.abs(np.diff(_toy_held, axis=0, prepend=0.0)).sum(), "toy_traded")
 _tomorrow = pd.Series({c: 0.0 if pd.isna(held[c].iloc[-1]) else held[c].iloc[-1] - held[c].iloc[-2] for c in held.columns})
 _checks.check_close(None if trades_tomorrow is None else trades_tomorrow.reindex(held.columns).to_numpy(), _tomorrow.to_numpy(), "trades_tomorrow")
 _gas = held["GAS_US"].dropna()
@@ -374,19 +375,31 @@ plt.show()
 # Suppose the snapshot had been taken earlier, on `AS_OF`: the newest date you know is `AS_OF`, and a series that ends **after** it is simply up to date (zero business days behind). Using `table_dates` (last date per instrument and table) and the same business-day rule, set:
 #
 # - `lag_us10`: the number of business days by which the **daily-price** series of `us10` is behind `AS_OF`;
-# - `stale_carry_codes`: the sorted list of the repository's instrument names whose **carry table** is more than `LIMIT_BDAYS` business days behind `AS_OF`.
+# - `stale_codes`: a function `stale_codes(as_of, limit, column)` that returns the sorted list of the repository's instrument names whose series in `column` (`"daily price"` or `"carry table"`) is more than `limit` business days behind `as_of`. It is checked at several settings of the three arguments, so it must work for any of them.
 
 # %%
 AS_OF = pd.Timestamp("2022-10-21")
-LIMIT_BDAYS = 10
 lag_us10 = None  # TODO: business days behind AS_OF for the daily US10 series
-stale_carry_codes = None  # TODO: sorted list of names whose carry table is more than LIMIT_BDAYS behind AS_OF
+stale_codes = None  # TODO: def stale_codes(as_of, limit, column): sorted names more than `limit` business days behind `as_of`
 
 # %%
-_carry = table_dates["carry table"]
-_behind = {code: max(len(pd.bdate_range(_carry[code], AS_OF)) - 1, 0) for code in _carry.index}
-_checks.check_close(lag_us10, len(pd.bdate_range(table_dates.loc["us10", "daily price"], AS_OF)) - 1, "lag_us10")
-_checks.check_true(None if stale_carry_codes is None else sorted(stale_carry_codes) == sorted(c for c, n in _behind.items() if n > LIMIT_BDAYS), "stale_carry_codes", "use the carry column and AS_OF")
+def _lag(last: pd.Timestamp, as_of: pd.Timestamp) -> int:
+    return max(len(pd.bdate_range(last, as_of)) - 1, 0)
+
+
+_checks.check_close(lag_us10, _lag(table_dates.loc["us10", "daily price"], AS_OF), "lag_us10")
+_settings = [
+    (pd.Timestamp("2022-10-21"), 10, "daily price"),
+    (pd.Timestamp("2022-10-14"), 10, "daily price"),
+    (pd.Timestamp("2022-10-21"), 20, "carry table"),
+    (pd.Timestamp("2022-09-20"), 5, "daily price"),
+]
+_expected = [sorted(c for c in table_dates.index if _lag(table_dates.loc[c, col], d) > n) for d, n, col in _settings]
+_checks.check_true(
+    None if stale_codes is None else all(sorted(stale_codes(d, n, col)) == want for (d, n, col), want in zip(_settings, _expected)),
+    "stale_codes",
+    "check every setting: the date you measure against, the limit and the column all change the answer",
+)
 
 # %% [markdown]
 # ### Check 2: price spikes, in vol units
@@ -527,7 +540,7 @@ se_by_period.round(3)
 # - **order entry**: sending an order, changing it, cancelling it, and learning whether it was filled, partly filled or rejected;
 # - **a simulated (paper) account**, where the broker offers one.
 #
-# The catalogue of `afts3` already has optional columns for broker identifiers (a symbol, an exchange, a currency, a multiplier), "so a later production phase does not need a data-model rewrite" (the intent). Filling them in is optional in this version and nothing uses them yet, so blanks (the currency column below) are expected. We print them for the two instruments of recipe 11.
+# The catalogue of `afts3` already has optional columns for broker identifiers (a symbol, an exchange, a currency, a multiplier), "so the later production phase does not need a data-model rewrite" (the intent). Filling them in is optional in this version and nothing uses them yet, so blanks (the currency column below) are expected. We print them for the two instruments of recipe 11.
 
 # %%
 broker_columns = ["ib_symbol", "ib_exchange", "ib_currency", "ib_multiplier"]

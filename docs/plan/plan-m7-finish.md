@@ -96,7 +96,7 @@ Date: 2026-11-27. Status: **approved by the owner (2026-11-27, "Approve, execute
 **Files:**
 - Modify: `tests/unit/test_event_mean_reversion.py`, `tests/unit/test_event_simulator.py`, `src/afts3/backtest/event/mean_reversion.py` (comment only), `tests/regression/test_recipes_ch26_27.py`, `tools/make_golden.py`, `tests/unit/test_make_golden.py`, `docs/bug-log.md` (BUG-028 US2 Sharpe)
 
-- [ ] **Step 1:** `test_bug_028_overlays_read_previous_day` — with `overlays=True`, the order function on the first bar of a day sees the daily values of the previous day (mirror of the existing non-overlay test). Mutation evidence: remove `known_next_day` in the overlay path → the test fails.
+- [ ] **Step 1:** `test_bug_028_overlays_midnight_bar_sees_values_from_two_days_before` — with `overlays=True`, the order function on the first bar of a day sees the daily values of the previous day (mirror of the existing non-overlay test). Mutation evidence: remove `known_next_day` in the overlay path → the test fails.
 - [ ] **Step 2:** comment on the redundant `trend == 0` / MARKET clause in `mr_orders_with_overlays` (why it cannot change the result); no behaviour change.
 - [ ] **Step 3:** re-measure BUG-028's US2 Sharpe (the entry says -1.44, the M5 triage measured -1.43) with a scratch script; write the measured value and how it was measured.
 - [ ] **Step 4:** the `abs().max() < 1.0` bound at `tests/regression/test_recipes_ch26_27.py:128` gets a comment with its reason (a single trade cannot lose 100% of capital at these sizes: print the measured maximum) or a tighter bound derived from the data.

@@ -86,7 +86,7 @@ change_over_vol = price.diff() / vol_price.shift(1)
 
 def planted_forecast(price: pd.Series, vol_price: pd.Series) -> pd.Series:
     """Someone else's trend forecast (defined here so the notebook runs; do not read it, test it)."""
-    fast = price.shift(-2).ewm(span=16, min_periods=2).mean()
+    fast = price.shift(-int(np.log2(4))).ewm(span=16, min_periods=2).mean()
     slow = price.ewm(span=64, min_periods=2).mean()
     return ((fast - slow) / vol_price * 4.1).clip(-20, 20)
 
@@ -119,9 +119,9 @@ _checks.check_true(
     "se10",
     "an independent bootstrap of the same returns gives an error of nearly this size; check the years of data and the square root",
 )
-_grid = np.arange(1, 1000.0, 0.01)
-_needed = _grid[np.argmax(abs(_boot["Sharpe ratio"]) / np.sqrt((1 + _boot["Sharpe ratio"] ** 2 / 2) / _grid) >= 2)]
-_checks.check_close(None if years_needed is None else round(years_needed, 1), round(float(_needed), 1), "years_needed")
+_sr_boot = float(_boot["Sharpe ratio"])
+_needed = 4 * (1 + _sr_boot**2 / 2) / _sr_boot**2 if abs(_sr_boot) > 1e-6 else np.inf  # SR = 2 SE, solved for Y; no finite answer at SR = 0
+_checks.check_close(years_needed, _needed, "years_needed", rtol=1e-3)
 
 # %% [markdown]
 # ### Exercise 2: find a planted look-ahead by shifting
@@ -165,20 +165,17 @@ _checks.check_close(lead_days, _leak, "lead_days")
 # Use `sharpes` from the simulation above (a thousand zero-edge strategies of `YEARS_SIM` years) and the threshold `GOOD`. Set:
 #
 # - `n_extreme`: how many strategies have a Sharpe ratio **beyond `GOOD` in either direction** (above `GOOD` or below minus `GOOD`);
-# - `typical_best_of_13`: split the first 988 strategies, in order, into 76 groups of 13 (as if each group were a Part V of thirteen tries), take the best Sharpe ratio in each group, and report the **median** of those 76 bests.
+# - `typical_best_of_7`: split the first 994 strategies, in order, into 142 groups of 7 (as if each group were one person trying seven ideas), take the best Sharpe ratio in each group, and report the **median** of those 142 bests.
 
 # %%
 n_extreme = int((np.abs(sharpes) > GOOD).sum())
-groups = sharpes[:988].reshape(76, 13)  # one row per group of thirteen tries
-typical_best_of_13 = float(np.median(groups.max(axis=1)))
-print(n_extreme, round(typical_best_of_13, 3), "| one try would give a typical value near zero")
+groups = sharpes[:994].reshape(142, 7)  # one row per group of seven tries
+typical_best_of_7 = float(np.median(groups.max(axis=1)))
+print(n_extreme, round(typical_best_of_7, 3), "| one try would give a typical value near zero")
 
 # %%
 _sorted = np.sort(sharpes)
 _checks.check_close(n_extreme, (len(_sorted) - np.searchsorted(_sorted, GOOD, side="right")) + np.searchsorted(_sorted, -GOOD, side="left"), "n_extreme")
-_reference = np.median(np.random.default_rng(12345).normal(0.0, se_zero, size=(20000, 13)).max(axis=1))
-_checks.check_true(
-    None if typical_best_of_13 is None else abs(typical_best_of_13 / _reference - 1) < 0.2,
-    "typical_best_of_13",
-    "the best of thirteen is a maximum, taken inside each group, before the median across groups",
-)
+_group_best = np.sort(sharpes[:994].reshape(142, 7), axis=1)[:, -1]  # sort inside each group, take the last
+_best_sorted = np.sort(_group_best)
+_checks.check_close(typical_best_of_7, (_best_sorted[70] + _best_sorted[71]) / 2, "typical_best_of_7")

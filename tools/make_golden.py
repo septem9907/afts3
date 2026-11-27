@@ -94,20 +94,47 @@ def _git(*args: str) -> None:
     subprocess.run(["git", *args], cwd=REPO_ROOT, check=True, capture_output=True)
 
 
+ORIGINALS_REFS = ("refs/heads/main", "refs/remotes/origin/main")
+
+
+def resolve_originals_ref(git: Callable[..., object] | None = None) -> str:
+    """Return the full ref that holds the original scripts.
+
+    ``refs/heads/main`` if it exists, else ``refs/remotes/origin/main`` (a fresh
+    ``git clone`` has only the latter). Full ref names, so a tag called ``main``
+    never qualifies. ``git`` runs a git command and raises
+    ``subprocess.CalledProcessError`` on failure (default: ``_git``).
+
+    AFTS: new
+    """
+    run = git if git is not None else _git
+    for ref in ORIGINALS_REFS:
+        try:
+            run("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+        except subprocess.CalledProcessError:
+            continue
+        except FileNotFoundError as exc:
+            raise GoldenError(
+                "git is not installed or not on PATH: it is needed to read the "
+                "original scripts from 'main'"
+            ) from exc
+        return ref
+    raise GoldenError(
+        f"no branch 'main' found: neither {ORIGINALS_REFS[0]} nor "
+        f"{ORIGINALS_REFS[1]} exists; the originals are run from a worktree of "
+        "'main'. Create it (git branch main <original-commit>) or fetch it "
+        "(git fetch origin main) and try again"
+    )
+
+
 def generate(
     recipes: list[str],
     out_dir: Path,
     runner: Callable[[Path, list[str], Path], None] = run_in_legacy_env,
 ) -> None:
-    try:
-        _git("rev-parse", "--verify", "main")
-    except subprocess.CalledProcessError as exc:
-        raise GoldenError(
-            "no local branch 'main': the originals are run from a worktree of "
-            "'main'; create it (git branch main <original-commit>) and try again"
-        ) from exc
+    ref = resolve_originals_ref()
     worktree = Path(tempfile.gettempdir()) / f"afts3-golden-{uuid.uuid4().hex}"
-    _git("worktree", "add", "--detach", str(worktree), "main")
+    _git("worktree", "add", "--detach", str(worktree), ref)
     try:
         for recipe in recipes:
             try:

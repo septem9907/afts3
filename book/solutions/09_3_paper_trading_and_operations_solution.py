@@ -73,7 +73,8 @@ print(toy_traded, trades_tomorrow.to_dict(), gas_trade_days)
 print("the plain diff would have counted", int((held["GAS_US"].diff() != 0).sum()), "days for gas, because NaN != 0")
 
 # %%
-_checks.check_close(toy_traded, 10.0, "toy_traded")
+_toy_held = toy.ffill().fillna(0.0).to_numpy()  # gap = not held before the first value, unchanged after the last
+_checks.check_close(toy_traded, np.abs(np.diff(_toy_held, axis=0, prepend=0.0)).sum(), "toy_traded")
 _tomorrow = pd.Series({c: 0.0 if pd.isna(held[c].iloc[-1]) else held[c].iloc[-1] - held[c].iloc[-2] for c in held.columns})
 _checks.check_close(None if trades_tomorrow is None else trades_tomorrow.reindex(held.columns).to_numpy(), _tomorrow.to_numpy(), "trades_tomorrow")
 _gas = held["GAS_US"].dropna()
@@ -113,24 +114,40 @@ _checks.check_close(needed_capital_no_idm, max(_no_idm), "needed_capital_no_idm"
 # %% [markdown]
 # ### Exercise 3: write a stale-data check
 #
-# `lag_us10` and `stale_carry_codes`, measured against `AS_OF` in business days; a series that ends after `AS_OF` is not behind.
+# `lag_us10` and the function `stale_codes(as_of, limit, column)`, measured in business days; a series that ends after `as_of` is not behind.
 
 # %%
 AS_OF = pd.Timestamp("2022-10-21")
-LIMIT_BDAYS = 10
 
 
-def bdays_behind(last: pd.Timestamp) -> int:
-    """Monday-to-Friday days between a series' last date and AS_OF, never below zero."""
-    return max(int(np.busday_count(last.date(), AS_OF.date())), 0)
+def bdays_behind(last: pd.Timestamp, as_of: pd.Timestamp) -> int:
+    """Monday-to-Friday days between a series' last date and as_of, never below zero."""
+    return max(int(np.busday_count(last.date(), as_of.date())), 0)
 
 
-lag_us10 = bdays_behind(table_dates.loc["us10", "daily price"])
-stale_carry_codes = sorted(code for code in table_dates.index if bdays_behind(table_dates.loc[code, "carry table"]) > LIMIT_BDAYS)
-print(lag_us10, stale_carry_codes, "| the daily-price column would give", sorted(c for c in table_dates.index if bdays_behind(table_dates.loc[c, "daily price"]) > LIMIT_BDAYS))
+def stale_codes(as_of: pd.Timestamp, limit: int, column: str) -> list[str]:
+    """Sorted names whose series in `column` is more than `limit` business days behind `as_of`."""
+    return sorted(code for code in table_dates.index if bdays_behind(table_dates.loc[code, column], as_of) > limit)
+
+
+lag_us10 = bdays_behind(table_dates.loc["us10", "daily price"], AS_OF)
+print(lag_us10, stale_codes(AS_OF, 10, "daily price"), stale_codes(pd.Timestamp("2022-10-14"), 10, "daily price"), stale_codes(AS_OF, 20, "carry table"))
 
 # %%
-_carry = table_dates["carry table"]
-_behind = {code: max(len(pd.bdate_range(_carry[code], AS_OF)) - 1, 0) for code in _carry.index}
-_checks.check_close(lag_us10, len(pd.bdate_range(table_dates.loc["us10", "daily price"], AS_OF)) - 1, "lag_us10")
-_checks.check_true(None if stale_carry_codes is None else sorted(stale_carry_codes) == sorted(c for c, n in _behind.items() if n > LIMIT_BDAYS), "stale_carry_codes", "use the carry column and AS_OF")
+def _lag(last: pd.Timestamp, as_of: pd.Timestamp) -> int:
+    return max(len(pd.bdate_range(last, as_of)) - 1, 0)
+
+
+_checks.check_close(lag_us10, _lag(table_dates.loc["us10", "daily price"], AS_OF), "lag_us10")
+_settings = [
+    (pd.Timestamp("2022-10-21"), 10, "daily price"),
+    (pd.Timestamp("2022-10-14"), 10, "daily price"),
+    (pd.Timestamp("2022-10-21"), 20, "carry table"),
+    (pd.Timestamp("2022-09-20"), 5, "daily price"),
+]
+_expected = [sorted(c for c in table_dates.index if _lag(table_dates.loc[c, col], d) > n) for d, n, col in _settings]
+_checks.check_true(
+    None if stale_codes is None else all(sorted(stale_codes(d, n, col)) == want for (d, n, col), want in zip(_settings, _expected)),
+    "stale_codes",
+    "check every setting: the date you measure against, the limit and the column all change the answer",
+)

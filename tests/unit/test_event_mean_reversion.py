@@ -632,7 +632,7 @@ def test_prepare_names_bad_arguments():
     assert prepare(fx=nan_fx).fx.notna().all()  # NaN: the last known value
 
 
-def test_bug_028_overlays_read_previous_day(monkeypatch):
+def test_bug_028_overlays_midnight_bar_sees_values_from_two_days_before(monkeypatch):
     # BUG-028, overlay path: the order function sees the trend sign, attenuation
     # and average position of a day only from the next midnight on. The first bar
     # of day D (stamped 00:00) reads values strictly before it, so it sees the
