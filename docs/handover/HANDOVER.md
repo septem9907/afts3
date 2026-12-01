@@ -77,7 +77,7 @@ All commands below were run in the clean clone unless noted; "tests" counts ever
 - Fix a bug in the original only when its intent is clear; otherwise keep the behaviour and log it `open`. Every deviation cites a bug-log ID. The pre-registered **scale test** (plan-m3 Global Constraints) decides "is this a scaling bug?": mean |forecast| before any cap; a candidate fix is adopted only if it lies in [5, 20] for every instrument while the original is outside for at least one.
 - **When you change a public API, run the whole book** (`uv run pytest --nbmake book book/solutions`): M3 Task 1 removed `register(needs_carry=...)` and notebook 04.1 stayed broken until a book task found it.
 - GPL-3.0: every module derived from Carver's code starts with exactly `Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.`
-- Data licence is unconfirmed (spec §13 C1): keep the repository private.
+- Data provenance (spec §13 C1, settled 2026-12-01): the repository is public by the owner's decision; the code and CSVs come from Carver's public [AFTS-CODE](https://gitfront.io/r/user-4000052/iTvUZwEUN2Ta/AFTS-CODE/) under one GPL-3.0 `LICENSE`, no separate data terms (README, "Licence and data provenance").
 
 ## 4. Architecture in one page
 
@@ -154,7 +154,7 @@ Other facts: layering is enforced by `tests/traceability/test_layers.py`; golden
 
 **v3.0 is complete.** Nothing is left from the plan; the next moves are the owner's:
 1. **Merge `develop` into `main`: decided 2026-11-27** (merged locally; the originals are tagged `originals`; there is no remote).
-2. **Decide the data licence** (spec §13 C1): whether the repository, and the data in `data/`, may ever be public. Keep it private until then.
+2. ~~Decide the data licence~~ **Settled 2026-12-01:** the owner made the repository public; provenance is recorded in the README and spec §13 C1.
 3. **Decide the remote and CI.** `.github/workflows/ci.yml` is written and its commands are green locally and in a clean clone, but it has never run on GitHub: after the first push, check the three jobs and the action versions (§9).
 4. **A v3.1**, if wanted, starts from `docs/intent/intent-afts3.md` §2.3 (what the intent left out of v3.0) and the deferred list in §9 (for example: an option to omit intermediate series from reports, the stronger tests, the M2 leftovers), plus the open decisions of §7 that the owner settles. Write `docs/plan/plan-v3-1-….md` first with the *writing-plans* skill, get the owner's approval and the Haiku local-commit authorisation again (§3), and copy `docs/handover/sdd-rules/` into the plan's git-ignored workspace.
 - The M6 and M7 lessons carry over (§3, §6): a derived object inherits attributes silently, never reproduce an original's output quirk in the port's outputs, Opus reviewers for silent-error tasks, mutation evidence for every guard, a clean-clone check before any claim, naive answers tried on every exercise, and the book says plainly when a strategy loses.
@@ -196,7 +196,7 @@ Other facts: layering is enforced by `tests/traceability/test_layers.py`; golden
 
 ## 7. Open decisions for the owner
 
-1. Data licence / whether the repo may ever be public (spec §13 C1).
+1. ~~Data licence / whether the repo may ever be public (spec §13 C1).~~ **Settled 2026-12-01:** public by the owner's decision; the upstream publishes code and CSVs under one GPL-3.0 `LICENSE` with no separate data terms.
 2. VIX modelled as one instrument `VIX` with series `VIX_C1..C3` (spec §13 C5) — confirmed implicitly by usage, never explicitly.
 3. BUG-011 (`open`): recipe 1 divides day-t P&L by day-t notional — needs the book text to decide.
 4. BUG-006 (`open`): intended smoothing for `ewm(5)` in ch15 and ch26. **Decided in M5 on evidence, kept `com=5` in both**: with the scalar 9.3 the mean uncapped |forecast| is 11.0 / 10.0 / 10.2 (sp500 / us10 / us2) for `com=5` against 6.6 / 6.0 / 6.2 for `span=5`, so 9.3 and the average absolute forecast of 10 fit `com=5` (the scale test cannot separate them: both lie in [5, 20]). Still `open`: the book text would settle it.
@@ -350,6 +350,7 @@ Process decisions of the owner, 2026-11-27: Haiku agents may make the M7 local c
 **After M7 (2026-11-27):**
 95. Ruling: the originals are a tag (`originals`, 318bcab), not a branch tip, and the tooling (`resolve_originals_ref`, the legacy-copy test, `make_golden`) reads only the tag, with no fallback to `main`, because after the merge `main` no longer holds them. Cost if wrong: a clone without tags must run `git fetch --tags` (or `git tag -a originals 318bcab` to recreate it).
 96. Ruling (2026-12-01, first CI run): the golden comparison's absolute floor `atol` is raised from 1e-12 to 1e-9 (`tests/golden.py`), because the fixtures were generated on macOS arm64 and GitHub's Linux x86-64 runner differs by a few 1e-12 on near-zero forecasts and positions (recipes 7, 8, 23, 29 failed there); `rtol` stays 1e-9. Cost if wrong: a real mismatch smaller than 1e-9 in absolute size on a near-zero value would pass unnoticed (economically meaningless for forecasts and contracts).
+97. Ruling (2026-12-02): CI uses `actions/checkout@v7` and `astral-sh/setup-uv@v10.4.0` (both Node 24; setup-uv no longer publishes moving major tags, so it is pinned to a release), and the build backend pin is widened to `uv_build>=0.9,<0.14` (uv 0.13 warned it was outside the range). Cost if wrong: a future setup-uv fix needs a manual bump.
 
 ## 9. Deferred minor findings worth knowing
 

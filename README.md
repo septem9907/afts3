@@ -190,6 +190,11 @@ with [book/README.md](book/README.md) and run `uv run jupyter lab`.
 
 ## Licence and data provenance
 
-The code is licensed under GPL-3.0 (see [LICENSE](LICENSE)). The CSV price and carry data
-came from the code site of the AFTS book; the licence of that data is not stated. Until the
-data's licence is confirmed, keep this repository private (spec section 13, C1).
+The code is licensed under GPL-3.0 (see [LICENSE](LICENSE)). The original scripts and the CSV
+data come from Robert Carver's public [AFTS-CODE repository](https://gitfront.io/r/user-4000052/iTvUZwEUN2Ta/AFTS-CODE/), the example code of
+*Advanced Futures Trading Strategies* (2022). That repository publishes the code and the CSVs
+together under a single GPL-3.0 `LICENSE` and states no separate terms for the data. AFTS3
+redistributes the data on the same basis: the CSVs as received in the git tag `originals`,
+converted to Parquet in `data/`. The market prices themselves were not produced by this
+project; if you reuse the data elsewhere, check its terms for your use. Nothing here is
+financial advice.
