@@ -19,13 +19,16 @@ def assert_matches_golden(
     skip_stats: Collection[str | tuple[str, str]] = frozenset(),
     unpriced_rows_ok: Mapping[str, pd.Index] | None = None,
     rtol: float = 1e-9,
-    atol: float = 1e-12,
+    atol: float = 1e-9,
 ) -> None:
     """Assert a ``ChapterResult`` reproduces a golden master.
 
     Every golden output must exist in ``result.outputs`` and match on the
     golden's index (string columns compare exactly, numeric ones with
     ``rtol``/``atol``); every golden stat except ``skip_stats`` must match.
+    ``atol`` is a floor for values near zero: the fixtures were generated on macOS
+    (arm64), and Linux x86-64 (CI) differs by a few 1e-12 on near-zero forecasts and
+    positions (recipes 7, 8, 23 and 29), above the earlier 1e-12 floor.
     ``unpriced_rows_ok`` maps an output name (a buffered position) to its instrument's
     price index. For those outputs a row is not compared only if its date is absent
     from the price index and the result is NaN there; a NaN on a priced date still

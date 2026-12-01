@@ -24,7 +24,7 @@ SKIP = {"quant_ratio_lower"}  # BUG-001: the original reports the upper ratio
 # the golden ratio counts those days (aggregate: 33 more days) where the port has exact
 # zeros: 2.0057 against 1.9862. Exactly these three statistics differ (eurostx, us10
 # and `unrounded` match and stay compared; recipe 25 is unaffected). Every return
-# series matches (atol 1e-12); `test_quant_ratio_matches_golden_without_rounding_dust`
+# series matches (atol 1e-9); `test_quant_ratio_matches_golden_without_rounding_dust`
 # pins the skipped values.
 SKIP_PER_RECIPE: dict[str, set[tuple[str, str]]] = {
     "25-costs-buffering": {

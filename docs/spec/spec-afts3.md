@@ -511,8 +511,9 @@ Pandas-3 migrations are logged once as a group entry (`MIG-001`), not as bugs.
   `tests/fixtures/golden/<recipe>.parquet` plus a JSON of stats. `matplotlib.use` is stubbed before import.
 - Scripts that fail as written (e.g. ch12) get the minimal harness-side workaround, recorded against their
   bug ID.
-- Regression tests compare with `rtol=1e-9` by default (looser, documented per test where pandas-version
-  numerics differ). Where a bug fix changes results, the test asserts the *new* values against a
+- Regression tests compare with `rtol=1e-9` and an absolute floor `atol=1e-9` for values near zero by
+  default (looser, documented per test where pandas-version numerics differ). The fixtures come from
+  macOS arm64; Linux x86-64 (CI) differs by a few 1e-12 on near-zero values. Where a bug fix changes results, the test asserts the *new* values against a
   re-generated fixture flagged `fixed=BUG-00X` and also asserts the original fixture differs only in the
   columns the bug explains.
 

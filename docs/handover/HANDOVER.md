@@ -161,6 +161,8 @@ Other facts: layering is enforced by `tests/traceability/test_layers.py`; golden
 
 ## 6. Gotchas learned the hard way
 
+- **CI (Linux) vs macOS:** golden fixtures were generated on macOS arm64; Linux x86-64 differs in the last digits near zero, so `tests/golden.py` uses `atol=1e-9` (ruling 96). The first CI run (2026-12-01) also failed two tests because the `originals` tag was pushed after the branch: push the tag first (`git push origin originals`).
+
 - `pytest --nbmake` on specific notebooks: use `*.ipynb` globs. A `*.py` glob makes pytest import the jupytext sources and hang on `plt.show()`.
 - pytest turns `FutureWarning`/`DeprecationWarning`/pandas 4 warnings from `afts3` into errors.
 - Never align with exact `reindex(index).ffill()` — use `align_to_index` (BUG-010).
@@ -347,6 +349,7 @@ Process decisions of the owner, 2026-11-27: Haiku agents may make the M7 local c
 
 **After M7 (2026-11-27):**
 95. Ruling: the originals are a tag (`originals`, 318bcab), not a branch tip, and the tooling (`resolve_originals_ref`, the legacy-copy test, `make_golden`) reads only the tag, with no fallback to `main`, because after the merge `main` no longer holds them. Cost if wrong: a clone without tags must run `git fetch --tags` (or `git tag -a originals 318bcab` to recreate it).
+96. Ruling (2026-12-01, first CI run): the golden comparison's absolute floor `atol` is raised from 1e-12 to 1e-9 (`tests/golden.py`), because the fixtures were generated on macOS arm64 and GitHub's Linux x86-64 runner differs by a few 1e-12 on near-zero forecasts and positions (recipes 7, 8, 23, 29 failed there); `rtol` stays 1e-9. Cost if wrong: a real mismatch smaller than 1e-9 in absolute size on a near-zero value would pass unnoticed (economically meaningless for forecasts and contracts).
 
 ## 9. Deferred minor findings worth knowing
 
