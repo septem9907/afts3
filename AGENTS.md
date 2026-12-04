@@ -85,7 +85,9 @@ are excluded from linting. The original `chapterN.py` scripts live in
 - Edge package `afts3.integrations` (`pysystemtrade/`): may import the core, `config` and
   `data.parquet`; nothing but `cli` imports it. `src/afts3` never imports pysystemtrade, and
   the files exchanged between the environments are CSV, Parquet or JSON. `PINNED_COMMIT` is
-  the pysystemtrade commit the bridge is tested against.
+  the pysystemtrade commit the bridge is tested against; the checkout may be at it or on a
+  bridge branch descending from it (only `afts3_bridge/` and `AFTS3-PATCHES.md` differ, no modified
+  tracked `.py` file).
 - Sibling environment: `../pysystemtrade` runs in its own pandas 2 environment
   (`uv venv --python 3.12 && uv pip install -e ".[parquet,dev]"` there). It is read-only
   for AFTS3 work; tests that need it carry `@pytest.mark.pysystemtrade` and run with

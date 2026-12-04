@@ -44,8 +44,45 @@ def run_git(root: Path, args: Sequence[str]) -> str:
     return done.stdout.strip()
 
 
+_BRIDGE_DIR = "afts3_bridge/"
+_BRIDGE_NOTES = "AFTS3-PATCHES.md"
+
+
+def _refusal(root: Path, head: str, problem: str) -> PstError:
+    return PstError(
+        f"pysystemtrade at {root} is at {head}; AFTS3 is pinned to {PINNED_COMMIT}. "
+        f"{problem} Check out the pinned commit (or the bridge branch), or move the "
+        "pin after the parity tests pass (I§5.5)."
+    )
+
+
+def _is_ancestor(root: Path, git: GitFn) -> bool:
+    """Whether the pin is an ancestor of HEAD (``git`` raises when it is not)."""
+    try:
+        git(root, ["merge-base", "--is-ancestor", PINNED_COMMIT, "HEAD"])
+    except PstError:
+        return False
+    return True
+
+
+def _modified_python_files(status: str) -> list[str]:
+    """Tracked ``.py`` paths changed (staged or not) in ``git status --porcelain``."""
+    paths = []
+    for line in status.splitlines():
+        code, path = line[:2], line[3:]
+        if code == "??" or not path.endswith(".py"):
+            continue
+        paths.append(path)
+    return paths
+
+
 def check_pin(root: Path, git: GitFn = run_git) -> str:
-    """Return the checkout's HEAD; raise ``PstError`` unless it is ``PINNED_COMMIT``.
+    """Return the checkout's HEAD; raise ``PstError`` unless it matches the pin.
+
+    HEAD is ``PINNED_COMMIT``, or descends from it by commits that touch only
+    ``afts3_bridge/`` and ``AFTS3-PATCHES.md`` (the bridge branch of the fork). A
+    tracked ``.py`` file with a staged or unstaged change is refused; other
+    uncommitted files are accepted. Each refusal names HEAD, the pin and the paths.
 
     AFTS: new
     """
@@ -53,10 +90,25 @@ def check_pin(root: Path, git: GitFn = run_git) -> str:
         raise PstError(f"no pysystemtrade checkout at {root}; set AFTS3_PST_ROOT")
     head = git(root, ["rev-parse", "HEAD"])
     if head != PINNED_COMMIT:
-        raise PstError(
-            f"pysystemtrade at {root} is at {head}; AFTS3 is pinned to "
-            f"{PINNED_COMMIT}. Check out the pinned commit, or move the pin after "
-            "the parity tests pass (I§5.5)."
+        if not _is_ancestor(root, git):
+            raise _refusal(root, head, "HEAD does not descend from the pin.")
+        changed = git(root, ["diff", "--name-only", PINNED_COMMIT, "HEAD"]).splitlines()
+        foreign = [
+            path
+            for path in changed
+            if not (path.startswith(_BRIDGE_DIR) or path == _BRIDGE_NOTES)
+        ]
+        if foreign:
+            raise _refusal(
+                root,
+                head,
+                f"HEAD changes files outside {_BRIDGE_DIR} and {_BRIDGE_NOTES}: "
+                f"{', '.join(foreign)}.",
+            )
+    dirty = _modified_python_files(git(root, ["status", "--porcelain"]))
+    if dirty:
+        raise _refusal(
+            root, head, f"Tracked Python files are modified: {', '.join(dirty)}."
         )
     return head
 

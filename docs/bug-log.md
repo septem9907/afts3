@@ -95,6 +95,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | NOTE-027 | chapter28.py:52-56, 119-120, 141-142; chapter29.py:52-54 | ratios are in price points and the synthetic contract takes the base's multiplier, so one synthetic contract is `ratio x M_base / M_i` contracts of component i; chapter 28's name `1.5us10_us5` puts the 1.5 on US10, its ratio list on US5 | kept |
 | NOTE-028 | chapter28.py:52-60, 62-70, 72-106 | a synthetic price exists only on dates where every component has one; the carry row needs every component and the base's contracts and is carried forward when incomplete (the port refuses legs whose contract spacing differs from the base's); the current price is not cut at `start_date` | kept |
 | NOTE-029 | `chapter1.py:183-192` quantile ratio on the recipe 30 returns | the quantile ratio drops exact zeros; on flat days the original and the port both leave rounding dust (below 1e-14) on different days, so `quant_ratio_upper` differs for recipes 30 and 30-spread | deviation (port design) |
+| NOTE-030 | `chapter5.py` cost deflation by the final vol (NOTE-001), `compute_returns` | with costs on and a NaN last price the final vol is NaN, every deflated cost and every return of that instrument is NaN, and `aggregate_returns` drops it without an error; the port raises `ValueError` naming the instrument | fixed |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
 ## Entries
@@ -764,6 +765,15 @@ on gives 1.27 for six rules.
 **Resolution:** deviation (port design)
 **Fix location:** none in `src`. `tests/regression/test_recipes_ch28_30.py` skips only `quant_ratio_upper` of the instrument and the aggregate for `30` and `30-spread` (`SKIP_PER_RECIPE`) and covers them with `test_quant_ratio_matches_golden_without_dust`: with values below 1e-12 set to zero on both sides the ratios agree to 1e-9, and the port's reported statistic equals its own series' ratio.
 **Effect on results:** `quant_ratio_upper`, golden against port: `VIX123` and its aggregate 3.4908 against 3.4648 (3.2624 on both with the dust removed); `VIX12` and its aggregate 2.1113 against 2.1034 (2.0804 on both). Every return series, position and other statistic matches. Measured by scratch scripts (not committed) on the fixtures `30@BUG-004` and `30-spread@BUG-004+BUG-032` and the recipe runs: counts of non-NaN `perc_return__X` values and of the first difference of `adjusted__X`, thresholds as stated.
+
+### NOTE-030 - a NaN final vol made a whole instrument's returns NaN without an error
+**Location:** `chapter5.py` `calculate_deflated_costs` (the cost deflator divides by the last vol, NOTE-001), `chapter5.py` `calculate_costs_deflated_for_vol`; AFTS chapter 5 and every recipe with costs on.
+**Symptom:** If an instrument's last price (or vol) is NaN, the last vol is NaN, so every deflated cost per contract and every cost-adjusted return of that instrument is NaN, on all dates. The original returns the NaN series silently, and the portfolio aggregation (`aggregate_returns` here, the NaN-skipping sum in the original) drops the instrument, so the portfolio is a plausible series of the other instruments. Seen on a store read from pysystemtrade, where the daily `current` price is NaN on SP500_micro's last 15 dates (PST-002): the store's SP500_micro returns were NaN on all 10 449 dates and the aggregate lost 2 115 dates before 2022-09-09.
+**Intended behaviour:** A missing cost must be an error, not a missing instrument (the same rule as `engine._unit_cost` for the optimiser).
+**Root cause:** Port design: the original has no check; the NaN follows from NOTE-001's whole-sample deflation by the final vol.
+**Resolution:** fixed
+**Fix location:** `afts3.backtest.engine.compute_returns`: with `costs_enabled`, an instrument whose `deflated_cost_per_contract(vol, cost)` has no finite value raises `ValueError` naming it; test `test_compute_returns_raises_on_nan_final_vol` in `tests/unit/test_engine.py` (and `test_costs_on_store_backtest_raises_for_sp500_micro`, marker `pysystemtrade`). With costs off nothing is deflated and nothing raises.
+**Effect on results:** None on the 55 recipes (regression 55 of 55 unchanged): none of them has a NaN final vol; the guard only stops runs the original would have continued with a dropped instrument.
 
 ### MIG-001 - pandas-3 migrations (group)
 **Location:** throughout `legacy/afts_original/`.

@@ -18,6 +18,10 @@ OTHER = "0" * 40
 
 def _git(head):
     def git(root, args):
+        if list(args) == ["status", "--porcelain"]:
+            return ""  # a clean checkout
+        if list(args)[:2] == ["merge-base", "--is-ancestor"]:
+            raise PstError("not an ancestor")  # another commit, unrelated to the pin
         assert list(args) == ["rev-parse", "HEAD"]
         return head
 
@@ -143,3 +147,59 @@ def test_cli_pst_check_wrong_commit_exits_2(tmp_path, monkeypatch, capsys):
     _patch_runner(monkeypatch, tmp_path, OTHER)
     assert main(["pst", "check"]) == 2
     assert capsys.readouterr().err.startswith("error: ")
+
+
+BRIDGE = ["afts3_bridge/a.py", "AFTS3-PATCHES.md"]
+
+
+def _fake(head, ancestor=True, changed=BRIDGE, status=""):
+    def git(root, args):
+        args = list(args)
+        if args == ["rev-parse", "HEAD"]:
+            return head
+        if args[:2] == ["merge-base", "--is-ancestor"]:
+            assert args[2:] == [PINNED_COMMIT, "HEAD"]
+            if not ancestor:
+                raise PstError("git merge-base failed: exit 1")
+            return ""
+        if args == ["diff", "--name-only", PINNED_COMMIT, "HEAD"]:
+            return "\n".join(changed)
+        if args == ["status", "--porcelain"]:
+            return status
+        raise AssertionError(args)
+
+    return git
+
+
+def test_check_pin_accepts_bridge_descendant(tmp_path):
+    assert check_pin(_root(tmp_path), _fake(OTHER)) == OTHER
+
+
+def test_check_pin_refuses_descendant_touching_upstream_files(tmp_path):
+    git = _fake(OTHER, changed=BRIDGE + ["sysdata/x.py"])
+    with pytest.raises(PstError) as exc:
+        check_pin(_root(tmp_path), git)
+    assert OTHER in str(exc.value) and PINNED_COMMIT in str(exc.value)
+    message = str(exc.value)
+    assert "sysdata/x.py" in message and "afts3_bridge/a.py" not in message
+
+
+def test_check_pin_refuses_a_commit_that_is_not_a_descendant(tmp_path):
+    with pytest.raises(PstError, match=OTHER):
+        check_pin(_root(tmp_path), _fake(OTHER, ancestor=False))
+
+
+def test_check_pin_refuses_modified_tracked_py(tmp_path):
+    root = _root(tmp_path)
+    for status in (" M sysdata/x.py", "M  sysdata/x.py", "MM afts3_bridge/b.py"):
+        with pytest.raises(PstError) as exc:
+            check_pin(root, _fake(OTHER, status=status))
+        assert status[3:] in str(exc.value)
+        assert OTHER in str(exc.value) and PINNED_COMMIT in str(exc.value)
+    with pytest.raises(PstError, match=r"x\.py"):  # also at the pin itself
+        check_pin(root, _fake(PINNED_COMMIT, status=" M x.py"))
+
+
+def test_check_pin_accepts_non_py_changes(tmp_path):
+    status = " M .gitignore\nD  CLAUDE.md\n?? check-top.ipynb\n?? scratch.py"
+    assert check_pin(_root(tmp_path), _fake(OTHER, status=status)) == OTHER

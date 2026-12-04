@@ -3,7 +3,8 @@
 Author: septem9907 (product owner), drafted with Claude Code.
 Date: 2026-12-04. Status: **accepted (2026-12-04); amended 2026-12-04 at plan approval** (§4.2,
 §5.2, §15: owner decisions 2–4 of `docs/plan/plan-pysystemtrade-integration.md`); amended
-at the Stage A gate (§4.2, §4.3, §7) to the implemented daily rule.
+at the Stage A gate (§4.2, §4.3, §7) to the implemented daily rule; amended at the M8 gate
+(§4.2, §4.4, §7: pysystemtrade's business-day rule for prices, the pin accepts the bridge branch).
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
@@ -221,14 +222,18 @@ with the time index in the file.
 | `hourly_prices(code)` | — | `KeyError` with a message: not offered by this repository |
 | `available(kind)` | directory listing | `daily`/`carry`: instruments with both collections; `fx`: currencies; `hourly`: `[]` |
 
-**Timestamps (the BUG-010 class of error):** every series is normalised to one row per calendar
-day that has a stamp, stamped at midnight, each column holding its **last valid value** of that day
-(`formats.daily_index`; a column is NaN only when it has no valid value that day). pysystemtrade's
-production stores can hold intraday stamps (IB closes, merged daily and hourly bars). A contract
-column takes its value from the stamp of its price's last valid value (`formats.daily_multiple_prices`).
-Of two equal stamps the later one wins. Weekend days with a stamp and days whose stamps are all NaN
-are rows of their own, which differs from pysystemtrade's business-day view; this is parity-log
-`PST-004` (open), and the rule itself is logged as convention `PST-001`. Tz-aware indexes are refused (`align_to_index` already raises on
+**Timestamps (the BUG-010 class of error):** adjusted and multiple prices are normalised to one row
+per **business day** that has a stamp, as pysystemtrade does (`resample("1B").last()`,
+`syscore.pandas.frequency.resample_prices_to_business_day_index`): a Saturday or Sunday stamp
+belongs to the Friday before, each column holds its **last valid value** of the bin (a column is NaN
+only when it has no valid value there), midnight stamp (`formats.daily_index`). A business day with
+no stamp gives no row (pysystemtrade makes a NaN row; PST-004), so one-stamp-per-weekday data are
+unchanged. pysystemtrade's production stores can hold intraday stamps (IB closes, merged daily and
+hourly bars). A contract column takes its value from the stamp of its price's last valid value
+(`formats.daily_multiple_prices`). Of two equal stamps the later one wins. **Spot FX is the
+exception**: pysystemtrade resamples only daily prices, so FX keeps one row per calendar day with a
+stamp (`formats.calendar_daily_index`; a Sunday FX stamp stays its own row). The rule is logged as
+convention `PST-001` and `PST-004`. Tz-aware indexes are refused (`align_to_index` already raises on
 mixed zones).
 
 The repository validates every frame against the S§4.1 schemas (index names `date`) before
@@ -254,9 +259,12 @@ checkout needed; the existing hourly test skips because `available("hourly")` is
 - Environment (owner action, once): `uv venv --python 3.12` and
   `uv pip install -e ".[parquet,dev]"` inside the checkout (no lock file is written into the fork).
 - `afts3.integrations.pysystemtrade.PINNED_COMMIT` holds the commit AFTS3 was verified against;
-  `runner.py` compares it with `git -C <root> rev-parse HEAD` before every driver call and stops
-  with both commits in the message when they differ. Moving the pin is a commit in AFTS3 after the
-  parity tests pass (I§5.5).
+  `runner.py` compares it with `git -C <root> rev-parse HEAD` before every driver call. HEAD may be
+  the pin, or a descendant of it whose `git diff --name-only <pin> HEAD` touches only `afts3_bridge/`
+  and `AFTS3-PATCHES.md` (the fork's bridge branch); anything else stops with HEAD, the pin and the
+  offending paths in the message, and so does a tracked `*.py` file with a staged or unstaged change
+  (`git status --porcelain`). The owner's other uncommitted files are accepted. Moving the pin is a
+  commit in AFTS3 after the parity tests pass (I§5.5).
 - Drivers run as `<root>/.venv/bin/python <afts3>/tools/pst/<driver>.py <args>`; arguments and
   results are files and exit codes.
 
@@ -471,7 +479,7 @@ it.
 | No market data from pysystemtrade's repository; its CSV data are never read by AFTS3 (D6). | §4, §6.3 |
 | Exports, the pysystemtrade store and IB data stay local, git-ignored, never committed (I§5.8). | §4.1, §6 |
 | Parity fixtures (model outputs on AFTS3's own, already public data) are committed like golden masters (§13 C2). | §5.3 |
-| One row per calendar day that has a stamp, each column's last valid value of the day (a contract from its price's stamp), midnight stamp, at every read from pysystemtrade; weekend and NaN-only days as in `PST-004` (`PST-001`). | §4.2 |
+| One row per business day that has a stamp (Saturday and Sunday stamps join the Friday before), each column's last valid value of the bin (a contract from its price's stamp), midnight stamp, at every read of prices from pysystemtrade; spot FX one row per calendar day with a stamp (`PST-001`, `PST-004`). | §4.2 |
 | Contract ids: 8-digit `YYYYMMDD`, day `00` kept, `Int64` in AFTS3, string in pysystemtrade. | §4.1, §4.2 |
 | Costs and instrument metadata always from AFTS3's catalogue. | §4.2 |
 

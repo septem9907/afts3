@@ -9,7 +9,15 @@ import pandas as pd
 import pyarrow.parquet as pq
 import pytest
 
-from afts3.backtest.engine import run_backtest
+from afts3.backtest.engine import (
+    build_universe,
+    compute_forecasts,
+    compute_positions,
+    compute_returns,
+    manage_positions,
+    prepare_inputs,
+    run_backtest,
+)
 from afts3.config.models import load_config
 from afts3.data.parquet import ParquetRepository
 from afts3.integrations.pysystemtrade.export import export_csv
@@ -172,30 +180,46 @@ def _equal(got: pd.Series, want: pd.Series, rtol: float = 0) -> None:
     )
 
 
+def _stages(config, repo):
+    """Inputs, positions and traded positions from the public stages (no returns)."""
+    inputs = prepare_inputs(config, repo)
+    universe = build_universe(config, inputs)
+    forecasts = compute_forecasts(config, inputs, universe)
+    positions = compute_positions(config, inputs, forecasts)
+    held = manage_positions(config, inputs, positions)
+    return inputs, positions, held
+
+
 def test_backtest_on_store_equals_backtest_on_files(pst, local):
     """Costs on: GAS_US everywhere, SP500_micro positions before the first difference.
 
     SP500_micro's returns are not compared with costs on: the store's last `current`
-    is NaN, so the last volatility is NaN, and NOTE-001 deflates every day's cost by
-    it (see PST-002); the costs-off test below covers its returns.
+    is NaN, so the last volatility is NaN and NOTE-001 deflates every day's cost by
+    it (see PST-002); `compute_returns` raises for it (NOTE-030), so positions come
+    from the public stages and returns from `compute_returns` with GAS_US's inputs
+    only. The costs-off test below covers SP500_micro's returns.
     """
     config = load_config(CONFIG)
-    on_store, on_files = run_backtest(config, pst), run_backtest(config, local)
+    store_in, store_pos, store_held = _stages(config, pst)
+    files_in, files_pos, files_held = _stages(config, local)
+    store_ret = compute_returns(
+        config, {"GAS_US": store_in["GAS_US"]}, {"GAS_US": store_held["GAS_US"]}
+    )
+    files_ret = compute_returns(
+        config, {"GAS_US": files_in["GAS_US"]}, {"GAS_US": files_held["GAS_US"]}
+    )
 
     first = _first_input_difference(pst, local, ["SP500_micro", "GAS_US"])
     assert first == pd.Timestamp("2022-09-09")
     before = first - pd.Timedelta(days=1)
-    for name in ("positions", "traded_positions", "instrument_returns"):
-        got, want = getattr(on_store, name), getattr(on_files, name)
-        pd.testing.assert_index_equal(got.index, want.index)
-        # positions reach hundreds of contracts: the CSV reader's last-digit noise
-        # (1 ulp, 1e-16 relative) needs a relative term of 1e-12 there
-        rtol = 0 if name == "instrument_returns" else 1e-12
-        _equal(got["GAS_US"], want["GAS_US"], rtol)  # every date
-        if name != "instrument_returns":
-            _equal(
-                got.loc[:before, "SP500_micro"], want.loc[:before, "SP500_micro"], rtol
-            )
+    # positions reach hundreds of contracts: the CSV reader's last-digit noise
+    # (1 ulp, 1e-16 relative) needs a relative term of 1e-12 there
+    for got, want in ((store_pos, files_pos), (store_held, files_held)):
+        pd.testing.assert_index_equal(got["GAS_US"].index, want["GAS_US"].index)
+        _equal(got["GAS_US"], want["GAS_US"], 1e-12)  # every date
+        _equal(got["SP500_micro"].loc[:before], want["SP500_micro"].loc[:before], 1e-12)
+    pd.testing.assert_index_equal(store_ret["GAS_US"].index, files_ret["GAS_US"].index)
+    _equal(store_ret["GAS_US"], files_ret["GAS_US"])  # every date
 
 
 def test_backtest_without_costs_on_store_equals_files_before_first_difference(
@@ -214,23 +238,15 @@ def test_backtest_without_costs_on_store_equals_files_before_first_difference(
     )
 
 
-def test_costs_on_store_backtest_loses_sp500_micro_returns(pst, local):
-    """Characterises the engine's behaviour described in PST-002; not a goal.
+def test_costs_on_store_backtest_raises_for_sp500_micro(pst, local):
+    """The store's `current` is NaN on SP500_micro's last 15 dates (PST-002).
 
-    The store's `current` is NaN on SP500_micro's last 15 dates, so the last volatility
-    is NaN and NOTE-001 (costs deflated by the final volatility) makes every cost and
-    return NaN; `aggregate_returns` then drops the instrument. Update this test if the
-    engine is changed to raise on a NaN final volatility.
+    The last volatility is NaN and NOTE-001 deflates every cost by it, so the engine
+    raises (NOTE-030) instead of returning an all-NaN instrument that
+    `aggregate_returns` would drop. The same config on AFTS3's files runs.
     """
     config = load_config(CONFIG)
-    on_store, on_files = run_backtest(config, pst), run_backtest(config, local)
-    returns_store = on_store.instrument_returns["SP500_micro"]
-    returns_files = on_files.instrument_returns["SP500_micro"]
-    assert len(returns_store) == len(returns_files) == 10449
-    assert int(returns_store.isna().sum()) == 10449
-    assert int(returns_files.isna().sum()) == 263  # the start-up dates only
-    store_start = on_store.portfolio_returns.index[0]
-    files_start = on_files.portfolio_returns.index[0]
-    assert store_start == pd.Timestamp("1990-07-30")  # GAS_US only
-    assert files_start == pd.Timestamp("1982-09-16")
-    assert store_start > files_start
+    with pytest.raises(ValueError, match="SP500_micro"):
+        run_backtest(config, pst)
+    on_files = run_backtest(config, local)
+    assert int(on_files.instrument_returns["SP500_micro"].isna().sum()) == 263

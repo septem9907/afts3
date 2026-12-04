@@ -463,12 +463,23 @@ def compute_returns(
 ) -> dict[str, pd.Series]:
     """Percentage returns per instrument, net of costs if enabled.
 
+    With costs on, an instrument whose cost deflated by the final vol has no finite
+    value raises ``ValueError`` naming it: NOTE-001 deflates every day's cost by the
+    last vol, so a NaN last price would turn all its returns NaN, and
+    ``aggregate_returns`` would drop the instrument silently (NOTE-030).
+
     AFTS: new
     """
     returns: dict[str, pd.Series] = {}
     for code, item in inputs.items():
         if config.costs_enabled:
             cost = _resolve(item.cost_per_contract, None, "cost_per_contract", code)
+            deflated = deflated_cost_per_contract(item.vol, cost)
+            if not np.isfinite(deflated.to_numpy()).any():
+                raise ValueError(
+                    f"No finite cost for {code!r}: its cost_per_contract deflated "
+                    f"by the final vol is missing (is the last price or vol NaN?)"
+                )
             returns[code] = perc_returns_with_costs(
                 held[code],
                 item.adjusted,

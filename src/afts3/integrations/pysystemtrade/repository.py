@@ -15,6 +15,7 @@ from afts3.integrations.pysystemtrade.formats import (
     CARRY_COLUMNS,
     MULTIPLE_PRICES,
     SPOT_FX,
+    calendar_daily_index,
     contracts_to_int64,
     daily_index,
     daily_multiple_prices,
@@ -35,8 +36,9 @@ def _checked(frame: pd.DataFrame, schema: TableSchema) -> pd.DataFrame:
 class PstParquetRepository:
     """Read a pysystemtrade Parquet store (``PST-001``, ``PST-002``, ``PST-003``).
 
-    Rows are one per calendar day, each column's last valid value, at midnight
-    (``daily_index``, ``daily_multiple_prices``).
+    Prices and multiple prices have one row per business day (pysystemtrade's rule,
+    ``daily_index``, ``daily_multiple_prices``); spot FX one per calendar day with a
+    stamp (``calendar_daily_index``). Each column's last valid value, at midnight.
     ``current`` is the multiple prices' ``PRICE`` on the adjusted prices' dates.
     Hourly prices are not offered; ``catalogue`` and ``example_returns`` come from
     ``local`` (AFTS3's own data, built on first use).
@@ -124,7 +126,7 @@ class PstParquetRepository:
         name = fx_identifier(currency)
         raw = self._read(SPOT_FX, name)
         self._column(raw, ("price",), f"{SPOT_FX}/{name}")
-        rate = daily_index(raw[["price"]]).rename(columns={"price": "rate"})
+        rate = calendar_daily_index(raw[["price"]]).rename(columns={"price": "rate"})
         rate["rate"] = rate["rate"].astype("float64")
         return _checked(rate, FX)["rate"]
 

@@ -48,8 +48,9 @@ pytest -m pysystemtrade`).
 
 | AFTS3 | pysystemtrade | Notes |
 |---|---|---|
-| `afts3.integrations.pysystemtrade.formats.daily_index` | `syscore.pandas.frequency.resample_prices_to_business_day_index` | one row per calendar day with a stamp at midnight in `ns`; pysystemtrade resamples to business days, see PST-001 and PST-004 |
-| `afts3.integrations.pysystemtrade.formats.daily_multiple_prices` | — | `daily_index` for multiple prices, each contract kept with its price's stamp, see PST-001 |
+| `afts3.integrations.pysystemtrade.formats.daily_index` | `syscore.pandas.frequency.resample_prices_to_business_day_index` | pysystemtrade's rule: one row per business day with a stamp (Saturday and Sunday stamps join the Friday before), each column's last valid value, midnight in `ns`; no row for a business day without a stamp, see PST-001 and PST-004 |
+| `afts3.integrations.pysystemtrade.formats.daily_multiple_prices` | `syscore.pandas.frequency.resample_prices_to_business_day_index` | `daily_index` for multiple prices, each contract kept with its price's stamp, see PST-001 and PST-004 |
+| `afts3.integrations.pysystemtrade.formats.calendar_daily_index` | — | spot FX: one row per calendar day with a stamp (pysystemtrade resamples only daily prices to business days, so a Sunday FX stamp stays its own row), see PST-004 |
 
 ## Instrument catalogue
 

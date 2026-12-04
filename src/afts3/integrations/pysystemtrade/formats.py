@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 import re
 
+import numpy as np
 import pandas as pd
 
 ADJUSTED_PRICES = "futures_adjusted_prices"
@@ -57,23 +58,60 @@ def _day_stamps(data: pd.DataFrame | pd.Series) -> pd.DatetimeIndex:
     return index.astype("datetime64[ns]")
 
 
-def daily_index[Frame: (pd.DataFrame, pd.Series)](data: Frame) -> Frame:
-    """One row per calendar day: each column's last valid value of the day.
+def _sorted_stamps[Frame: (pd.DataFrame, pd.Series)](data: Frame) -> Frame:
+    """A copy of ``data`` on ``datetime64[ns]`` stamps, sorted (stable)."""
+    out = data.copy()
+    out.index = _day_stamps(data)
+    return out.sort_index(kind="stable")
 
-    The index is sorted (stable, so the later of two equal stamps wins), converted to
-    ``datetime64[ns]``, stamped at midnight and named ``date``. A column is NaN on a
-    day only when it has no valid value that day, so a NaN at a day's last stamp does
-    not hide an earlier price. A day with one stamp comes back unchanged. A tz-aware
+
+def _business_day_bins(stamps: pd.DatetimeIndex) -> pd.DatetimeIndex:
+    """The business day of each stamp: its date, a Saturday or Sunday moved back
+    to the preceding Friday (the bins of ``resample("1B")``)."""
+    days = stamps.normalize()
+    weekend_days = np.select([days.day_of_week == 5, days.day_of_week == 6], [1, 2], 0)
+    return days - pd.to_timedelta(weekend_days, unit="D")
+
+
+def _last_per_bin[Frame: (pd.DataFrame, pd.Series)](
+    data: Frame, bins: pd.DatetimeIndex
+) -> Frame:
+    """Each column's last valid value per bin, indexed by bin and named ``date``."""
+    daily = data.groupby(bins).last()
+    daily.index = pd.DatetimeIndex(daily.index, name="date")
+    return daily
+
+
+def daily_index[Frame: (pd.DataFrame, pd.Series)](data: Frame) -> Frame:
+    """One row per business day: each column's last valid value in the bin.
+
+    pysystemtrade's rule (``resample("1B").last()``): the bin of a stamp is its date,
+    except that a Saturday or Sunday stamp belongs to the preceding Friday. The index
+    is sorted (stable, so the later of two equal stamps wins), converted to
+    ``datetime64[ns]``, stamped at midnight and named ``date``. A column is NaN in a
+    bin only when it has no valid value there, so a NaN at the last stamp does not
+    hide an earlier price. A bin with a stamp gives a row (all NaN if every value is
+    NaN); a business day with no stamp gives no row, where pysystemtrade makes a NaN
+    row (PST-004). Weekday data with one stamp per day come back unchanged. A tz-aware
     or non-datetime index, or a missing stamp, raises ``ValueError``.
 
     AFTS: new
+    PST: syscore.pandas.frequency.resample_prices_to_business_day_index
     """
-    out = data.copy()
-    out.index = _day_stamps(data)
-    out = out.sort_index(kind="stable")
-    daily = out.groupby(out.index.normalize()).last()
-    daily.index = pd.DatetimeIndex(daily.index, name="date")
-    return daily
+    out = _sorted_stamps(data)
+    return _last_per_bin(out, _business_day_bins(out.index))
+
+
+def calendar_daily_index[Frame: (pd.DataFrame, pd.Series)](data: Frame) -> Frame:
+    """One row per calendar day with a stamp: each column's last valid value.
+
+    The rule for spot FX, which pysystemtrade does not fold into business days
+    (PST-004): a Sunday stamp stays its own row. Otherwise as ``daily_index``.
+
+    AFTS: new
+    """
+    out = _sorted_stamps(data)
+    return _last_per_bin(out, out.index.normalize())
 
 
 _PRICE_OF_CONTRACT = {
@@ -87,27 +125,26 @@ def daily_multiple_prices(frame: pd.DataFrame) -> pd.DataFrame:
     """``daily_index`` for multiple prices, keeping each contract with its price.
 
     Each contract column takes its value from the stamp of its price's last valid
-    value of the day (``PRICE_CONTRACT`` with ``PRICE``, ``CARRY_CONTRACT`` with
-    ``CARRY``, ``FORWARD_CONTRACT`` with ``FORWARD``), or from the day's last stamp
-    when that price has no valid value that day. A day with one stamp comes back
-    unchanged.
+    value in the business-day bin (``PRICE_CONTRACT`` with ``PRICE``,
+    ``CARRY_CONTRACT`` with ``CARRY``, ``FORWARD_CONTRACT`` with ``FORWARD``), or from
+    the bin's last stamp when that price has no valid value there. Weekday data with
+    one stamp per day come back unchanged.
 
     AFTS: new
+    PST: syscore.pandas.frequency.resample_prices_to_business_day_index
     """
-    work = frame.copy()
-    work.index = _day_stamps(frame)
-    work = work.sort_index(kind="stable")
-    days = work.index.normalize()
-    out = daily_index(frame)
-    last_stamp = work.groupby(days).tail(1)
+    work = _sorted_stamps(frame)
+    bins = _business_day_bins(work.index)
+    out = _last_per_bin(work, bins)
+    last_stamp = work.groupby(bins).tail(1)
     last_stamp.index = out.index
     for contract, price in _PRICE_OF_CONTRACT.items():
         if contract not in work or price not in work:
             continue
         valid = work[price].notna()
-        paired = work[contract].where(valid).groupby(days).last()
+        paired = work[contract].where(valid).groupby(bins).last()
         paired.index = out.index
-        has_valid = valid.groupby(days).any()
+        has_valid = valid.groupby(bins).any()
         has_valid.index = out.index
         out[contract] = paired.where(has_valid, last_stamp[contract])
     return out
