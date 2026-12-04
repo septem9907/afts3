@@ -36,7 +36,7 @@ example scripts.
 | PST-001 | Stage A, reading a pysystemtrade store | convention | configured away |
 | PST-002 | Stage A, daily `current` price | convention | tolerated |
 | PST-003 | Stage A, exporting forward columns | convention | configured away |
-| PST-004 | Stage A, reading days from a store with intraday stamps | open | kept |
+| PST-004 | Stage A, reading days from a store with intraday stamps | convention | kept |
 
 ## Entries
 
@@ -46,7 +46,7 @@ example scripts.
 **Cause:** the two systems keep different time resolutions: pysystemtrade keeps whatever time stamp the data source gave, AFTS3 keeps daily midnight stamps.
 **Class:** convention
 **Resolution:** configured away by `afts3.integrations.pysystemtrade.formats.daily_index`: stable sort, then one row per calendar day that has a stamp, holding each column's last valid value of that day (NaN only when the column has no valid value that day), stamped at midnight in `ns`, index named `date`; a tz-aware or non-datetime index raises `ValueError`. For multiple prices, `formats.daily_multiple_prices` takes each contract from the stamp of its price's last valid value (from the day's last stamp when that price has none). A day with a single stamp is unchanged. Weekend stamps and days whose stamps are all NaN are not handled like pysystemtrade's daily view; see PST-004.
-**Effect:** none on daily data with one stamp per day; on several stamps per day each column takes its last valid value. Weekend stamps and NaN-only days on a store built from IB data are an open point, PST-004.
+**Effect:** none on daily data with one stamp per day; on several stamps per day each column takes its last valid value. Weekend stamps and NaN-only days on a store built from IB data: PST-004 (decided: pysystemtrade's business-day rule).
 
 ### PST-002 - one current price
 **Stage / case:** Stage A, daily `current` price
@@ -68,6 +68,6 @@ example scripts.
 **Stage / case:** Stage A, reading days from a store with intraday stamps
 **Symptom:** two differences between `afts3.integrations.pysystemtrade.formats.daily_index` and pysystemtrade's own daily view of the same prices, both on a store with intraday stamps (one built from IB data). (1) `daily_index` keeps every calendar day that has a stamp, so a Sunday-evening session stamp becomes its own Sunday row. pysystemtrade's daily view, `syscore.pandas.frequency.resample_prices_to_business_day_index` (`x.resample("1B").last()`), folds a weekend stamp into the Friday before. A synthetic example: stamps Friday 23:00 (100), Sunday 23:00 (101) and Monday 23:00 (102) give the rows Friday 100, Sunday 101, Monday 102 here, and Friday 101, Monday 102 there. AFTS3's own daily data have no weekend rows. (2) A day whose stamps are all NaN becomes a row with NaN `adjusted` and NaN `current`; AFTS3's own daily tables never contain such a row.
 **Cause:** `daily_index` groups by the calendar day of each stamp and keeps every group; pysystemtrade resamples to business days, which drops the weekend as a row of its own and keeps the Friday bin's last value.
-**Class:** open
-**Resolution:** kept, as an owner decision pending before Stage C reads an IB-built store: fold weekend stamps into the Friday (or the Monday) or drop them, and drop days whose values are all NaN.
+**Class:** convention
+**Resolution:** kept for now. The owner decided on 2026-12-05 to follow pysystemtrade's rule: business-day bins as in `resample("1B").last()` (a Saturday or Sunday stamp counts for the Friday before; each column's last valid value per business day; a business day whose stamps are all NaN is a NaN row), except that no row is made for a business day with no stamp at all, so one-stamp-per-weekday data still round-trip exactly. Until `formats.daily_index` and `formats.daily_multiple_prices` implement it, they bin by calendar day as described above; the change lands before Stage C reads an IB-built store, and this entry then becomes *configured away*.
 **Effect:** none on the Stage A exports (one midnight stamp per weekday, so there is no weekend row and no NaN-only day). Unmeasured on an IB-built store. The direction is known: extra weekend rows are extra days with a small or zero price change, which lowers the measured daily-change volatility, and a lower volatility raises the volatility-targeted positions; a NaN-only row has no price change at all.
