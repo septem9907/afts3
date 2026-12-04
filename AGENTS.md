@@ -42,6 +42,8 @@ are excluded from linting. The original `chapterN.py` scripts live in
   take data as arguments, only `backtest.engine`, `chapters`, `cli` and notebooks touch a
   repository, nothing in the core imports `reporting`, `cli` or `data.parquet`). A unit test
   enforces this.
+- Differences between AFTS3 and pysystemtrade go to `docs/parity-log.md` (`PST-NNN`), never
+  to the bug log; map every `PST:` docstring line in `docs/pysystemtrade-map.md`.
 - pandas 3: follow the rules in spec section 7 (`.iloc` positional access, no chained
   assignment, named EWM params, no `matplotlib.use` at import time, no subclassing of
   Series/DataFrame).

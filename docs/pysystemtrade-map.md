@@ -1,0 +1,62 @@
+# pysystemtrade map
+
+This file relates AFTS3 concepts to the pysystemtrade modules, classes and configuration
+keys they correspond to, at the pinned commit (`afts3.integrations.pysystemtrade.PINNED_COMMIT`).
+Differences between the two are classified in [parity-log.md](parity-log.md).
+
+There is one table per area, with the header `| AFTS3 | pysystemtrade | Notes |`:
+
+- `AFTS3`: a class, function or concept of AFTS3.
+- `pysystemtrade`: the counterpart, as a dotted path (`pkg.module.Name`), a file path
+  (`path/file.ext`) or a configuration key (`path/file.yaml:key`), each in backticks.
+  A dash means there is none.
+- `Notes`: anything worth knowing, e.g. a parity-log ID.
+
+Every `PST:` line in the docstrings of `src/afts3` must appear in the `pysystemtrade` column,
+and every path there must exist at the pin. `tests/traceability/test_pysystemtrade_map.py`
+enforces both; the second check needs the sibling (`AFTS3_PST_ROOT=../pysystemtrade uv run
+pytest -m pysystemtrade`).
+
+## Data access
+
+| AFTS3 | pysystemtrade | Notes |
+|---|---|---|
+| `afts3.data.repository.MarketDataRepository` | `sysdata.sim.futures_sim_data.futuresSimData` | the interface the engine reads prices, carry, FX and costs through |
+| `afts3.integrations.pysystemtrade.repository.PstParquetRepository` | `sysdata.parquet.parquet_access.ParquetAccess` | reads `<store>/<data_type>/<identifier>.parquet` |
+| `PstParquetRepository.daily_prices` (adjusted) | `sysdata.parquet.parquet_adjusted_prices.parquetFuturesAdjustedPricesData` | column `price`; `current` is the multiple prices' `PRICE`, see PST-002 |
+| `PstParquetRepository.carry` | `sysdata.parquet.parquet_multiple_prices.parquetFuturesMultiplePricesData` | six columns; missing contract ids are `""`; forward columns, see PST-003 |
+| `PstParquetRepository.fx_rate` | `sysdata.parquet.parquet_spotfx_prices.parquetFxPricesData` | identifier `EURUSD` |
+
+## Writers
+
+| AFTS3 | pysystemtrade | Notes |
+|---|---|---|
+| `afts3.integrations.pysystemtrade.store.write_store` | `sysdata.parquet.parquet_access.ParquetAccess` | writes the three collections as pysystemtrade's Parquet classes would |
+| `write_store`, adjusted prices | `sysdata.parquet.parquet_adjusted_prices.parquetFuturesAdjustedPricesData` | |
+| `write_store`, multiple prices | `sysdata.parquet.parquet_multiple_prices.parquetFuturesMultiplePricesData` | |
+| `write_store`, spot FX | `sysdata.parquet.parquet_spotfx_prices.parquetFxPricesData` | |
+| `afts3.integrations.pysystemtrade.export.export_csv`, adjusted prices | `sysdata.csv.csv_adjusted_prices.csvFuturesAdjustedPricesData` | |
+| `export_csv`, multiple prices | `sysdata.csv.csv_multiple_prices.csvFuturesMultiplePricesData` | index label `DATETIME` |
+| `export_csv`, spot FX | `sysdata.csv.csv_spot_fx.csvFxPricesData` | |
+| `afts3.integrations.pysystemtrade.formats.int64_to_contracts` | `syscore.genutils.str_of_int` | `<NA>` becomes `""` |
+| `afts3.integrations.pysystemtrade.formats.fx_identifier` | `sysdata.parquet.parquet_spotfx_prices.parquetFxPricesData` | `EUR` gives `EURUSD` |
+
+## Time stamps
+
+| AFTS3 | pysystemtrade | Notes |
+|---|---|---|
+| `afts3.integrations.pysystemtrade.formats.daily_index` | — | one row per day at midnight in `ns`, see PST-001 |
+
+## Instrument catalogue
+
+| AFTS3 | pysystemtrade | Notes |
+|---|---|---|
+| catalogue `multiplier`, currency | `data/futures/csvconfig/instrumentconfig.csv` | `Pointsize`, `Currency` |
+| catalogue `cost_per_contract` | `data/futures/csvconfig/spreadcosts.csv` | `SpreadCost` is `cost_per_contract / multiplier` in the export |
+
+## Configuration
+
+| AFTS3 | pysystemtrade | Notes |
+|---|---|---|
+| `buffer_position` band `\|average position\| × fraction` | `sysdata/config/defaults.yaml:buffer_method` | AFTS3's band is the `forecast` method; `buffer_size` is the fraction |
+| buffer fraction | `sysdata/config/defaults.yaml:buffer_size` | |

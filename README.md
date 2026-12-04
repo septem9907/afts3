@@ -174,6 +174,9 @@ with [book/README.md](book/README.md) and run `uv run jupyter lab`.
 - Roadmap: [docs/plan/plan-afts3.md](docs/plan/plan-afts3.md)
 - Bug log: [docs/bug-log.md](docs/bug-log.md); chapter map (original function to new
   location): [docs/chapter-map.md](docs/chapter-map.md)
+- Parity log (differences between AFTS3 and pysystemtrade): [docs/parity-log.md](docs/parity-log.md);
+  pysystemtrade map (AFTS3 concept to module, class or config key):
+  [docs/pysystemtrade-map.md](docs/pysystemtrade-map.md)
 - Handover and working method: [docs/handover/HANDOVER.md](docs/handover/HANDOVER.md)
 - Agent guide: [AGENTS.md](AGENTS.md)
 

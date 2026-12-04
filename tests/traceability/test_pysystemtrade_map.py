@@ -1,0 +1,174 @@
+import re
+import subprocess
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+import pytest
+
+from afts3.integrations.pysystemtrade import PINNED_COMMIT, pst_root
+from tests.conftest import REPO_ROOT
+
+MAP = REPO_ROOT / "docs" / "pysystemtrade-map.md"
+SRC = REPO_ROOT / "src" / "afts3"
+GitFn = Callable[[Path, Sequence[str]], bool]
+
+
+def pst_paths(map_text: str) -> list[str]:
+    """Every backticked path in a table column headed ``pysystemtrade``.
+
+    A path is ``pkg.module.Name``, ``path/file.ext`` or ``path/file.yaml:key``.
+
+    AFTS: new
+    """
+    paths: list[str] = []
+    column: int | None = None
+    for line in map_text.splitlines():
+        if not line.startswith("|"):
+            column = None
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if column is None:
+            names = [c.lower() for c in cells]
+            column = names.index("pysystemtrade") if "pysystemtrade" in names else -1
+            continue
+        if column >= 0 and column < len(cells):
+            paths.extend(re.findall(r"`([^`]+)`", cells[column]))
+    return paths
+
+
+def docstring_pst_lines(source: str) -> list[str]:
+    """The dotted paths of docstring lines that start with ``PST:``."""
+    return re.findall(r"^\s*PST:[ \t]*(\S+)[ \t]*$", source, re.M)
+
+
+def _undocumented(sources: dict[str, str], map_text: str) -> list[str]:
+    mapped = set(pst_paths(map_text))
+    return sorted(
+        f"{name}: {path}"
+        for name, source in sources.items()
+        for path in docstring_pst_lines(source)
+        if path not in mapped
+    )
+
+
+def _git_ok(root: Path, args: Sequence[str]) -> bool:
+    done = subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
+    )
+    return done.returncode == 0
+
+
+def path_missing_at_pin(path: str, root: Path, pin: str, git: GitFn) -> str | None:
+    """Why ``path`` is not in the checkout at ``pin``, or None when it is."""
+    if ":" in path:
+        file, key = path.split(":", 1)
+        if not git(root, ["cat-file", "-e", f"{pin}:{file}"]):
+            return f"{path}: file {file} not at {pin[:8]}"
+        pattern = rf"^\s*{re.escape(key)}:"
+        if not git(root, ["grep", "-qE", pattern, pin, "--", file]):
+            return f"{path}: key {key} not in {file}"
+        return None
+    if "/" in path:
+        if not git(root, ["cat-file", "-e", f"{pin}:{path}"]):
+            return f"{path}: file not at {pin[:8]}"
+        return None
+    module, _, name = path.rpartition(".")
+    base = module.replace(".", "/")
+    for candidate in (f"{base}.py", f"{base}/__init__.py"):
+        if git(root, ["cat-file", "-e", f"{pin}:{candidate}"]):
+            # no \b: git's POSIX regex on macOS does not support it
+            pattern = rf"^(class|def) {re.escape(name)}([^A-Za-z0-9_]|$)"
+            if git(root, ["grep", "-qE", pattern, pin, "--", candidate]):
+                return None
+            return f"{path}: no class or def {name} in {candidate}"
+    return f"{path}: neither {base}.py nor {base}/__init__.py at {pin[:8]}"
+
+
+def _missing_at_pin(map_text: str, root: Path, pin: str, git: GitFn) -> list[str]:
+    found = (path_missing_at_pin(p, root, pin, git) for p in pst_paths(map_text))
+    return [m for m in found if m]
+
+
+def test_pst_paths_reads_only_the_pysystemtrade_column():
+    text = (
+        "| AFTS3 | pysystemtrade | Notes |\n|---|---|---|\n"
+        "| `a.B` | `x.y.Z`, `p/q.csv` and `d/c.yaml:key` | see `PST-001` |\n"
+        "| `c` | — | none |\n\n"
+        "| Other | Notes |\n|---|---|\n| `u.V` | `w.X` |\n"
+    )
+    assert pst_paths(text) == ["x.y.Z", "p/q.csv", "d/c.yaml:key"]
+
+
+def test_map_names_pysystemtrade_paths():
+    paths = pst_paths(MAP.read_text())
+    assert len(paths) >= 10
+
+
+def test_pst_docstring_lines_are_in_map():
+    sources = {str(p.relative_to(REPO_ROOT)): p.read_text() for p in SRC.rglob("*.py")}
+    assert sum(len(docstring_pst_lines(s)) for s in sources.values()) >= 6
+    assert _undocumented(sources, MAP.read_text()) == []
+
+
+def test_docstring_check_detects_missing():
+    sources = {
+        "m.py": (
+            '    """x.\n\n    AFTS: new\n    PST: a.b.Known\n'
+            '    PST: a.b.Missing\n    """\n'
+            "TOOLS_PST: Path = ROOT / 'tools'\n"
+            "# PST: not.a.docstring_line\n"
+        )
+    }
+    assert docstring_pst_lines(sources["m.py"]) == ["a.b.Known", "a.b.Missing"]
+    table = "| AFTS3 | pysystemtrade |\n|---|---|\n| `f` | `a.b.Known` |\n"
+    assert _undocumented(sources, table) == ["m.py: a.b.Missing"]
+    # a mention outside the pysystemtrade column does not count
+    prose = table + "\nSee `a.b.Missing`.\n"
+    assert _undocumented(sources, prose) == ["m.py: a.b.Missing"]
+
+
+@pytest.mark.pysystemtrade
+def test_map_paths_exist_at_pin():
+    root = pst_root()
+    problems = _missing_at_pin(MAP.read_text(), root, PINNED_COMMIT, _git_ok)
+    assert problems == []
+
+
+def _fake_git(files: dict[str, str]) -> GitFn:
+    """A git whose pin holds ``files`` (path to text)."""
+
+    def git(root: Path, args: Sequence[str]) -> bool:
+        if args[0] == "cat-file":
+            return args[2].split(":", 1)[1] in files
+        pattern, file = args[2], args[-1]
+        return bool(re.search(pattern, files.get(file, ""), re.M))
+
+    return git
+
+
+def test_map_path_check_detects_missing():
+    git = _fake_git(
+        {
+            "a/b.py": "class Name(object):\n    pass\n",
+            "c/__init__.py": "def func():\n    pass\n",
+            "d/e.csv": "",
+            "f/g.yaml": "top:\n  key: 1\n",
+        }
+    )
+    pin = "0123456789abcdef"
+    ok = (
+        "| AFTS3 | pysystemtrade |\n|---|---|\n"
+        "| `x` | `a.b.Name`, `c.func`, `d/e.csv`, `f/g.yaml:key` |\n"
+    )
+    assert _missing_at_pin(ok, Path("."), pin, git) == []
+    bad = (
+        "| AFTS3 | pysystemtrade |\n|---|---|\n"
+        "| `x` | `a.b.Nme`, `a.z.Name`, `d/e.cvs`, `f/g.yaml:kee`, `f/h.yaml:key` |\n"
+    )
+    problems = _missing_at_pin(bad, Path("."), pin, git)
+    assert len(problems) == 5
+    assert "a.b.Nme: no class or def Nme in a/b.py" in problems
+    assert any(p.startswith("a.z.Name: neither a/z.py") for p in problems)
+    assert any(p.startswith("d/e.cvs: file not at") for p in problems)
+    assert "f/g.yaml:kee: key kee not in f/g.yaml" in problems
+    assert any(p.startswith("f/h.yaml:key: file f/h.yaml") for p in problems)
