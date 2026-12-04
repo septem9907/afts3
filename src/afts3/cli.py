@@ -7,7 +7,8 @@ Sub-commands:
 - ``afts3 backtest <config.yaml> [--out DIR]``: run a YAML strategy config (see
   ``examples/configs/``) and write a report;
 - ``afts3 data convert --source DIR --dest DIR``: convert the original CSVs to Parquet;
-- ``afts3 pst check``: check the sibling pysystemtrade checkout (pin, environment).
+- ``afts3 pst check``: check the sibling pysystemtrade checkout (pin, environment);
+- ``afts3 pst export``: write AFTS3 data in pysystemtrade's CSV layout.
 
 Configuration and data errors are printed as ``error: ...`` with exit code 2.
 """
@@ -52,6 +53,15 @@ def build_parser() -> argparse.ArgumentParser:
     pst_sub.add_parser(
         "check", help="check the sibling pysystemtrade checkout and environment"
     ).set_defaults(func=_run_pst_check)
+    export = pst_sub.add_parser(
+        "export", help="write AFTS3 data in pysystemtrade's CSV layout"
+    )
+    source = export.add_mutually_exclusive_group()
+    source.add_argument("--instruments", help="comma-separated instrument codes")
+    source.add_argument("--config", type=Path, help="YAML strategy config")
+    export.add_argument("--to", type=Path, required=True, help="output directory")
+    export.add_argument("--fx", default="", help="extra currencies, e.g. EUR,GBP")
+    export.set_defaults(func=_run_pst_export)
     return parser
 
 
@@ -88,6 +98,42 @@ def _run_pst_check(args: argparse.Namespace) -> int:
     print(f"commit: {commit}  pinned: yes")
     print(f"python: {info['python']}")
     print(f"pandas: {info['pandas']}")
+    return 0
+
+
+def _run_pst_export(args: argparse.Namespace) -> int:
+    from afts3.config.models import load_config
+    from afts3.data.parquet import ParquetRepository
+    from afts3.integrations.pysystemtrade.export import export_csv
+
+    costs: dict[str, float] = {}
+    try:
+        if args.config is not None:
+            config = load_config(args.config)
+            synthetic = sorted(set(config.instruments) & set(config.synthetic))
+            if synthetic:
+                raise ValueError(
+                    f"synthetic instrument(s) {synthetic} cannot be exported: "
+                    "pysystemtrade has no such price file"
+                )
+            codes = list(config.instruments)
+            costs = {
+                code: spec.cost_per_contract
+                for code, spec in config.instruments.items()
+                if spec.cost_per_contract is not None
+            }
+        elif args.instruments:
+            codes = [c.strip() for c in args.instruments.split(",") if c.strip()]
+        else:
+            raise ValueError("give --instruments A,B or --config FILE")
+        currencies = [c.strip() for c in args.fx.split(",") if c.strip()]
+        written = export_csv(
+            ParquetRepository(), codes, args.to, currencies=currencies, costs=costs
+        )
+    except (FileNotFoundError, KeyError, ValueError, ValidationError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(f"wrote {len(written)} files to {args.to}")
     return 0
 
 

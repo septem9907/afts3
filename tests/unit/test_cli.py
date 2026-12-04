@@ -130,3 +130,34 @@ def test_chapter_passes_config_text_only_for_config_recipes(tmp_path, monkeypatc
 def test_pst_without_subcommand_is_a_usage_error(capsys):
     assert main(["pst"]) == 2
     assert "required" in capsys.readouterr().err
+
+
+def test_cli_pst_export(tmp_path, capsys):
+    from tests.conftest import REPO_ROOT
+
+    config = REPO_ROOT / "examples" / "configs" / "ch11_trend_and_carry.yaml"
+    assert main(["pst", "export", "--config", str(config), "--to", str(tmp_path)]) == 0
+    assert "wrote 6 files" in capsys.readouterr().out
+    assert (tmp_path / "adjusted_prices_csv" / "SP500_micro.csv").is_file()
+    assert (tmp_path / "csvconfig" / "spreadcosts.csv").is_file()
+
+
+def test_cli_pst_export_by_instruments_with_fx(tmp_path, capsys):
+    argv = ["pst", "export", "--instruments", "US10", "--to", str(tmp_path)]
+    assert main([*argv, "--fx", "EUR"]) == 0
+    assert "wrote 5 files" in capsys.readouterr().out
+    assert (tmp_path / "fx_prices_csv" / "EURUSD.csv").is_file()
+
+
+def test_cli_pst_export_refuses_synthetic(tmp_path, capsys):
+    from tests.conftest import REPO_ROOT
+
+    config = REPO_ROOT / "examples" / "configs" / "ch30_calendar_vix.yaml"
+    assert main(["pst", "export", "--config", str(config), "--to", str(tmp_path)]) == 2
+    assert "VIX123" in capsys.readouterr().err
+    assert not list(tmp_path.iterdir())
+
+
+def test_cli_pst_export_needs_instruments_or_config(tmp_path, capsys):
+    assert main(["pst", "export", "--to", str(tmp_path)]) == 2
+    assert "--instruments" in capsys.readouterr().err
