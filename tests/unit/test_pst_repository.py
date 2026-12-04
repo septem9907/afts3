@@ -1,0 +1,217 @@
+"""``PstParquetRepository`` over stores written by ``write_store`` or by hand."""
+
+import pandas as pd
+import pytest
+
+from afts3.data.schemas import CARRY, DAILY_PRICES, FX, validate
+from afts3.integrations.pysystemtrade.repository import PstParquetRepository
+from afts3.integrations.pysystemtrade.store import write_store
+from tests.fakes import FakeRepository
+
+
+def _put(store, collection, name, frame, unit="us"):
+    folder = store / collection
+    folder.mkdir(parents=True, exist_ok=True)
+    frame = frame.copy()
+    frame.index = pd.DatetimeIndex(frame.index).astype(f"datetime64[{unit}]")
+    frame.index.name = "index"
+    frame.to_parquet(folder / f"{name}.parquet")
+
+
+def _multiple(index, price, forward=False):
+    n = len(index)
+    return pd.DataFrame(
+        {
+            "CARRY": price,
+            "CARRY_CONTRACT": ["20200600"] * n,
+            "PRICE": price,
+            "PRICE_CONTRACT": ["20200300"] * n,
+            "FORWARD": [float("nan")] * n if not forward else price,
+            "FORWARD_CONTRACT": [""] * n if not forward else ["20200900"] * n,
+        },
+        index=pd.DatetimeIndex(index),
+    )
+
+
+@pytest.fixture
+def store(tmp_path):
+    write_store(FakeRepository(), ["AAA", "BBB"], tmp_path, ["EUR"])
+    return tmp_path
+
+
+def test_round_trip_matches_source(store):
+    fake = FakeRepository()
+    repo = PstParquetRepository(store, local=fake)
+    got = repo.daily_prices("BBB")
+    want = fake.daily_prices("BBB")
+    pd.testing.assert_frame_equal(got, want, check_freq=False, check_index_type=False)
+    validate(got.reset_index(), DAILY_PRICES)
+    carry = repo.carry("BBB")
+    validate(carry.reset_index(), CARRY)
+    pd.testing.assert_frame_equal(
+        carry, fake.carry("BBB"), check_freq=False, check_index_type=False
+    )
+    rate = repo.fx_rate("EUR")
+    pd.testing.assert_series_equal(
+        rate, fake.fx_rate("EUR"), check_freq=False, check_index_type=False
+    )
+    validate(rate.rename("rate").reset_index(), FX)
+
+
+def test_missing_store_directory(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        PstParquetRepository(tmp_path / "nope")
+
+
+def test_read_normalises_us_unit_and_intraday_stamps(tmp_path):
+    stamps = pd.to_datetime(
+        ["2026-12-02 23:00", "2026-12-03 15:00", "2026-12-03 23:00", "2026-12-04 23:00"]
+    )
+    _put(tmp_path, "futures_adjusted_prices", "X", pd.DataFrame(
+        {"price": [1.0, 2.0, 3.0, 4.0]}, index=stamps))  # fmt: skip
+    _put(
+        tmp_path,
+        "futures_multiple_prices",
+        "X",
+        _multiple(stamps, [1.0, 2.0, 3.0, 4.0]),
+    )
+    repo = PstParquetRepository(tmp_path, local=FakeRepository())
+    raw = pd.read_parquet(tmp_path / "futures_adjusted_prices" / "X.parquet")
+    assert str(raw.index.dtype) == "datetime64[us]"
+    daily = repo.daily_prices("X")
+    assert daily.index.tolist() == list(
+        pd.to_datetime(["2026-12-02", "2026-12-03", "2026-12-04"])
+    )
+    assert daily["adjusted"].tolist() == [1.0, 3.0, 4.0]
+    assert daily["current"].tolist() == [1.0, 3.0, 4.0]
+    carry = repo.carry("X")
+    assert carry["price"].tolist() == [1.0, 3.0, 4.0]
+    assert str(carry.index.dtype) == "datetime64[ns]"
+
+
+def test_missing_contracts_become_na_not_nan(tmp_path):
+    idx = pd.to_datetime(["2026-12-02", "2026-12-03"])
+    multiple = _multiple(idx, [1.0, 2.0])
+    multiple["CARRY_CONTRACT"] = ["20200600", ""]
+    _put(
+        tmp_path,
+        "futures_adjusted_prices",
+        "X",
+        pd.DataFrame({"price": [1.0, 2.0]}, index=idx),
+    )
+    _put(tmp_path, "futures_multiple_prices", "X", multiple)
+    carry = PstParquetRepository(tmp_path, local=FakeRepository()).carry("X")
+    assert str(carry["carry_contract"].dtype) == "Int64"
+    assert carry["carry_contract"].isna().tolist() == [False, True]
+
+
+def test_bad_contract_id_raises_naming_value(tmp_path):
+    idx = pd.to_datetime(["2026-12-02"])
+    multiple = _multiple(idx, [1.0])
+    multiple["PRICE_CONTRACT"] = ["2020030"]
+    _put(
+        tmp_path,
+        "futures_adjusted_prices",
+        "X",
+        pd.DataFrame({"price": [1.0]}, index=idx),
+    )
+    _put(tmp_path, "futures_multiple_prices", "X", multiple)
+    with pytest.raises(ValueError, match="2020030"):
+        PstParquetRepository(tmp_path, local=FakeRepository()).carry("X")
+
+
+def test_partial_store_raises_key_error(tmp_path):
+    write_store(FakeRepository(), ["AAA"], tmp_path, [])
+    (tmp_path / "futures_multiple_prices" / "AAA.parquet").unlink()
+    repo = PstParquetRepository(tmp_path, local=FakeRepository())
+    for call in (repo.daily_prices, repo.carry):
+        with pytest.raises(KeyError) as err:
+            call("AAA")
+        assert "futures_multiple_prices" in str(err.value) and "AAA" in str(err.value)
+    with pytest.raises(KeyError) as err:
+        repo.fx_rate("EUR")
+    assert "EURUSD" in str(err.value) and "spotfx_prices" in str(err.value)
+
+
+def test_empty_file_raises_value_error(tmp_path):
+    empty = pd.DataFrame({"price": []}, index=pd.DatetimeIndex([]))
+    _put(tmp_path, "futures_adjusted_prices", "X", empty)
+    _put(tmp_path, "futures_multiple_prices", "X", _multiple([], []))
+    with pytest.raises(ValueError, match="no rows"):
+        PstParquetRepository(tmp_path, local=FakeRepository()).daily_prices("X")
+
+
+def test_available_requires_both_collections(tmp_path):
+    write_store(FakeRepository(), ["AAA", "BBB"], tmp_path, ["EUR"])
+    (tmp_path / "futures_multiple_prices" / "BBB.parquet").unlink()
+    idx = pd.to_datetime(["2026-12-02"])
+    _put(tmp_path, "futures_multiple_prices", "CCC", _multiple(idx, [1.0]))
+    repo = PstParquetRepository(tmp_path, local=FakeRepository())
+    assert repo.available("daily") == ["AAA"]
+    assert repo.available("carry") == ["AAA"]
+    assert repo.available("fx") == ["EUR"]
+    assert repo.available("hourly") == []
+
+
+def test_available_on_empty_store(tmp_path):
+    repo = PstParquetRepository(tmp_path, local=FakeRepository())
+    assert [repo.available(k) for k in ("daily", "carry", "fx", "hourly")] == [[]] * 4
+
+
+def test_current_on_adjusted_dates(tmp_path):
+    adj_idx = pd.to_datetime(["2026-12-01", "2026-12-02", "2026-12-03"])
+    mult_idx = pd.to_datetime(["2026-12-01", "2026-12-03", "2026-12-04"])
+    _put(
+        tmp_path,
+        "futures_adjusted_prices",
+        "X",
+        pd.DataFrame({"price": [10.0, 11.0, 12.0]}, index=adj_idx),
+    )
+    _put(
+        tmp_path,
+        "futures_multiple_prices",
+        "X",
+        _multiple(mult_idx, [20.0, 22.0, 23.0]),
+    )
+    daily = PstParquetRepository(tmp_path, local=FakeRepository()).daily_prices("X")
+    assert daily.index.tolist() == adj_idx.tolist()
+    assert daily["adjusted"].tolist() == [10.0, 11.0, 12.0]
+    current = daily["current"].tolist()
+    assert current[0] == 20.0 and current[2] == 22.0 and pd.isna(current[1])
+
+
+def test_forward_dropped_only_when_absent(tmp_path):
+    idx = pd.to_datetime(["2026-12-01", "2026-12-02"])
+    adj = pd.DataFrame({"price": [1.0, 2.0]}, index=idx)
+    for name, forward in (("NOFWD", False), ("FWD", True)):
+        _put(tmp_path, "futures_adjusted_prices", name, adj)
+        _put(
+            tmp_path,
+            "futures_multiple_prices",
+            name,
+            _multiple(idx, [1.0, 2.0], forward),
+        )
+    repo = PstParquetRepository(tmp_path, local=FakeRepository())
+    assert list(repo.carry("NOFWD").columns) == [
+        "price", "carry", "price_contract", "carry_contract"
+    ]  # fmt: skip
+    with_forward = repo.carry("FWD")
+    assert list(with_forward.columns)[-2:] == ["forward", "forward_contract"]
+    assert with_forward["forward_contract"].tolist() == [20200900, 20200900]
+
+
+def test_usd_fx_is_a_single_placeholder(store):
+    rate = PstParquetRepository(store, local=FakeRepository()).fx_rate("USD")
+    assert rate.tolist() == [1.0] and rate.index[0] == pd.Timestamp("1900-01-01")
+
+
+def test_hourly_not_offered(store):
+    with pytest.raises(KeyError, match="no hourly prices"):
+        PstParquetRepository(store, local=FakeRepository()).hourly_prices("AAA")
+
+
+def test_catalogue_delegated(store):
+    fake = FakeRepository()
+    repo = PstParquetRepository(store, local=fake)
+    assert repo.catalogue().codes() == fake.catalogue().codes()
+    pd.testing.assert_frame_equal(repo.example_returns(), fake.example_returns())

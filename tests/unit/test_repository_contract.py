@@ -4,23 +4,35 @@ import pandas as pd
 import pytest
 
 from afts3.data.parquet import ParquetRepository
+from afts3.integrations.pysystemtrade.repository import PstParquetRepository
+from afts3.integrations.pysystemtrade.store import write_store
 from afts3.timeseries import align_to_index
 from tests.fakes import FakeRepository
 
 CASES = {
     "parquet": (ParquetRepository, "SP500_micro", "SP500_micro", "EUR"),
     "fake": (FakeRepository, "AAA", "AAA", "EUR"),
+    "pst": (PstParquetRepository, "SP500_micro", "SP500_micro", "EUR"),
 }
 
 
+@pytest.fixture(scope="session")
+def pst_store(tmp_path_factory):
+    store = tmp_path_factory.mktemp("pst_store")
+    write_store(ParquetRepository(), ["SP500_micro"], store, ["EUR"])
+    return store
+
+
 @pytest.fixture(params=list(CASES))
-def case(request):
+def case(request, pst_store):
     factory, daily, carry, fx = CASES[request.param]
     if request.param == "parquet":
         repo = factory()
         carry = repo.available("carry")[0]
         carry = {s.lower(): s for s in repo.catalogue().codes()}.get(carry, carry)
         return repo, daily, carry, fx
+    if request.param == "pst":
+        return factory(pst_store), daily, carry, fx
     return factory(), daily, carry, fx
 
 
