@@ -85,3 +85,16 @@ process behind. Tracked documents must never point to files in the git-ignored w
 - A review may run beside the next implementer when their files are disjoint (Task 1's review beside Task 2; Task 5's review beside Task 6's writer).
 - Check each report change against a rendered report (`afts3 chapter <id> --out`), not only the unit tests; look at odd values (NaT, None, pd.NA, bool).
 - Scoped re-reviews by Haiku suffice for wording; the controller may check a two-line fix from the diff and say so in the ledger.
+
+## M8 lessons (pysystemtrade integration, Stage A)
+- **Look-ahead breaks prefix equality.** NOTE-001 deflates every day's cost by the final vol, so a difference in the last rows changes returns on every
+  date. Before claiming two runs agree "up to date X", list every quantity computed from the whole series.
+- **A NaN a data decision allows travels through the engine silently.** NaN `current` on an instrument's last rows gave all-NaN returns, which
+  `aggregate_returns` dropped without an error. Check what the engine does with NaN on the last row of each input.
+- **Test readers on production-shaped data.** Stores built from AFTS3's own one-stamp-per-day calendar hid the last-row rule (NaN at a day's last
+  stamp hid valid prices) and the weekend and NaN-only days of an IB-built store (PST-004); a small synthetic intraday frame found them.
+- **CI must see what only the sibling test checks.** A layout test against pysystemtrade's writer runs only with `AFTS3_PST_ROOT`; CI needs its own
+  schema asserts (three mutations survived 54 CI tests).
+- macOS `git grep -E` has no `\b`: use `([^A-Za-z0-9_]|$)`. Markdown table cells may hold escaped pipes: split rows on unescaped `|` only.
+- Integration work has no porting loop: the workspace copy of these rules replaces it with an "Integration work" section (TDD, `AFTS: new` plus
+  `PST:` lines, no afts3 import in `tools/pst`, the sibling read-only, parity differences in `docs/parity-log.md`).

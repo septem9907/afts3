@@ -10,7 +10,7 @@
 
 **Spec:** [`docs/spec/spec-pysystemtrade-integration.md`](../spec/spec-pysystemtrade-integration.md) (accepted 2026-12-04; *S§n* below), from [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md) rev 2 (*I§n*, decisions D1–D13). v3.0 spec: *V§n* (`docs/spec/spec-afts3.md`).
 
-Author: septem9907 (owner), drafted with Claude Code. Date: 2026-12-04. Stage 3 · Build (ANT-SDLC, plan mode play). Branch: `feature/pysystemtrade-integration`. Status: **accepted 2026-12-04** (owner: "Yes, proceed" — the six Owner decisions as recommended, subagent-driven execution; Haiku local commits authorised for M8). Stage A (M8) in progress.
+Author: septem9907 (owner), drafted with Claude Code. Date: 2026-12-04. Stage 3 · Build (ANT-SDLC, plan mode play). Branch: `feature/pysystemtrade-integration`. Status: **accepted 2026-12-04** (owner: "Yes, proceed" — the six Owner decisions as recommended, subagent-driven execution; Haiku local commits authorised for M8). **Stage A (M8) complete 2026-12-05** (Tasks 1–7, whole-stage review and one fix wave; gate evidence and open owner decisions in `docs/handover/HANDOVER.md` §0); awaiting the owner's pull request into `develop`. Stage B (M9) next.
 
 ## How this plan works (ANT-SDLC)
 

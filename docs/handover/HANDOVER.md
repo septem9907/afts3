@@ -5,6 +5,40 @@ Owner: septem9907. Repository: `/Users/septem9907/Documents/Projects/quantdev/af
 
 Read this first, then the documents in §2. Everything here is also in git; this file is the map.
 
+**Update 2026-12-05:** after v3.0 the owner started the pysystemtrade integration. §0 is its handover (M8 done, M9 next); §1–§9 below are the v3.0 handover and still hold, except that the repository now has a GitHub remote (`origin`, `septem9907/afts3`) with CI on `develop`.
+
+---
+
+## 0. Current work: AFTS3 × pysystemtrade integration (Stage A / M8 complete — 2026-12-05)
+
+Documents: `docs/intent/intent-pysystemtrade-integration.md` (rev 2, accepted) → `docs/spec/spec-pysystemtrade-integration.md` (accepted; amended at plan approval §4.2, §5.2, §15 and at the Stage A gate §4.2, §4.3, §7) → `docs/plan/plan-pysystemtrade-integration.md` (accepted 2026-12-04; Stage A done; Stages B and C planned to task level, each starting with a refresh step). Read the plan's "What exists", "Findings", "Owner decisions", "Global Constraints" and "Review Focus" first.
+
+| Item | State |
+|---|---|
+| Branch | `feature/pysystemtrade-integration`, cut from `develop` at `0ce08b4`. **Not pushed; no pull request yet** — that is the owner's gate (D11). |
+| Stage A (M8) | Tasks 1–7 done and reviewed: package `afts3.integrations.pysystemtrade` (`PINNED_COMMIT`, `pst_root`; `runner` with pin check, `afts3 pst check`; `formats`, `store.write_store`, `repository.PstParquetRepository`; `export.export_csv`, `afts3 pst export`), driver `tools/pst/csv_to_store.py`, round trip `tests/integration/test_pst_roundtrip.py`, `docs/parity-log.md` (PST-001…004) and `docs/pysystemtrade-map.md` with guards, book notebook 10.1 (Part X). One whole-stage fix wave applied. |
+| Tests | Clean clone at `4b70622`: `uv run pytest -q` 884 passed, 19 skipped (the skips are the `pysystemtrade`-marked tests); after the fix wave (`a15a47a`, in the checkout) 892 passed, 19 skipped. Regression 55/55 (no golden fixture touched). `AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q`: 18 passed. Book: 95 items passed (93 v3.0 + 10.1 and its solution). Linters clean. |
+| Sibling | `../pysystemtrade` on `develop` at the pin `e70f2c886ed9470f1f076f4021ae2bb7d66b7c31`. Its `.venv` (Python 3.12, pandas 2.3.3, `ib_async`) was created 2026-12-04 by the controller with the commands in `AGENTS.md`; the owner's uncommitted files there (`.gitignore`, staged deletion of `CLAUDE.md`, `check-top.ipynb`) were not touched. Nothing was committed in the fork. |
+| Workspace | `.superpowers/sdd/plan-pysystemtrade-integration/` (git-ignored): ledger `progress.md` with every ruling and every deferred finding (letters (a)…(ap)), the rules files adapted for this plan (`implementer-rules.md`, `reviewer-rules.md`, `book-rules.md` with the M8 additions), `context.md`, briefs, reports and review packages. **Keep it for M9–M10**; the next controller resumes from its ledger. |
+
+**Open owner decisions** (the next agent must not decide these):
+1. **Day rule for IB-built stores (PST-004)** — before Stage C reads one: weekend session stamps (fold into Friday as pysystemtrade's `resample("1B")` does, into Monday, or drop) and days whose stamps are all NaN (drop). Today `formats.daily_index` keeps both as rows.
+2. **Pin semantics in Stage C** — `runner.check_pin` requires the sibling's HEAD to equal the pin, so it will refuse the fork's `feature-afts3-bridge` branch (which descends from the pin), and it accepts a dirty tree at the pin. Suggested: accept the pin or a descendant whose `git diff --name-only <pin> HEAD` touches only `afts3_bridge/` and `AFTS3-PATCHES.md`; refuse modified tracked `.py` files.
+3. **Engine silent NaN (PST-002)** — with costs on and a NaN final vol, NOTE-001's cost deflation makes every return of that instrument NaN and `aggregate_returns` drops it without an error (pinned by `test_costs_on_store_backtest_loses_sp500_micro_returns`; reachable through `run_backtest(config, PstParquetRepository(store))`). The optimiser path already raises in `engine._unit_cost`. Recommended: `compute_returns` raises likewise — core code, so the owner decides (NFR-I10; regression would prove no recipe changes).
+4. **Book URL** — 10.1 cites `pst-group/pysystemtrade`, 09.3 `robcarver17/pysystemtrade`; pick one.
+5. **Commit authorisation for M9** (Owner decision 5 is per milestone): Haiku local commits on the feature branch.
+
+**Next steps:** (1) owner reviews the branch, then approves push and a pull request into `develop` (CI green, approve, merge); (2) the next agent starts M9 with plan Task 8 Step 1 (stage refresh: merge `develop` if the PR merged, re-run the gate commands, re-read Tasks 8–10, update the plan in the same commit) and carries the ledger's Stage B items: (e) `uv run pytest -m parity -q` selects nothing until Task 9 adds parity tests; (y) a config `multiplier` override is not exported (refuse or export it in `pst_system_config`/`export_csv`); (z) the `PST:` docstring guard skips lines it cannot parse — make it fail before Stage B adds many; (an) the URL above. Stage C refresh items: owner decision 1 implemented with a synthetic IB-shaped CI fixture (hourly stamps, a Sunday 23:00 bar, a NaN-only holiday); refuse an all-NaN series on read; read errors name collection and identifier; document `contracts_to_int64`'s leniency; tests for tied stamps in `daily_multiple_prices` and `pd.NA` contracts; a `run_git` timeout; the runbook says the AFTS3 checkout must be a source or editable install (`TOOLS_PST` resolves from it); owner decision 2.
+
+**M8 lessons** (also in `docs/handover/sdd-rules/implementer-rules.md` and `reviewer-rules.md`):
+- *Look-ahead breaks prefix equality.* A plan claimed a backtest on the store "equals the one on the files before 2022-09-09"; NOTE-001 deflates every day's cost by the final vol, so a difference at the end changes costs on every date. Before claiming equality up to a date, list every quantity computed from the whole series.
+- *NaN that a data decision allows travels through the engine silently.* Owner decision 2 (no invented current prices) left NaN `current` on the last rows; the engine turned that into all-NaN returns. Check what the engine does with NaN on the last row of each input.
+- *Test readers on production-shaped data.* Every store in Stage A came from AFTS3's own one-stamp-per-day calendar; the Opus reviews found the last-row rule (NaN at the last stamp hid valid prices) and the weekend and NaN-only days only by reading a store shaped like IB's.
+- *CI must see what only the sibling test checks.* The layout test against pysystemtrade's writer runs only with the sibling; CI needed its own schema asserts (three mutations survived 54 CI tests).
+- macOS `git grep -E` has no `\b`; use `([^A-Za-z0-9_]|$)`. Markdown table cells may hold escaped pipes; split rows on unescaped `|` only.
+
+**Rulings made on the owner's behalf in M8** (each in the ledger with its cost if wrong): (1) work in the existing checkout on the feature branch, no extra worktree; (2) `MULTIPLE_COLUMNS` in S§4.1's CSV order, `write_store` aligned to pysystemtrade's writer; (3) the controller created the sibling `.venv` (git-ignored, reversible); (4) implementers never commit, Haiku commits explicit file lists; (5) Minor findings parked for one fix wave; (6) the daily rule is each column's last *valid* value per day with contracts taken from their price's stamp (S§4.2's "latest known value"; plan and spec amended); (7) the round-trip backtest claim narrowed under NOTE-001 (positions before 2022-09-09; returns only with costs off), owner decision 2 kept, engine untouched; (8) position comparisons use atol 1e-12 plus rtol 1e-12 (one ulp from pysystemtrade's CSV reader); (9) the whole-stage fix wave's scope, with owner decisions 1–3 above left open.
+
 ---
 
 ## 1. Where things stand
@@ -13,13 +47,13 @@ Read this first, then the documents in §2. Everything here is also in git; this
 
 | Item | State |
 |---|---|
-| Branches | `main` = v3.0, merged from `develop` on 2026-11-27 with the owner's approval. The original Carver code and CSVs exactly as received are the annotated tag `originals` (`318bcab` = `09e79fc` + the intent); **never move or delete the tag**. `develop` continues to carry work. There is no git remote: work in this checkout or in a clone of it. |
+| Branches | `main` = v3.0, merged from `develop` on 2026-11-27 with the owner's approval. The original Carver code and CSVs exactly as received are the annotated tag `originals` (`318bcab` = `09e79fc` + the intent); **never move or delete the tag**. `develop` continues to carry work. (At v3.0 there was no git remote; since then `origin` is the public GitHub repository `septem9907/afts3`, see §0.) |
 | Milestones | **M0 foundation ✅, M1 core pipeline (ch1–11) ✅, M2 portfolio construction ✅, M3 forecast rules ch12–24 + strategy allocation ch16 ✅, M4 dynamic optimisation (ch25, costs/buffering variant) + tactic4 ✅, M5 hourly event simulator and mean reversion (ch26–27) ✅ (2026-11-26), M6 relative value / synthetic instruments (ch28–30) ✅ (2026-11-27), M7 finish (guards, reporting polish, README, `docs/architecture.md`, book Part IX, CI workflow) ✅ (2026-11-27).** |
 | Original files ported | **36 of 36** (`docs/chapter-map.md` is at 100%; "Not yet ported" is empty). |
 | Tests | `uv run pytest -q` in the clean clone: **793 passed** in 55 s (every collected test: unit, traceability, integration and regression; no xfail). `uv run pytest -m regression -q`: **55 passed**, 738 deselected (the golden-master tests, 29 s). Ruff, black and isort clean on `src tests tools` (124 files). |
 | Book | Parts 0–IX complete: **46 notebooks, each with a solution, plus the template** — `uv run pytest --nbmake book book/solutions` collects 93 items (46 + 46 + `_template`) and all **93 passed** in 8:57 in the clean clone (about 6 minutes in the working checkout). Part IX (09.1 running AFTS3, 09.2 trusting a backtest, 09.3 paper trading and operations, with the book wrap-up) is new in M7. |
 | Bug log | BUG-001…BUG-032 (32 entries: 26 fixed, 1 kept, 5 open), NOTE-001…NOTE-029 (29), MIG-001 — see `docs/bug-log.md` (summary table at the top). No BUG or NOTE was added in M7 (M7 changed no results); its entries were completed (every `fixed` entry now names a test). |
-| CI | `.github/workflows/ci.yml` (lint, test and book jobs; `uv sync --locked --python 3.12`). **It cannot run until a GitHub remote exists**; its commands were run locally and in the clean clone (table below). Action versions in the file are unverified for the same reason. |
+| CI | `.github/workflows/ci.yml` (lint, test and book jobs; `uv sync --locked --python 3.12`). At v3.0 it could not run (no remote); since the GitHub remote was added it runs on pushes and pull requests to `develop` (first run 2026-12-01, §6). |
 
 ### I§6 audit (success criteria of the intent, plus the CI requirement of spec §11.3)
 
