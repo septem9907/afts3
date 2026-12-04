@@ -1,0 +1,566 @@
+# Spec: AFTS3 × pysystemtrade integration — requirements and design
+
+Author: septem9907 (product owner), drafted with Claude Code.
+Date: 2026-12-04. Status: **accepted (2026-12-04)**.
+Stage: 2 · Design (ANT-SDLC). Input:
+[`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
+rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
+Next artifact: `docs/plan/plan-pysystemtrade-integration.md` (one plan per stage).
+
+This spec turns the accepted intent into requirements and a design a build plan can be written
+against. *I§n* points to the intent, *D1–D12* to its decisions (§9 there), *S§n* to the v3.0 spec
+(`docs/spec/spec-afts3.md`). **Areas of concern are in §13 — please read those first**, then the
+calls Claude made on the owner's behalf (§14).
+
+Decision taken while writing this spec:
+
+| # | Question | Decision |
+|---|---|---|
+| D13 | Where pysystemtrade's production price history comes from, given that AFTS3's local data ends in 2022 (daily SP500 and US10 2022-09-30, GAS_US 2022-09-09, the rest 2022-11-03) and IB serves expired futures only for two years after expiry | **IB only, a fresh start** (owner, 2026-12-04): pysystemtrade's IB seeding builds about one to two years of history; AFTS3's 2022 data serves Stages A–B and is not joined to it. |
+
+The intent's questions for the spec (I§10) are answered in: seeding the store → §6.3 (D13);
+instruments and capital → §6.2 and §13 C8; scheduling on macOS → §6.8 and §13 C6 (by hand in Stage
+C, scheduled in Stage D); targets file schema and timing → §6.5 and §6.6 (the hook calls AFTS3 when
+`run_systems` runs, so there is no separate timing to coordinate).
+
+---
+
+## 1. Scope summary
+
+On branch `feature/pysystemtrade-integration`, merged into `develop` by pull request at each stage
+gate (D11):
+
+1. **Stage A — Local data bridge.** AFTS3 writes its local data in pysystemtrade's file formats
+   and reads pysystemtrade's local Parquet store through its `MarketDataRepository` protocol; a
+   round trip proves the two directions agree.
+2. **Stage B — Parity harness.** The same strategies run in both systems on AFTS3's data; every
+   stage of the pipeline is compared; each difference is classified in a parity log.
+3. **Stage C — The P3 production slice.** On this Mac (D7), against the IB paper account (D8):
+   pysystemtrade's price history is built from IB only (D13), pysystemtrade updates prices daily,
+   a new `run_systems` class in my fork asks AFTS3 for target positions, and pysystemtrade's order
+   generator and stack handler trade them on the paper account. An ADR records the outcome.
+4. **Part X** of the book, written alongside the stages (D9).
+
+Stage D (weeks of daily paper trading, I§2.4) is a gate after this spec; its scheduling and
+monitoring get their own intent or plan.
+
+Out of scope (I§7): live accounts; refactoring pysystemtrade (D12); market data from
+pysystemtrade's repository (D6); widening the universe; upstream issues or pull requests (D4,
+D10); `dynamic_optimisation` strategies in production (§6.4); DuckDB, polars, containers.
+
+## 2. Requirements
+
+### 2.1 Functional
+
+| ID | Requirement | Stage | Intent |
+|---|---|---|---|
+| FR-I01 | Export AFTS3 local data for chosen instruments in pysystemtrade's CSV layout: adjusted prices, multiple prices, spot FX, and instrument and spread-cost config rows (§4.1). | A | I§2.1 |
+| FR-I02 | Read pysystemtrade's local Parquet store through `MarketDataRepository` (`PstParquetRepository`), with the mappings of §4.2. | A | I§2.1 |
+| FR-I03 | Round trip: AFTS3 data → written into a scratch pysystemtrade store by pysystemtrade's own code → read back by AFTS3 → equal to the original after the documented normalisation (§4.3). | A | I§2.1 |
+| FR-I04 | `afts3 pst check`: report the sibling checkout's location, its commit against the pinned commit, and whether its environment imports pysystemtrade. | A | C5 |
+| FR-I05 | Parity harness: a tool runs a parity case in pysystemtrade (subprocess, its environment) on exported AFTS3 data and stores its stage outputs as fixtures (§5.3). | B | I§2.2 |
+| FR-I06 | Parity tests compare AFTS3's stage outputs with the fixtures; every tolerance or skip cites a parity-log ID (§5.4). | B | I§2.2 |
+| FR-I07 | Parity log `docs/parity-log.md` with a guard test, in the format of §5.5. | B | I§2.2 |
+| FR-I08 | Target positions: from the latest data, AFTS3 computes per instrument the optimal position and its buffer band, for methods `none` and `buffering` (§6.4). | C | I§2.3 |
+| FR-I09 | `afts3 pst positions <config> --store <path> --capital <x> --out <file>` writes the target-positions file (§6.5). | C | I§2.3 |
+| FR-I10 | In my fork, on a topic branch: a `run_systems` class `runSystemAFTS3` that calls FR-I09 and writes pysystemtrade buffered optimal positions (§6.6). | C | I§2.3 |
+| FR-I11 | Bootstrap runbook: build pysystemtrade's store for the paper instruments from IB only, with pysystemtrade's own tools (§6.3). | C | D13 |
+| FR-I12 | Paper-account guard: nothing in this work writes optimal positions or starts order processes unless the connected IB account is a paper account (§6.7). | C | C9 |
+| FR-I13 | Reconciliation report: AFTS3's intended band against pysystemtrade's recorded strategy positions, per instrument and day (§6.8). | C | I§2.4 |
+| FR-I14 | `docs/adr/ADR-001-production-path.md` with the Stage C evidence (§6.9). | C | I§2.3 |
+| FR-I15 | `docs/pysystemtrade-map.md`: AFTS3 concept ↔ pysystemtrade module, class or config key, with a test that every referenced path exists at the pinned commit (§9). | A–C | I§2.5 |
+| FR-I16 | Book Part X notebooks (§10). | A–C | D9 |
+
+### 2.2 Non-functional
+
+| ID | Requirement |
+|---|---|
+| NFR-I01 | AFTS3's runtime dependencies stay exactly those of S§2.2 NFR-01: no pysystemtrade, `ib_async`, `pymongo` or other new package. |
+| NFR-I02 | Layering: a new edge package `afts3.integrations`; no core package imports it (§3.4); `tests/traceability/test_layers.py` enforces it. |
+| NFR-I03 | CI needs no IB, no MongoDB and no sibling checkout. Tests that need the checkout carry the marker `pysystemtrade` and skip when `AFTS3_PST_ROOT` is unset; when it is set and the checkout is not at the pinned commit they fail (§11). |
+| NFR-I04 | The two environments exchange **files only** (CSV, Parquet, JSON) — never pickles or imported objects. |
+| NFR-I05 | No secret in either repository: IB host, port, client id and account id live in pysystemtrade's git-ignored `private/` config; AFTS3 never reads them. |
+| NFR-I06 | Warning-free under pandas 3 as S§2.2 NFR-02; Parquet written by pysystemtrade (pandas 2.3, `coerce_timestamps="us"`) is read without warnings. |
+| NFR-I07 | Public functions in `afts3` keep the docstring rule (`AFTS: new` for code with no original); where a pysystemtrade counterpart exists, a second line `PST: <module.path>` names it (feeds FR-I15). |
+| NFR-I08 | GPL-3.0. Code copied or adapted from pysystemtrade starts with exactly `Derived from pysystemtrade (https://github.com/pst-group/pysystemtrade), GPL-3.0. Modified by septem9907 for AFTS3.` Format writers and readers written from pysystemtrade's documented formats are not derived code. |
+| NFR-I09 | `afts3 pst positions` finishes in under 60 s for up to five instruments on this Mac (it runs inside pysystemtrade's `run_systems` window). |
+| NFR-I10 | v3.0 is unchanged: 793 tests, 55 golden masters and the 93 book items stay green; no recipe result changes. |
+
+## 3. Architecture
+
+### 3.1 Design principles
+
+- **pysystemtrade is a neighbour, used as it is** (I§2, D12). AFTS3 talks to it through files and
+  subprocesses. In my fork, only additive files change.
+- **Data flows one way per stage.** Stage A–B: AFTS3 data → pysystemtrade. Stage C: IB →
+  pysystemtrade's store → AFTS3 → target-positions file → pysystemtrade → IB paper account.
+- **The core stays pure.** New calculation code (target positions, buffer band) lives in the
+  existing core packages and knows nothing about pysystemtrade; everything that knows pysystemtrade
+  formats, paths or processes lives in `afts3.integrations` or in the fork.
+- **Fail loudly, write nothing.** Any mismatch (stale prices, wrong commit, unknown instrument,
+  non-paper account) stops the step before anything is written to pysystemtrade.
+
+### 3.2 Components and boundaries
+
+```
+ this Mac
+ ┌──────────────────────── afts3/ (pandas 3) ───────────────────────┐
+ │ core: backtest.targets, trading.buffering.buffer_band             │
+ │ edge: integrations.pysystemtrade (export, PstParquetRepository,   │
+ │       targets file, pin check, pst runner)   cli: `afts3 pst …`   │
+ │ tools/pst/: drivers executed by pysystemtrade's Python            │
+ └───────────┬───────────────────────▲──────────────────┬────────────┘
+   CSV export│(A, B)        Parquet  │read (A, C)       │targets JSON (C)
+             ▼                       │                  ▼
+ ┌──────────────────── ../pysystemtrade/ (pandas 2.3) ──────────────┐
+ │ fork develop + additive package afts3_bridge/ (runSystemAFTS3)   │
+ │ Parquet store (prices, positions) · MongoDB (contracts, stacks)  │
+ └──────────────────────────────┬────────────────────────────────────┘
+                                │ ib_async
+                         IB Gateway (paper)
+```
+
+### 3.3 Repository layout changes
+
+AFTS3 (new or changed):
+
+```
+src/afts3/
+├── backtest/targets.py              # latest_targets(config, repo) -> TargetPositions (core)
+├── trading/buffering.py             # + buffer_band(); buffer_position() uses it (no result change)
+├── integrations/__init__.py
+├── integrations/pysystemtrade/
+│   ├── __init__.py                  # PINNED_COMMIT, pst_root()
+│   ├── formats.py                   # column names, collections, timestamp rules (§4)
+│   ├── export.py                    # FR-I01
+│   ├── repository.py                # PstParquetRepository (FR-I02)
+│   ├── targets_file.py              # schema, write/read/validate (§6.5)
+│   ├── runner.py                    # run a driver in the sibling environment; pin check
+│   └── reconcile.py                 # FR-I13
+└── cli.py                           # + `afts3 pst check|export|positions|reconcile`
+tools/pst/                           # drivers run by pysystemtrade's Python (§4.3, §5.3)
+tools/make_pst_parity.py             # FR-I05
+tests/unit/integrations/…            # format, mapping, targets-file, CLI tests (no checkout needed)
+tests/integration/test_pst_roundtrip.py   # marker pysystemtrade
+tests/parity/                        # FR-I06 (marker parity; runs from fixtures in CI)
+tests/fixtures/parity/<case>/        # never edited by hand
+examples/configs/pst_paper_trend_carry.yaml   # the Stage C strategy (§6.2)
+docs/parity-log.md · docs/pysystemtrade-map.md · docs/adr/ADR-001-production-path.md
+docs/runbooks/pst-bootstrap.md · docs/runbooks/pst-daily-cycle.md
+book/10_*.py / .ipynb + solutions
+```
+
+My fork (`../pysystemtrade`, topic branch `feature-afts3-bridge`, merged into `develop` by me):
+
+```
+afts3_bridge/                        # new top-level package: never touched by upstream
+├── __init__.py
+├── run_system_afts3.py              # runSystemAFTS3 (FR-I10), NFR-I08 notice
+├── report.py                        # minimal strategy report for the AFTS3 strategy (§13 C3)
+├── examples/private_config.yaml.example        # no secrets, placeholders only
+├── examples/private_control_config.yaml.example
+└── tests/test_run_system_afts3.py   # characterisation tests (no IB, no MongoDB)
+AFTS3-PATCHES.md                     # every change of mine in the fork
+```
+
+### 3.4 Dependency rules
+
+```
+integrations ← cli          (cli may import integrations; nothing else may)
+integrations → constants, timeseries, instruments, data (incl. data.parquet), config, backtest, trading
+backtest.targets → the existing backtest/trading/config imports only (no integrations)
+```
+
+In `tests/traceability/test_layers.py`: `ALLOWED` gains `"integrations": _ALL | {"config"}`
+(every core package plus `config`; not `chapters`, `reporting` or `cli`), `PARQUET_USERS` gains
+`"integrations"`, and no other layer's set gains `integrations`. The rule "nothing in the core
+imports `data.parquet`" is unchanged (`integrations` is not core). A mutation check shows the test
+fails when a core module imports `afts3.integrations`.
+
+## 4. Stage A — local data bridge
+
+### 4.1 Export (AFTS3 → pysystemtrade CSV)
+
+`afts3 pst export --instruments SP500_micro,US10,GAS_US --to <dir>` (default instruments: those
+of a `--config`). Layout and columns follow pysystemtrade's repository CSVs:
+
+| File | Columns | From AFTS3 |
+|---|---|---|
+| `adjusted_prices_csv/{CODE}.csv` | `DATETIME,price` | daily `adjusted` |
+| `multiple_prices_csv/{CODE}.csv` | `DATETIME,CARRY,CARRY_CONTRACT,PRICE,PRICE_CONTRACT,FORWARD,FORWARD_CONTRACT` | carry table: `carry`, `carry_contract`, `price`, `price_contract`, `forward`, `forward_contract` (empty where AFTS3 has no forward) |
+| `fx_prices_csv/{CCY}USD.csv` | `DATETIME,PRICE` | `fx/{ccy}usd` |
+| `csvconfig/instrumentconfig.csv` | `Instrument,Description,Pointsize,Currency,AssetClass,PerBlock,Percentage,PerTrade,Region` | catalogue: `multiplier`→`Pointsize`, `asset_class`, `region`, `currency`; `PerBlock`, `Percentage`, `PerTrade` all `0` |
+| `csvconfig/spreadcosts.csv` | `Instrument,SpreadCost` | `cost_per_contract / multiplier` |
+
+**Costs.** pysystemtrade charges per contract traded `SpreadCost × Pointsize` plus a commission
+(the largest of `PerBlock`, `PerTrade` and `Percentage`). AFTS3's catalogue holds only a total
+`cost_per_contract` for these instruments (its `commission` and `spread_ticks` are empty), so the
+whole cost goes into `SpreadCost` and the commissions are zero: pysystemtrade's cost per contract
+then equals AFTS3's by construction. An instrument without `cost_per_contract` (catalogue or
+config) is refused.
+
+Rules: `DATETIME` is the AFTS3 date at 00:00 (AFTS3's own stamp; no invented time of day);
+contract ids are written as 8-digit `YYYYMMDD` strings (AFTS3 holds `Int64` `YYYYMM00`, the same
+ids); rows are AFTS3's rows (carry keeps its own calendar, S NOTE-002). Instruments with several
+series (`VIX_C1..C3`) and synthetic instruments are refused with a clear error. Exported files are
+local working files under `outputs/` or a temp dir, git-ignored (D6).
+
+### 4.2 Read (pysystemtrade Parquet store → AFTS3)
+
+Store layout (pysystemtrade `ParquetAccess`): `<store>/<collection>/<identifier>.parquet`, written
+with the time index in the file.
+
+| AFTS3 method | Collection / identifier | Mapping |
+|---|---|---|
+| `daily_prices(code)` | `futures_adjusted_prices/{CODE}` (`price`) and `futures_multiple_prices/{CODE}` (`PRICE`) | `adjusted` = `price`, `current` = `PRICE`; outer-joined on dates |
+| `carry(code)` | `futures_multiple_prices/{CODE}` | `PRICE`→`price`, `CARRY`→`carry`, `FORWARD`→`forward`, `*_CONTRACT` strings → `Int64` |
+| `fx_rate(ccy)` | `spotfx_prices/{CCY}USD` (`price`) | `rate` = `price`; USD as in `ParquetRepository` |
+| `catalogue()`, `example_returns()` | — | delegated to AFTS3's local `ParquetRepository` (costs and metadata stay AFTS3's) |
+| `hourly_prices(code)` | — | `KeyError` with a message: not offered by this repository |
+| `available(kind)` | directory listing | `daily`/`carry`: instruments with both collections; `fx`: currencies; `hourly`: `[]` |
+
+**Timestamps (the BUG-010 class of error):** every series is normalised to one row per calendar
+day — the **last** observation of the day, stamped at midnight. pysystemtrade's production stores
+can hold intraday stamps (IB closes, merged daily and hourly bars); the rule keeps the latest
+known value per day. Two rows that normalise to the same day keep the later one; this is logged as
+parity-log convention `PST-001`. Tz-aware indexes are refused (`align_to_index` already raises on
+mixed zones).
+
+The repository validates every frame against the S§4.1 schemas (index names `date`) before
+returning it. The contract tests in `tests/unit/test_repository_contract.py` gain a `"pst"` entry
+in `CASES`: a fixture store written by the test in pysystemtrade's layout from AFTS3's own data (no
+checkout needed; the existing hourly test skips because `available("hourly")` is empty).
+
+### 4.3 Round trip (FR-I03)
+
+`tests/integration/test_pst_roundtrip.py` (marker `pysystemtrade`):
+
+1. export three instruments (SP500_micro, US10, GAS_US) and EUR FX to a temp dir (§4.1);
+2. run the driver `tools/pst/write_store.py` with the sibling's Python: it reads the CSVs with
+   pysystemtrade's own CSV classes and writes them with its own Parquet classes into a temp store
+   (`ParquetAccess(<temp>)`; no private config, no MongoDB);
+3. read the temp store with `PstParquetRepository`;
+4. assert equality with AFTS3's own `ParquetRepository` for every column and row, within 1e-12,
+   after normalisation; any unavoidable difference gets a `PST-` entry before it gets a tolerance.
+
+### 4.4 Sibling checkout and pin
+
+- Location: `AFTS3_PST_ROOT`, default `../pysystemtrade` relative to the AFTS3 checkout (D5).
+- Environment (owner action, once): `uv venv --python 3.12` and
+  `uv pip install -e ".[parquet,dev]"` inside the checkout (no lock file is written into the fork).
+- `afts3.integrations.pysystemtrade.PINNED_COMMIT` holds the commit AFTS3 was verified against;
+  `runner.py` compares it with `git -C <root> rev-parse HEAD` before every driver call and stops
+  with both commits in the message when they differ. Moving the pin is a commit in AFTS3 after the
+  parity tests pass (I§5.5).
+- Drivers run as `<root>/.venv/bin/python <afts3>/tools/pst/<driver>.py <args>`; arguments and
+  results are files and exit codes.
+
+## 5. Stage B — parity harness
+
+### 5.1 Parity cases
+
+| Case | Strategy | Why |
+|---|---|---|
+| `p1-ewmac` | SP500_micro, one rule EWMAC 16/64, no buffering, fixed capital | isolates volatility, one forecast, scaling and sizing |
+| `p2-ch11` | `examples/configs/ch11_trend_and_carry.yaml` (SP500_micro, GAS_US; carry 5/20/60/120, EWMAC 16/32/64; FDM; buffering 0.1) | the book's trend + carry system, the reference of I§6 |
+
+### 5.2 Configuring pysystemtrade like AFTS3
+
+The driver builds a pysystemtrade `System` with `csvFuturesSimData(csv_data_paths=…)` on the
+exported files and a config that pins pysystemtrade to AFTS3's fixed values: forecast scalars from
+`afts3.forecasts.scaling` (no estimation), fixed forecast weights and FDM equal to AFTS3's, fixed
+instrument weights and IDM, AFTS3's capital and risk target, cap ±20, buffering by position with
+fraction 0.1. Where pysystemtrade has no switch to match AFTS3 (e.g. its volatility estimator's
+defaults, its carry smoothing), the difference is measured and logged, not hidden. The mapping of
+every config key is a table in `docs/pysystemtrade-map.md`.
+
+### 5.3 Harness and fixtures
+
+`uv run python tools/make_pst_parity.py <case…>`: exports the case's instruments, runs
+`tools/pst/run_case.py` in the sibling environment, and writes
+`tests/fixtures/parity/<case>/` — one Parquet file per stage and instrument (`vol`,
+`forecast_<rule>` raw and capped, `combined_forecast`, `position`, `buffered_position`,
+`pnl`), plus `meta.json` (case, pysystemtrade commit, AFTS3 commit, config, export rules). Fixtures
+are never edited by hand, like golden masters.
+
+### 5.4 Parity tests
+
+`tests/parity/test_parity_<case>.py` (marker `parity`, part of the default run, reading fixtures
+only): recompute each stage with AFTS3 on its own data and compare on common dates. Default
+tolerance rtol 1e-9, atol 1e-9 (as `tests/golden.py`); every wider tolerance or skipped stage names
+a `PST-` entry, and a guard test fails if a tolerance has no entry.
+
+### 5.5 Parity log format
+
+`docs/parity-log.md`: a summary table, then one entry per difference:
+
+| Field | Content |
+|---|---|
+| ID | `PST-001`, … |
+| Stage / case | e.g. `vol`, `p2-ch11` |
+| Symptom | what differs, with measured numbers |
+| Cause | the code on each side (`afts3.…`, `sysquant.…`) |
+| Class | *convention* · *design difference* · *bug in AFTS3* · *bug in pysystemtrade* · *open* |
+| Resolution | configured away · tolerated (bound) · fixed in AFTS3 (with test) · kept (D10: pysystemtrade bugs stay here) |
+| Effect | on positions and P&L |
+
+A guard test checks the summary against the entries and that every *fixed in AFTS3* names an
+existing test (the bug-log guard pattern).
+
+## 6. Stage C — the P3 slice on the paper account
+
+### 6.1 Environment on this Mac (D7)
+
+MongoDB (Homebrew `mongodb-community`, local only, default port), IB Gateway logged in to the paper
+account (D8), the sibling environment of §4.4, and pysystemtrade's private config:
+`parquet_store`, IB connection (host `127.0.0.1`, the Gateway's paper port, a client id), base
+currency `USD`, the strategy entries of §6.6. Templates live in the fork under
+`afts3_bridge/examples/` without values; the real files stay in the git-ignored `private/`.
+
+### 6.2 Paper instruments and strategy
+
+`examples/configs/pst_paper_trend_carry.yaml`: chapter 11's rules and buffering on **SP500_micro
+(MES), US10 (ZN) and GAS_US (NG)** — one equity, one bond, one energy future, all USD, all with IB
+identifiers in the catalogue. Instrument weights 1/3 each; the IDM for three instruments from the
+book (the builder cites the value and source in the config comment). `capital` in the file is a
+placeholder: in production the hook passes pysystemtrade's strategy capital (§6.6).
+
+### 6.3 Bootstrap from IB only (FR-I11, D13)
+
+A runbook, `docs/runbooks/pst-bootstrap.md`, with pysystemtrade's own scripts, per instrument:
+
+1. instrument and roll configuration: pysystemtrade's `instrumentconfig.csv`, `rollconfig.csv`
+   and spread costs from its repository (configuration, not market data; §13 C11);
+2. sample the contracts into MongoDB (`update_sampled_contracts`);
+3. seed contract prices from IB (`sysinit/futures/seed_price_data_from_IB.py`: active contracts
+   and those expired in the last two years);
+4. build a roll calendar from those prices (`rollcalendars_from_db_prices_to_csv`, written to a
+   local folder outside both repositories) and check it by eye;
+5. build multiple prices (`multipleprices_from_db_prices_and_csv_calendars_to_db`) and adjusted
+   prices (`adjustedprices_from_db_multiple_to_db`);
+6. spot FX from IB (`update_fx_prices`) — EUR is not needed by the three paper instruments but is
+   loaded for later use.
+
+The result is about one to two years of daily history per instrument. AFTS3's volatility uses the
+history there is (its 10-year average has `min_periods=1`); the slowest rules (EWMAC 64/256,
+carry 120) need most of a year before their forecasts mean much. Exit check: `afts3 pst check`
+plus a `PstParquetRepository` read of all three instruments with no gap longer than five business
+days in the last year.
+
+### 6.4 Target positions (FR-I08, core)
+
+`afts3.backtest.targets.latest_targets(config, repo) -> TargetPositions` runs the engine stages
+up to `compute_positions` on the repository's data and returns, for each instrument, the last
+priced date, that day's price, the **optimal** (unrounded) position, and the band:
+
+- `buffering`: `lower, upper = buffer_band(optimal, average_position, buffer_fraction)` at the last
+  date — the same rounded band edges `buffer_position` uses (extracted, no result change);
+- `none`: `lower = upper = optimal`;
+- `dynamic_optimisation`: refused (`ValueError`): it needs the broker's actual positions as an
+  input, which this slice does not pass to AFTS3 (§13 C7).
+
+`round_positions` is ignored for targets (pysystemtrade rounds trades). A strategy whose instruments
+do not all have a price on the latest common date fails with the instruments and dates named.
+
+### 6.5 Target-positions file (FR-I09)
+
+`afts3 pst positions <config> --store <path> --capital <x> --out <file>` writes JSON:
+
+```json
+{
+  "schema": "afts3.targets/1",
+  "strategy_config": "examples/configs/pst_paper_trend_carry.yaml",
+  "config_sha256": "…",
+  "afts3_commit": "…",
+  "pysystemtrade_commit": "…",
+  "created_utc": "2026-12-05T21:05:12Z",
+  "capital": 1000000.0,
+  "base_currency": "USD",
+  "instruments": {
+    "SP500_micro": {"price_date": "2026-12-04", "price": 6050.25,
+                    "optimal": 3.4, "lower": 3.0, "upper": 4.0}
+  }
+}
+```
+
+`price` is the **adjusted** price on `price_date`, which is what `runSystemClassic` passes to
+pysystemtrade as the reference price. `targets_file.py` owns the schema (write, read, validate).
+The command checks the pin first (§4.4); exit code non-zero and no file on any error. `--capital`
+overrides the config's `capital`; base currency must be `USD`.
+
+### 6.6 The hook in my fork (FR-I10)
+
+`afts3_bridge.run_system_afts3.runSystemAFTS3(data, strategy_name, afts3_config_filename,
+afts3_root)`, configured per strategy in private control config:
+
+```yaml
+process_configuration_methods:
+  run_systems:
+    afts3_trend_carry:
+      object: afts3_bridge.run_system_afts3.runSystemAFTS3
+      afts3_config_filename: examples/configs/pst_paper_trend_carry.yaml
+      afts3_root: /Users/septem9907/Documents/Projects/quantdev/afts3
+      max_executions: 1
+  run_strategy_order_generator:
+    afts3_trend_carry:
+      object: sysexecution.strategies.classic_buffered_positions.orderGeneratorForBufferedPositions
+      max_executions: 1
+```
+
+`run_backtest()` (the name pysystemtrade calls):
+
+1. paper-account guard (§6.7);
+2. strategy capital and base currency, as `runSystemClassic._get_currency_and_capital` does; base
+   currency other than USD stops;
+3. run `uv run --project <afts3_root> afts3 pst positions …` with the store path from config, the
+   capital, a temp output file and a timeout; a non-zero exit logs `critical` and stops;
+4. validate the file: schema, the strategy's instruments exactly, `lower ≤ upper`, and each
+   `price_date` equal to the latest date of pysystemtrade's adjusted prices for that instrument
+   (stale → stop);
+5. for each instrument write `bufferedOptimalPositions(date=now, lower_position, upper_position,
+   reference_price=<file price>, reference_contract=<priced contract id>)` through
+   `dataOptimalPositions`, as `updated_buffered_positions` does;
+6. keep the targets file next to pysystemtrade's backtest files (audit trail); no pysystemtrade
+   backtest pickle is stored (§13 C3).
+
+Strategy list entry (`strategy_list.afts3_trend_carry`) uses `afts3_bridge.report.report_afts3`
+as `reporting_code` and no `load_backtests`. Characterisation tests in `afts3_bridge/tests/`
+exercise steps 2–5 with pysystemtrade's objects and fake data (no IB, no MongoDB) and run with
+pysystemtrade's own pytest in the sibling environment.
+
+### 6.7 Paper-account guard (FR-I12)
+
+pysystemtrade takes the account id from its private config (`broker_account`) and passes it to
+`ib.connect`; it does not check what kind of account it is. So, before writing optimal positions,
+and as the first step of the daily-cycle runbook before the order generator or stack handler, the
+bridge asks the **Gateway session itself** which accounts it manages (`ib_async`
+`IB.managedAccounts()`) and refuses unless the configured `broker_account` is among them and every
+managed account is a paper account. How IB marks a paper account is verified in the first Stage C
+task (IB paper account ids start with `DU` for individual accounts — to confirm with the Gateway;
+§13 C4). The check also refuses when no account can be read. The first daily cycle is run by hand,
+watched by me (I§5.9).
+
+### 6.8 Daily cycle and reconciliation (FR-I13)
+
+`docs/runbooks/pst-daily-cycle.md`, run by hand after the US close (scheduling is Stage D):
+prices (`update_historical_prices`), multiple and adjusted prices
+(`update_multiple_adjusted_prices`), capital (`update_total_capital`, `update_strategy_capital`),
+systems (`update_system_backtests` → the hook), orders (`update_strategy_orders`), then the stack
+handler during market hours. `afts3 pst reconcile --store <path> --targets <dir>` reads the targets
+files and pysystemtrade's recorded strategy positions from the store and writes a report: per
+instrument and day, the band, the position, and whether the position is outside the band
+(a *break*). pysystemtrade's own reconcile report covers pysystemtrade against IB.
+
+### 6.9 ADR-001 (FR-I14)
+
+`docs/adr/ADR-001-production-path.md`: context (the intent), decision (P3), the evidence of the
+first supervised cycles (commands run, files produced, orders and fills on the paper account,
+reconciliation result, what failed and how it was fixed), consequences, and when P1 would replace
+it.
+
+## 7. Data rules (summary)
+
+| Rule | Where |
+|---|---|
+| No market data from pysystemtrade's repository; its CSV data are never read by AFTS3 (D6). | §4, §6.3 |
+| Exports, the pysystemtrade store and IB data stay local, git-ignored, never committed (I§5.8). | §4.1, §6 |
+| Parity fixtures (model outputs on AFTS3's own, already public data) are committed like golden masters (§13 C2). | §5.3 |
+| One row per calendar day, last observation, midnight stamp, at every read from pysystemtrade (`PST-001`). | §4.2 |
+| Contract ids: 8-digit `YYYYMMDD`, day `00` kept, `Int64` in AFTS3, string in pysystemtrade. | §4.1, §4.2 |
+| Costs and instrument metadata always from AFTS3's catalogue. | §4.2 |
+
+## 8. Parity and bug logs
+
+The parity log (§5.5) is separate from `docs/bug-log.md`: the bug log records bugs in Carver's
+original code; the parity log records differences between AFTS3 and pysystemtrade. A bug found in
+AFTS3 through parity gets a bug-log-style fix with a test and is cross-referenced from its `PST-`
+entry.
+
+## 9. Traceability
+
+- `docs/pysystemtrade-map.md`: tables per area (data model, volatility, forecasts, scaling and
+  combination, sizing and buffering, production processes, config keys). A test parses every
+  `pysystemtrade` path (`module.Class`, `module.function`, `file.yaml:key`) and checks it exists at
+  `PINNED_COMMIT` with `git -C <root> cat-file -e` / `git grep` (marker `pysystemtrade`); a
+  second, CI-safe test checks every `PST:` docstring line appears in the map.
+- `AFTS3-PATCHES.md` in the fork lists each change of mine with its commit and reason.
+
+## 10. Book — Part X: From backtest to broker
+
+| # | Notebook | Stage | Uses |
+|---|---|---|---|
+| 10.1 | One instrument, many contracts: contract prices, roll calendars, multiple prices, back-adjustment, spot FX — in pysystemtrade's model | A | exported AFTS3 data; a small store fixture |
+| 10.2 | Two systems, one strategy: reading the parity log; why correct systems disagree | B | parity fixtures |
+| 10.3 | The production loop: processes, stores, the hook and the targets file | C | targets-file and store fixtures |
+| 10.4 | Paper trading: safety, reconciliation, failure modes, what short history means | C | reconciliation fixtures |
+
+S§10 template, hidden-value checks, separate solutions, executed in CI on fixtures only; no
+notebook connects to IB, MongoDB or the sibling checkout. `book/README.md` and the glossary grow
+with them.
+
+## 11. Testing and verification
+
+| Layer | What | Runs in CI |
+|---|---|---|
+| unit | formats, mappings, export writers, `PstParquetRepository` on a fixture store, targets file, `buffer_band`, `latest_targets`, CLI argument handling | yes |
+| repository contract | the S§4.3 contract tests parametrised with `PstParquetRepository` | yes |
+| parity (`-m parity`) | AFTS3 against committed parity fixtures | yes |
+| integration (`-m pysystemtrade`) | round trip, map paths at the pin, driver calls | no (needs `AFTS3_PST_ROOT`) |
+| fork | `afts3_bridge/tests/` with pysystemtrade's pytest | no (fork) |
+| manual | bootstrap and daily-cycle runbooks on the paper account | no |
+
+New markers `parity` and `pysystemtrade` are registered in `pyproject.toml`; AGENTS.md and CI
+list the commands (the CI guard keeps them in step). Mutation evidence for every new guard (the
+v3.0 practice).
+
+**Definition of done per stage:** its FRs met; tests green including `-m pysystemtrade` locally;
+v3.0 unchanged (NFR-I10); docs and the map updated; its notebooks executing; a pull request into
+`develop` with CI green, reviewed, approved by me.
+
+## 12. Tooling
+
+- AFTS3: as v3.0 (`uv`, ruff, black, isort, pytest, nbmake).
+- Sibling: its own `.venv` (§4.4); pysystemtrade's tests run with its pytest.
+- Agents in the fork follow upstream's `AGENTS.md` (I§5.11): local topic branch only; I merge into
+  `develop` and push.
+
+## 13. Areas of concern (owner review needed)
+
+| # | Concern | Recommendation |
+|---|---|---|
+| C1 | **Short history (D13).** IB gives about one to two years per instrument. Slow rules and the long-run volatility average are weak for months; paper results are not comparable with the 40-year backtests. | Accept for Stage C (its goal is the plumbing); Part X 10.4 explains it; a data vendor remains an option for a later intent. |
+| C2 | **Committing parity fixtures.** They are pysystemtrade outputs, but computed on AFTS3's own data that is already public, like golden masters. | Commit them (§7); market data itself is never committed. Confirm this reading of D6. |
+| C3 | **No pysystemtrade backtest for the AFTS3 strategy.** pysystemtrade's strategy report and interactive backtest tools need a stored `System`; the hook has none. | Minimal `report_afts3` (targets file and band per instrument); the full pysystemtrade strategy report is unavailable for this strategy. |
+| C4 | **Recognising a paper account.** The `DU` prefix is IB's convention for paper accounts as far as I know; unverified here. | First Stage C task: confirm with the Gateway and record it; the guard refuses when unsure. |
+| C5 | **Upstream syncs can break the hook.** It uses `dataCapital`, `dataCurrency`, `dataContracts`, `dataOptimalPositions`, `bufferedOptimalPositions`. | Characterisation tests in `afts3_bridge/tests/`; run them before moving the pin. |
+| C6 | **macOS.** pysystemtrade's scripts and crontab assume Linux. | Stage C runs the one-shot `update_*` scripts by hand; scheduling (launchd or cron) is Stage D. |
+| C7 | **Dynamic optimisation (ch25) cannot run in this slice.** It needs actual broker positions as an input. | Refused by `latest_targets`; a later intent can pass current positions to AFTS3. |
+| C8 | **Capital.** pysystemtrade's strategy capital comes from the paper account's value and strategy weights, not from the AFTS3 config. | The hook passes it with `--capital`; the config's `capital` is a placeholder for production. |
+| C9 | **Orders reach IB.** Even on paper, a wrong position is a real order. | Guard (§6.7), stale-price stop (§6.6), first cycles supervised, reconciliation every day. |
+| C10 | **Natural gas is a large contract** (NG, 10 000 MMBtu). | Fine with a paper account's capital; for real money it would be replaced by a smaller contract. Owner may swap it. |
+| C11 | **pysystemtrade's configuration files** (instrument, roll and spread-cost config) come from its repository. | Treated as configuration, not market data, so allowed under D6. Confirm. |
+
+## 14. Calls made by Claude (for the owner to check)
+
+1. Two parity cases, `p1-ewmac` and `p2-ch11` (§5.1).
+2. Paper instruments SP500_micro, US10, GAS_US with equal weights (§6.2).
+3. The hook *pulls* targets by calling AFTS3 inside `run_systems`, so AFTS3 never works on stale
+   prices and needs no schedule of its own (§6.6).
+4. JSON for the targets file (small, readable, auditable) (§6.5).
+5. `DATETIME` written at 00:00; reads keep the last observation per day (§4.1, §4.2).
+6. The pin is a constant in code (`PINNED_COMMIT`), checked before every driver call (§4.4).
+7. The fork's code lives in a new top-level package `afts3_bridge/` on topic branch
+   `feature-afts3-bridge` (no upstream issue number exists for it) (§3.3).
+8. Stage C runs by hand; scheduling and monitoring belong to Stage D (§6.8).
+9. `round_positions` ignored for targets; `dynamic_optimisation` refused (§6.4).
+
+## 15. Milestones (input to the plans)
+
+| M | Content | Book |
+|---|---|---|
+| M8 — Stage A | sibling environment; `integrations` package, layering; export; `PstParquetRepository` and contract tests; round trip; `afts3 pst check/export`; map skeleton; AGENTS.md and CI markers | 10.1 |
+| M9 — Stage B | parity drivers and harness; cases `p1-ewmac`, `p2-ch11`; parity tests and log with guard; map tables for the strategy pipeline | 10.2 |
+| M10 — Stage C | `buffer_band`, `latest_targets`, targets file, `afts3 pst positions/reconcile`; fork `afts3_bridge` with tests; paper-account guard; bootstrap and daily-cycle runbooks; first supervised cycles; ADR-001 | 10.3, 10.4 |
+
+Each milestone gets its own plan (`docs/plan/plan-m8-…` etc.) with the owner's approval and ends
+with a pull request into `develop`.
