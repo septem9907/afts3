@@ -212,3 +212,25 @@ def test_backtest_without_costs_on_store_equals_files_before_first_difference(
         on_store.portfolio_returns.loc[:before],
         on_files.portfolio_returns.loc[:before],
     )
+
+
+def test_costs_on_store_backtest_loses_sp500_micro_returns(pst, local):
+    """Characterises the engine's behaviour described in PST-002; not a goal.
+
+    The store's `current` is NaN on SP500_micro's last 15 dates, so the last volatility
+    is NaN and NOTE-001 (costs deflated by the final volatility) makes every cost and
+    return NaN; `aggregate_returns` then drops the instrument. Update this test if the
+    engine is changed to raise on a NaN final volatility.
+    """
+    config = load_config(CONFIG)
+    on_store, on_files = run_backtest(config, pst), run_backtest(config, local)
+    returns_store = on_store.instrument_returns["SP500_micro"]
+    returns_files = on_files.instrument_returns["SP500_micro"]
+    assert len(returns_store) == len(returns_files) == 10449
+    assert int(returns_store.isna().sum()) == 10449
+    assert int(returns_files.isna().sum()) == 263  # the start-up dates only
+    store_start = on_store.portfolio_returns.index[0]
+    files_start = on_files.portfolio_returns.index[0]
+    assert store_start == pd.Timestamp("1990-07-30")  # GAS_US only
+    assert files_start == pd.Timestamp("1982-09-16")
+    assert store_start > files_start
