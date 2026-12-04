@@ -10,6 +10,7 @@ from tests.conftest import REPO_ROOT
 
 MAP = REPO_ROOT / "docs" / "pysystemtrade-map.md"
 SRC = REPO_ROOT / "src" / "afts3"
+_CELL_SPLIT = re.compile(r"(?<!\\)\|")  # a pipe escaped as \| stays in its cell
 GitFn = Callable[[Path, Sequence[str]], bool]
 
 
@@ -26,7 +27,7 @@ def pst_paths(map_text: str) -> list[str]:
         if not line.startswith("|"):
             column = None
             continue
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        cells = [c.strip() for c in _CELL_SPLIT.split(line.strip().strip("|"))]
         if column is None:
             names = [c.lower() for c in cells]
             column = names.index("pysystemtrade") if "pysystemtrade" in names else -1
@@ -93,10 +94,11 @@ def test_pst_paths_reads_only_the_pysystemtrade_column():
     text = (
         "| AFTS3 | pysystemtrade | Notes |\n|---|---|---|\n"
         "| `a.B` | `x.y.Z`, `p/q.csv` and `d/c.yaml:key` | see `PST-001` |\n"
-        "| `c` | — | none |\n\n"
+        "| `c` | — | none |\n"
+        "| `\\|d\\| x` | `k/m.yaml:key2` | n |\n\n"
         "| Other | Notes |\n|---|---|\n| `u.V` | `w.X` |\n"
     )
-    assert pst_paths(text) == ["x.y.Z", "p/q.csv", "d/c.yaml:key"]
+    assert pst_paths(text) == ["x.y.Z", "p/q.csv", "d/c.yaml:key", "k/m.yaml:key2"]
 
 
 def test_map_names_pysystemtrade_paths():
