@@ -1,11 +1,12 @@
 # Spec: AFTS3 × pysystemtrade integration — requirements and design
 
 Author: septem9907 (product owner), drafted with Claude Code.
-Date: 2026-12-04. Status: **accepted (2026-12-04)**.
+Date: 2026-12-04. Status: **accepted (2026-12-04); amended 2026-12-04 at plan approval** (§4.2,
+§5.2, §15: owner decisions 2–4 of `docs/plan/plan-pysystemtrade-integration.md`).
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
-Next artifact: `docs/plan/plan-pysystemtrade-integration.md` (one plan per stage).
+Next artifact: `docs/plan/plan-pysystemtrade-integration.md` (one section per stage).
 
 This spec turns the accepted intent into requirements and a design a build plan can be written
 against. *I§n* points to the intent, *D1–D12* to its decisions (§9 there), *S§n* to the v3.0 spec
@@ -212,7 +213,7 @@ with the time index in the file.
 
 | AFTS3 method | Collection / identifier | Mapping |
 |---|---|---|
-| `daily_prices(code)` | `futures_adjusted_prices/{CODE}` (`price`) and `futures_multiple_prices/{CODE}` (`PRICE`) | `adjusted` = `price`, `current` = `PRICE`; outer-joined on dates |
+| `daily_prices(code)` | `futures_adjusted_prices/{CODE}` (`price`) and `futures_multiple_prices/{CODE}` (`PRICE`) | `adjusted` = `price`, `current` = `PRICE`; rows are the adjusted prices' dates, `current` NaN where the multiple prices have no row |
 | `carry(code)` | `futures_multiple_prices/{CODE}` | `PRICE`→`price`, `CARRY`→`carry`, `FORWARD`→`forward`, `*_CONTRACT` strings → `Int64` |
 | `fx_rate(ccy)` | `spotfx_prices/{CCY}USD` (`price`) | `rate` = `price`; USD as in `ParquetRepository` |
 | `catalogue()`, `example_returns()` | — | delegated to AFTS3's local `ParquetRepository` (costs and metadata stay AFTS3's) |
@@ -269,8 +270,9 @@ checkout needed; the existing hourly test skips because `available("hourly")` is
 The driver builds a pysystemtrade `System` with `csvFuturesSimData(csv_data_paths=…)` on the
 exported files and a config that pins pysystemtrade to AFTS3's fixed values: forecast scalars from
 `afts3.forecasts.scaling` (no estimation), fixed forecast weights and FDM equal to AFTS3's, fixed
-instrument weights and IDM, AFTS3's capital and risk target, cap ±20, buffering by position with
-fraction 0.1. Where pysystemtrade has no switch to match AFTS3 (e.g. its volatility estimator's
+instrument weights and IDM, AFTS3's capital and risk target, cap ±20, buffering with
+pysystemtrade's `forecast` buffer method (buffer = fraction × average position, AFTS3's band; its
+`position` method sizes the buffer from the optimal position instead) and fraction 0.1. Where pysystemtrade has no switch to match AFTS3 (e.g. its volatility estimator's
 defaults, its carry smoothing), the difference is measured and logged, not hidden. The mapping of
 every config key is a table in `docs/pysystemtrade-map.md`.
 
@@ -562,5 +564,5 @@ v3.0 unchanged (NFR-I10); docs and the map updated; its notebooks executing; a p
 | M9 — Stage B | parity drivers and harness; cases `p1-ewmac`, `p2-ch11`; parity tests and log with guard; map tables for the strategy pipeline | 10.2 |
 | M10 — Stage C | `buffer_band`, `latest_targets`, targets file, `afts3 pst positions/reconcile`; fork `afts3_bridge` with tests; paper-account guard; bootstrap and daily-cycle runbooks; first supervised cycles; ADR-001 | 10.3, 10.4 |
 
-Each milestone gets its own plan (`docs/plan/plan-m8-…` etc.) with the owner's approval and ends
-with a pull request into `develop`.
+The three milestones are planned in one file, `docs/plan/plan-pysystemtrade-integration.md`, a
+section per stage, approved by the owner; each milestone ends with a pull request into `develop`.
