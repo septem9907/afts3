@@ -6,7 +6,8 @@ Sub-commands:
 - ``afts3 chapter <id> [--out DIR]``: run a recipe and write a report;
 - ``afts3 backtest <config.yaml> [--out DIR]``: run a YAML strategy config (see
   ``examples/configs/``) and write a report;
-- ``afts3 data convert --source DIR --dest DIR``: convert the original CSVs to Parquet.
+- ``afts3 data convert --source DIR --dest DIR``: convert the original CSVs to Parquet;
+- ``afts3 pst check``: check the sibling pysystemtrade checkout (pin, environment).
 
 Configuration and data errors are printed as ``error: ...`` with exit code 2.
 """
@@ -46,6 +47,11 @@ def build_parser() -> argparse.ArgumentParser:
     backtest.add_argument("config", type=Path)
     backtest.add_argument("--out", type=Path, default=None)
     backtest.set_defaults(func=_run_backtest)
+    pst = sub.add_parser("pst", help="pysystemtrade integration commands")
+    pst_sub = pst.add_subparsers(dest="pst_command", required=True)
+    pst_sub.add_parser(
+        "check", help="check the sibling pysystemtrade checkout and environment"
+    ).set_defaults(func=_run_pst_check)
     return parser
 
 
@@ -58,6 +64,30 @@ def _run_convert(args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     print(f"wrote {len(written)} files to {args.dest}")
+    return 0
+
+
+def _run_pst_check(args: argparse.Namespace) -> int:
+    import json
+
+    from afts3.integrations.pysystemtrade import pst_root
+    from afts3.integrations.pysystemtrade.runner import (
+        PstError,
+        check_pin,
+        run_driver,
+    )
+
+    root = pst_root()
+    try:
+        commit = check_pin(root)
+        info = json.loads(run_driver("check_env.py", [], root=root))
+    except (PstError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(f"root: {root}")
+    print(f"commit: {commit}  pinned: yes")
+    print(f"python: {info['python']}")
+    print(f"pandas: {info['pandas']}")
     return 0
 
 

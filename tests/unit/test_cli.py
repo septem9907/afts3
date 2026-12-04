@@ -125,3 +125,8 @@ def test_chapter_passes_config_text_only_for_config_recipes(tmp_path, monkeypatc
     runner = next(r for r in RECIPES.values() if r.config is None)
     assert main(["chapter", runner.id, "--out", str(tmp_path)]) == 0
     assert seen["text"] is None
+
+
+def test_pst_without_subcommand_is_a_usage_error(capsys):
+    assert main(["pst"]) == 2
+    assert "required" in capsys.readouterr().err
