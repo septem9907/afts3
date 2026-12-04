@@ -108,3 +108,5 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | 09.1 | [Running AFTS3 as an application](09_1_running_afts3.ipynb) | — | the application layer is new (`afts3.cli`, `afts3.config`, `afts3.reporting`) |
 | 09.2 | [Overfitting, look-ahead and how to trust a backtest](09_2_trusting_a_backtest.ipynb) | whole book | — (look-ahead cases of `chapter5.py`, `chapter15.py`, `chapter16.py`, `chapter25objects_and_functions.py`, `chapter26.py`) |
 | 09.3 | [Paper trading and operations; what Interactive Brokers and pysystemtrade add, and the book wrap-up](09_3_paper_trading_and_operations.ipynb) | whole book | — (operations and checks are new in `afts3`; formulas of `chapter2.py` and `chapter8.py` reused) |
+| **Part X** | **From backtest to broker** | | |
+| 10.1 | [One instrument, many contracts; how pysystemtrade stores prices](10_1_one_instrument_many_contracts.ipynb) | — | — (the bridge `afts3.integrations.pysystemtrade` is new in `afts3`; data model of pysystemtrade, parity entries PST-001 to PST-003) |
