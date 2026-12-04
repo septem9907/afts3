@@ -22,7 +22,13 @@ from afts3.integrations.pysystemtrade.formats import (
 
 def _write(frame: pd.DataFrame, path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
+    frame = frame.copy()
     frame.index.name = STORE_INDEX_NAME
+    frame.columns = frame.columns.astype(object)  # pandas 3 labels them ``str``
+    for name in frame.columns:
+        if pd.api.types.is_string_dtype(frame[name]):
+            # pandas 3 would write ``large_string``; pysystemtrade writes ``string``
+            frame[name] = frame[name].astype(object)
     frame.to_parquet(path, coerce_timestamps="us", allow_truncated_timestamps=True)
     return path
 

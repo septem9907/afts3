@@ -38,6 +38,9 @@ pytest -m pysystemtrade`).
 | `afts3.integrations.pysystemtrade.export.export_csv`, adjusted prices | `sysdata.csv.csv_adjusted_prices.csvFuturesAdjustedPricesData` | |
 | `export_csv`, multiple prices | `sysdata.csv.csv_multiple_prices.csvFuturesMultiplePricesData` | index label `DATETIME` |
 | `export_csv`, spot FX | `sysdata.csv.csv_spot_fx.csvFxPricesData` | |
+| `tools/pst/csv_to_store.py`, adjusted prices | `sysdata.futures.adjusted_prices.futuresAdjustedPricesData` | `add_adjusted_prices` copies the CSV file into the store; the round trip in `tests/integration/test_pst_roundtrip.py` |
+| `tools/pst/csv_to_store.py`, multiple prices | `sysdata.futures.multiple_prices.futuresMultiplePricesData` | `add_multiple_prices` |
+| `tools/pst/csv_to_store.py`, spot FX | `sysdata.fx.spotfx.fxPricesData` | `add_fx_prices` |
 | `afts3.integrations.pysystemtrade.formats.int64_to_contracts` | `syscore.genutils.str_of_int` | `<NA>` becomes `""` |
 | `afts3.integrations.pysystemtrade.formats.fx_identifier` | `sysdata.parquet.parquet_spotfx_prices.parquetFxPricesData` | `EUR` gives `EURUSD` |
 
