@@ -25,7 +25,7 @@ _helpers.setup_plotting()
 #
 # Parts I to IX gave every instrument **one price column** and a small **carry table**, and never asked where they came from. The production system the book keeps pointing at, [pysystemtrade](https://github.com/pst-group/pysystemtrade), keeps the same facts in a different shape: a store of Parquet files (or CSV files) with **adjusted prices**, **multiple prices** and **spot FX**. This notebook is the first of Part X, "From backtest to broker". It teaches that data model with the three instruments of the book, by writing AFTS3's own data into pysystemtrade's layout in a temporary folder and reading it back.
 #
-# There is no AFTS chapter behind it. The code is new in `afts3` and is the *bridge* between the two environments: files only (CSV, Parquet), never an import. The notebook does not import pysystemtrade, does not call the sibling checkout, Interactive Brokers or a database, and writes nothing into the repository: everything goes into a `tempfile.TemporaryDirectory()` that disappears when the cell ends.
+# There is no AFTS chapter behind it. The code is new in `afts3` and is the *bridge* between the two environments: files only (CSV, Parquet), never an import. The notebook does not import pysystemtrade, does not call the sibling checkout, Interactive Brokers or a database, and writes nothing into the repository: everything goes into a `tempfile.TemporaryDirectory()` that the last cell removes with `TMP.cleanup()`.
 #
 # | | |
 # |---|---|
@@ -365,7 +365,7 @@ print("repository index dtype:", back.index.dtype, "| index name:", back.index.n
 print("the store holds:", {kind: pst.available(kind) for kind in ("daily", "carry", "fx")})
 
 # %% [markdown]
-# **What is measured (PST-001).** The files keep time stamps in microseconds (`datetime64[us]`), the index is named `index`, and a missing contract id is an empty string. AFTS3's tables want midnight stamps in nanoseconds, an index named `date`, and `Int64` contract ids with `<NA>` for missing ones. The repository converts, one row per calendar day with the last valid value of each column. Here every day has one stamp, so nothing changes; an IB-built store can hold several stamps per day, and then only the last valid value of each column is kept.
+# **What is measured (PST-001).** The files keep time stamps in microseconds (`datetime64[us]`), the index is named `index`, and a missing contract id is an empty string. AFTS3's tables want midnight stamps in nanoseconds, an index named `date`, and `Int64` contract ids with `<NA>` for missing ones. The repository converts, one row per calendar day with the last valid value of each column. Here every day has one stamp, so nothing changes; an IB-built store can hold several stamps per day, and then only the last valid value of each column is kept. Weekend stamps and days whose stamps are all NaN on an IB-built store are an open point (PST-004).
 #
 # Now the round trip: what comes back equal to the original, and what does not.
 
@@ -473,7 +473,7 @@ print(f"US10 roll rows with no gap change on the row before: {len(unmatched)}; t
 # - **Testing a floating-point gap with `== 0`.** The gap is a difference of floats, so a flat stretch can differ from zero by rounding. Use a tolerance.
 # - **Reading adjusted-price levels as prices.** The gap is zero at the end and large far back; only changes in the adjusted price are profits.
 # - **Comparing two series on different calendars.** The carry table has dates the daily table does not (NOTE-002); join on the dates you mean, and say which.
-# - **Treating the late US10 stamp as a one-day price lag.** It is a stamp on the contract and price columns of the carry table; the adjusted prices follow the daily table's calendar.
+# - **Treating the late US10 stamp as a lag of the adjusted prices.** The late stamp is on the carry table: its `price` on a date is the previous business day's price (NOTE-002, PST-002). The adjusted prices are not lagged; they follow the daily table's calendar.
 # - **Assuming a read of a store equals the files.** Everything round-trips except the convention in PST-002; an exact comparison of `current` fails for US10 by construction.
 # - **Believing this notebook rebuilds a roll calendar.** It does not; without individual contract prices it only reads the rolls the data already contain.
 # - **Reading anything here as advice.** The numbers describe three instruments' data files.

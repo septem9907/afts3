@@ -38,6 +38,8 @@ def write_store(
     codes: Sequence[str],
     store: Path,
     currencies: Sequence[str] = (),
+    *,
+    overwrite: bool = False,
 ) -> list[Path]:
     """Write ``codes`` and ``currencies`` as pysystemtrade's Parquet classes would.
 
@@ -45,12 +47,25 @@ def write_store(
     ``futures_multiple_prices/{CODE}`` (the six columns; prices float64, contracts
     strings with ``""`` when missing; ``FORWARD`` NaN and ``FORWARD_CONTRACT`` ``""``
     when the repository has no forward) and ``spotfx_prices/{CCY}USD`` (``price``).
-    The index is named ``index``. Returns the paths written.
+    The index is named ``index``. Raises ``FileExistsError`` naming the first file
+    that already exists, before writing anything, unless ``overwrite=True``. Returns
+    the paths written.
 
     AFTS: new
     PST: sysdata.parquet.parquet_access.ParquetAccess
     """
     store = Path(store)
+    if not overwrite:
+        targets = [
+            store / folder / f"{code}.parquet"
+            for code in codes
+            for folder in (ADJUSTED_PRICES, MULTIPLE_PRICES)
+        ] + [store / SPOT_FX / f"{fx_identifier(c)}.parquet" for c in currencies]
+        for target in targets:
+            if target.exists():
+                raise FileExistsError(
+                    f"{target} already exists; overwrite=True replaces it"
+                )
     written: list[Path] = []
     for code in codes:
         adjusted = repo.daily_prices(code)["adjusted"].astype("float64")

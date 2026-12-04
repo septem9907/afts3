@@ -39,8 +39,9 @@ are excluded from linting. The original `chapterN.py` scripts live in
 ## Rules
 
 - Layering: follow spec section 3.3 (`constants <- instruments <- data`, calculation modules
-  take data as arguments, only `backtest.engine`, `chapters`, `cli` and notebooks touch a
-  repository, nothing in the core imports `reporting`, `cli` or `data.parquet`). A unit test
+  take data as arguments, only `backtest.engine`, `chapters`, `cli`, notebooks and the `integrations` edge
+  package (`export_csv`, `write_store`, `PstParquetRepository` read or implement repositories)
+  touch a repository, nothing in the core imports `reporting`, `cli` or `data.parquet`). A unit test
   enforces this.
 - Differences between AFTS3 and pysystemtrade go to `docs/parity-log.md` (`PST-NNN`), never
   to the bug log; map every `PST:` docstring line in `docs/pysystemtrade-map.md`.

@@ -27,8 +27,9 @@ integrations  every package above except reporting and chapters (config included
 cli           anything
 ```
 
-Calculation modules receive data as arguments. Only `backtest.engine`, `chapters`, `cli`
-and the notebooks touch a repository. Nothing in the core imports `reporting`, `cli` or
+Calculation modules receive data as arguments. Only `backtest.engine`, `chapters`, `cli`,
+the notebooks and the `integrations` edge package (`export_csv`, `write_store` and
+`PstParquetRepository` read or implement repositories) touch a repository. Nothing in the core imports `reporting`, `cli` or
 `data.parquet`. `tests/traceability/test_layers.py` scans imports to enforce this.
 
 `integrations` is an edge package: it may import the core and `data.parquet` (with
@@ -59,7 +60,11 @@ config/           models.py (StrategyConfig, load_config, with_updates)
 backtest/         engine.py, pnl.py, synthetic.py, event/ (hourly simulator)
 chapters.py       RECIPES, recipe_ids, run_recipe, ChapterResult
 reporting/        report.py (write_report), plots.py
-integrations/     pysystemtrade/ (PINNED_COMMIT, pst_root; the bridge to the sibling checkout)
+integrations/     pysystemtrade/ (PINNED_COMMIT, pst_root; the bridge to the sibling checkout):
+                  runner.py runs the sibling's Python and checks the pin; formats.py store
+                  names and the daily-day rule; store.py write_store (Parquet store);
+                  repository.py PstParquetRepository (reads a store); export.py export_csv
+                  (pysystemtrade's CSV layout)
 cli.py            the afts3 command
 ```
 

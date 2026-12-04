@@ -47,6 +47,11 @@ def test_export_writes_the_five_layouts(exported):
     assert _lines(dest / "csvconfig" / "spreadcosts.csv")[0] == "Instrument,SpreadCost"
 
 
+def test_export_accepts_a_str_destination(tmp_path, repo):
+    paths = export_csv(repo, ["SP500_micro"], str(tmp_path))
+    assert paths and all(p.is_file() and tmp_path in p.parents for p in paths)
+
+
 def test_fx_layout(tmp_path, repo):
     paths = export_csv(repo, ["SP500_micro"], tmp_path, currencies=["EUR"])
     fx = tmp_path / "fx_prices_csv" / "EURUSD.csv"

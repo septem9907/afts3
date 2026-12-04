@@ -126,6 +126,8 @@ def _run_pst_export(args: argparse.Namespace) -> int:
             codes = [c.strip() for c in args.instruments.split(",") if c.strip()]
         else:
             raise ValueError("give --instruments A,B or --config FILE")
+        if not codes:
+            raise ValueError("no instrument given: --instruments needs a code")
         currencies = [c.strip() for c in args.fx.split(",") if c.strip()]
         written = export_csv(
             ParquetRepository(), codes, args.to, currencies=currencies, costs=costs

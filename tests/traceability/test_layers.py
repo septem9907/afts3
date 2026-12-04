@@ -95,7 +95,7 @@ def test_every_existing_module_has_known_layer():
     assert unknown == set()
 
 
-def test_only_chapters_and_cli_import_parquet():
+def test_only_chapters_cli_and_integrations_import_parquet():
     pairs = [
         ("afts3.backtest.engine", "afts3.data.parquet"),
         ("afts3.data.repository", "afts3.data.parquet"),
@@ -104,6 +104,8 @@ def test_only_chapters_and_cli_import_parquet():
     assert len(violations_for(pairs)) == 3
     assert violations_for([("afts3.chapters.ch04", "afts3.data.parquet")]) == []
     assert violations_for([("afts3.cli", "afts3.data.parquet")]) == []
+    repository = "afts3.integrations.pysystemtrade.repository"
+    assert violations_for([(repository, "afts3.data.parquet")]) == []
     src = "from afts3.data.parquet import ParquetRepository\n"
     found = afts3_imports_in_source("afts3.risk.vol", src)
     assert len(violations_for([("afts3.risk.vol", t) for t in found])) == 1

@@ -41,5 +41,5 @@ def pytest_collection_modifyitems(config, items):
         return
     skip = pytest.mark.skip(reason=reason)
     for item in items:
-        if "pysystemtrade" in item.keywords:
+        if item.get_closest_marker("pysystemtrade") is not None:
             item.add_marker(skip)

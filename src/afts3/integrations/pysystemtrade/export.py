@@ -39,7 +39,7 @@ INSTRUMENT_CONFIG_COLUMNS = (
 def export_csv(
     repo: MarketDataRepository,
     codes: Sequence[str],
-    dest: Path,
+    dest: Path | str,
     *,
     currencies: Sequence[str] = (),
     costs: Mapping[str, float] | None = None,
@@ -59,6 +59,7 @@ def export_csv(
     PST: sysdata.csv.csv_multiple_prices.csvFuturesMultiplePricesData
     PST: sysdata.csv.csv_spot_fx.csvFxPricesData
     """
+    dest = Path(dest)
     costs = costs or {}
     catalogue = repo.catalogue()
     instruments: dict[str, Instrument] = {}

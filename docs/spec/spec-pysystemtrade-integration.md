@@ -2,7 +2,8 @@
 
 Author: septem9907 (product owner), drafted with Claude Code.
 Date: 2026-12-04. Status: **accepted (2026-12-04); amended 2026-12-04 at plan approval** (§4.2,
-§5.2, §15: owner decisions 2–4 of `docs/plan/plan-pysystemtrade-integration.md`).
+§5.2, §15: owner decisions 2–4 of `docs/plan/plan-pysystemtrade-integration.md`); amended
+at the Stage A gate (§4.2, §4.3, §7) to the implemented daily rule.
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
@@ -221,10 +222,13 @@ with the time index in the file.
 | `available(kind)` | directory listing | `daily`/`carry`: instruments with both collections; `fx`: currencies; `hourly`: `[]` |
 
 **Timestamps (the BUG-010 class of error):** every series is normalised to one row per calendar
-day — the **last** observation of the day, stamped at midnight. pysystemtrade's production stores
-can hold intraday stamps (IB closes, merged daily and hourly bars); the rule keeps the latest
-known value per day. Two rows that normalise to the same day keep the later one; this is logged as
-parity-log convention `PST-001`. Tz-aware indexes are refused (`align_to_index` already raises on
+day that has a stamp, stamped at midnight, each column holding its **last valid value** of that day
+(`formats.daily_index`; a column is NaN only when it has no valid value that day). pysystemtrade's
+production stores can hold intraday stamps (IB closes, merged daily and hourly bars). A contract
+column takes its value from the stamp of its price's last valid value (`formats.daily_multiple_prices`).
+Of two equal stamps the later one wins. Weekend days with a stamp and days whose stamps are all NaN
+are rows of their own, which differs from pysystemtrade's business-day view; this is parity-log
+`PST-004` (open), and the rule itself is logged as convention `PST-001`. Tz-aware indexes are refused (`align_to_index` already raises on
 mixed zones).
 
 The repository validates every frame against the S§4.1 schemas (index names `date`) before
@@ -237,7 +241,7 @@ checkout needed; the existing hourly test skips because `available("hourly")` is
 `tests/integration/test_pst_roundtrip.py` (marker `pysystemtrade`):
 
 1. export three instruments (SP500_micro, US10, GAS_US) and EUR FX to a temp dir (§4.1);
-2. run the driver `tools/pst/write_store.py` with the sibling's Python: it reads the CSVs with
+2. run the driver `tools/pst/csv_to_store.py` with the sibling's Python: it reads the CSVs with
    pysystemtrade's own CSV classes and writes them with its own Parquet classes into a temp store
    (`ParquetAccess(<temp>)`; no private config, no MongoDB);
 3. read the temp store with `PstParquetRepository`;
@@ -467,7 +471,7 @@ it.
 | No market data from pysystemtrade's repository; its CSV data are never read by AFTS3 (D6). | §4, §6.3 |
 | Exports, the pysystemtrade store and IB data stay local, git-ignored, never committed (I§5.8). | §4.1, §6 |
 | Parity fixtures (model outputs on AFTS3's own, already public data) are committed like golden masters (§13 C2). | §5.3 |
-| One row per calendar day, last observation, midnight stamp, at every read from pysystemtrade (`PST-001`). | §4.2 |
+| One row per calendar day that has a stamp, each column's last valid value of the day (a contract from its price's stamp), midnight stamp, at every read from pysystemtrade; weekend and NaN-only days as in `PST-004` (`PST-001`). | §4.2 |
 | Contract ids: 8-digit `YYYYMMDD`, day `00` kept, `Int64` in AFTS3, string in pysystemtrade. | §4.1, §4.2 |
 | Costs and instrument metadata always from AFTS3's catalogue. | §4.2 |
 

@@ -158,6 +158,12 @@ def test_cli_pst_export_refuses_synthetic(tmp_path, capsys):
     assert not list(tmp_path.iterdir())
 
 
+def test_cli_pst_export_refuses_an_empty_instrument_list(tmp_path, capsys):
+    assert main(["pst", "export", "--instruments", ",", "--to", str(tmp_path)]) == 2
+    assert "error:" in capsys.readouterr().err
+    assert not list(tmp_path.iterdir())
+
+
 def test_cli_pst_export_needs_instruments_or_config(tmp_path, capsys):
     assert main(["pst", "export", "--to", str(tmp_path)]) == 2
     assert "--instruments" in capsys.readouterr().err

@@ -2,9 +2,12 @@
 
 import numpy as np
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
 from afts3.integrations.pysystemtrade.formats import (
+    MULTIPLE_COLUMNS,
     contracts_to_int64,
     daily_index,
     daily_multiple_prices,
@@ -109,6 +112,38 @@ def test_write_store_layout(tmp_path):
     assert multiple["FORWARD"].isna().all()
     fx = pd.read_parquet(expected[2])
     assert list(fx.columns) == ["price"] and fx.index.name == "index"
+
+
+def test_write_store_arrow_schema(tmp_path):
+    paths = write_store(FakeRepository(), ["AAA"], tmp_path, ["EUR"])
+    for path in paths:
+        schema = pq.read_schema(path)
+        assert schema.field("index").type == pa.timestamp("us"), path.name
+        pandas_meta = schema.pandas_metadata
+        assert pandas_meta["column_indexes"][0]["numpy_type"] == "object", path.name
+        for field in schema:
+            if field.name.endswith("_CONTRACT"):
+                assert field.type == pa.string(), (path.name, field.name)
+    multiple = pq.read_schema(paths[1])
+    assert [f.name for f in multiple if f.name != "index"] == list(MULTIPLE_COLUMNS)
+    assert [f.name for f in pq.read_schema(paths[0]) if f.name != "index"] == ["price"]
+
+
+def test_write_store_refuses_an_existing_file_and_leaves_it_unchanged(tmp_path):
+    existing = tmp_path / "futures_multiple_prices" / "AAA.parquet"
+    existing.parent.mkdir(parents=True)
+    existing.write_bytes(b"keep me")
+    with pytest.raises(FileExistsError, match=r"AAA\.parquet.*overwrite=True"):
+        write_store(FakeRepository(), ["AAA"], tmp_path, ["EUR"])
+    assert existing.read_bytes() == b"keep me"
+    written = sorted(p.name for p in tmp_path.rglob("*") if p.is_file())
+    assert written == ["AAA.parquet"]  # nothing else was written first
+
+
+def test_write_store_overwrites_only_when_asked(tmp_path):
+    first = write_store(FakeRepository(), ["AAA"], tmp_path, ["EUR"])
+    second = write_store(FakeRepository(), ["AAA"], tmp_path, ["EUR"], overwrite=True)
+    assert second == first and all(p.stat().st_size > len(b"keep me") for p in second)
 
 
 def test_daily_index_skips_nan_at_last_stamp():
