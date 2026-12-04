@@ -18,6 +18,8 @@ uv run black --check src tests tools
 uv run isort --check-only src tests tools
 uv run pytest -m regression -q       # golden-master regression only (all ported recipes, correlation,
                                      # 4-handcrafting, 4-selection; package `afts3.portfolio`)
+AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q  # needs the sibling checkout
+uv run pytest -m parity -q           # parity fixtures against pysystemtrade (no checkout needed)
 uv run afts3 chapters                # list recipes; `afts3 chapter <id>` runs one
 uv run afts3 backtest <config.yaml>  # run a strategy config, e.g. examples/configs/*.yaml
 uv run python tools/make_golden.py <ids...>  # regenerate golden masters from the tag `originals`
@@ -77,4 +79,15 @@ are excluded from linting. The original `chapterN.py` scripts live in
   `cost_per_contract` on the instrument entry (no catalogue costs). With a universe rule it also needs its own
   `asset_classes` entry (a synthetic does not join its base's class), and every leg needs the same contract
   spacing (`synthetic_carry` raises otherwise and when a leg's contract date is missing, NOTE-028).
+- Edge package `afts3.integrations` (`pysystemtrade/`): may import the core, `config` and
+  `data.parquet`; nothing but `cli` imports it. `src/afts3` never imports pysystemtrade, and
+  the files exchanged between the environments are CSV, Parquet or JSON. `PINNED_COMMIT` is
+  the pysystemtrade commit the bridge is tested against.
+- Sibling environment: `../pysystemtrade` runs in its own pandas 2 environment
+  (`uv venv --python 3.12 && uv pip install -e ".[parquet,dev]"` there). It is read-only
+  for AFTS3 work; tests that need it carry `@pytest.mark.pysystemtrade` and run with
+  `AFTS3_PST_ROOT` set.
+- Fork rule: changes to pysystemtrade itself go only on a topic branch of the fork, as
+  additive files, committed by the owner; an agent never pushes, merges or opens a pull
+  request there.
 - Work on `develop`. `main` receives `develop` only by an owner-approved merge; the original code is the tag `originals`.

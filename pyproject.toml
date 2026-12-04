@@ -41,6 +41,8 @@ markers = [
     "unit: fast isolated unit tests",
     "regression: golden-master regression tests against the original code",
     "integration: tests touching the filesystem or several modules",
+    "parity: AFTS3 against committed pysystemtrade parity fixtures (no checkout needed)",
+    "pysystemtrade: needs the sibling checkout; skipped unless AFTS3_PST_ROOT is set",
 ]
 filterwarnings = [
     "error::FutureWarning:afts3",

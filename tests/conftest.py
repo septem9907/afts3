@@ -1,4 +1,6 @@
+import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -21,3 +23,23 @@ def fake_repo():
     from tests.fakes import FakeRepository
 
     return FakeRepository()
+
+
+def pst_skip_reason(env: Mapping[str, str]) -> str | None:
+    """Why tests marked `pysystemtrade` are skipped, or None when they run.
+
+    AFTS: new
+    """
+    if not env.get("AFTS3_PST_ROOT"):
+        return "needs the sibling pysystemtrade checkout: set AFTS3_PST_ROOT"
+    return None
+
+
+def pytest_collection_modifyitems(config, items):
+    reason = pst_skip_reason(os.environ)
+    if reason is None:
+        return
+    skip = pytest.mark.skip(reason=reason)
+    for item in items:
+        if "pysystemtrade" in item.keywords:
+            item.add_marker(skip)

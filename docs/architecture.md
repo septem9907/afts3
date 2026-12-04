@@ -23,12 +23,22 @@ config        constants, instruments, forecasts, trading, timeseries
 reporting     constants, analytics, timeseries
 backtest      every package above except reporting (config included)
 chapters      every package above (backtest, config and reporting included)
+integrations  every package above except reporting and chapters (config included)
 cli           anything
 ```
 
 Calculation modules receive data as arguments. Only `backtest.engine`, `chapters`, `cli`
 and the notebooks touch a repository. Nothing in the core imports `reporting`, `cli` or
 `data.parquet`. `tests/traceability/test_layers.py` scans imports to enforce this.
+
+`integrations` is an edge package: it may import the core and `data.parquet` (with
+`chapters` and `cli`, it is one of the three users of `data.parquet`), and nothing but
+`cli` imports it. `integrations/pysystemtrade` talks to the sibling pysystemtrade checkout
+through files only; AFTS3 never imports pysystemtrade, which runs in its own pandas 2
+environment. `PINNED_COMMIT` is the pysystemtrade commit it was tested against, and
+`pst_root()` finds the checkout (`AFTS3_PST_ROOT`, else `pysystemtrade` next to this
+repository). Tests that need the checkout carry `@pytest.mark.pysystemtrade` and are
+skipped unless `AFTS3_PST_ROOT` is set.
 
 ## Package map
 
@@ -49,6 +59,7 @@ config/           models.py (StrategyConfig, load_config, with_updates)
 backtest/         engine.py, pnl.py, synthetic.py, event/ (hourly simulator)
 chapters.py       RECIPES, recipe_ids, run_recipe, ChapterResult
 reporting/        report.py (write_report), plots.py
+integrations/     pysystemtrade/ (PINNED_COMMIT, pst_root; the bridge to the sibling checkout)
 cli.py            the afts3 command
 ```
 

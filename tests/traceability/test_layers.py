@@ -28,9 +28,11 @@ ALLOWED: dict[str, set[str]] = {
     "backtest": (_ALL - {"backtest"}) | {"config"},
     "config": {"constants", "instruments", "forecasts", "trading", "timeseries"},
     "chapters": _ALL | {"config", "reporting"},
+    # edge package: may read the core and the Parquet repository, nothing imports it
+    "integrations": _ALL | {"config"},
 }  # fmt: skip
 PARQUET = "afts3.data.parquet"
-PARQUET_USERS = {"chapters", "cli"}
+PARQUET_USERS = {"chapters", "cli", "integrations"}
 ANY = "cli"
 
 
@@ -48,7 +50,10 @@ def violations_for(pairs) -> list[str]:
             and mod != PARQUET
             and layer not in PARQUET_USERS
         ):
-            out.append(f"{mod} ({layer}) imports {target}: only chapters and cli may")
+            out.append(
+                f"{mod} ({layer}) imports {target}: "
+                "only chapters, cli and integrations may"
+            )
             continue
         if layer in (ANY, "__root__") or target_layer == "__root__":
             continue
@@ -102,3 +107,32 @@ def test_only_chapters_and_cli_import_parquet():
     src = "from afts3.data.parquet import ParquetRepository\n"
     found = afts3_imports_in_source("afts3.risk.vol", src)
     assert len(violations_for([("afts3.risk.vol", t) for t in found])) == 1
+
+
+def test_integrations_layer_rules():
+    pst = "afts3.integrations.pysystemtrade"
+    violating = [
+        ("afts3.backtest.engine", pst),
+        ("afts3.data.parquet", pst + ".repository"),
+        (pst + ".x", "afts3.reporting.report"),
+        (pst + ".x", "afts3.chapters"),
+    ]
+    for pair in violating:
+        assert len(violations_for([pair])) == 1, pair
+    allowed = [
+        (pst + ".repository", "afts3.data.parquet"),
+        (pst + ".x", "afts3.config.models"),
+        ("afts3.cli", pst),
+    ]
+    for pair in allowed:
+        assert violations_for([pair]) == [], pair
+
+
+def test_no_core_layer_may_import_integrations():
+    offenders = [
+        layer
+        for layer, allowed in ALLOWED.items()
+        if layer != "integrations" and "integrations" in allowed
+    ]
+    assert offenders == []
+    assert "integrations" in ALLOWED
