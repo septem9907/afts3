@@ -288,14 +288,7 @@ plt.tight_layout()
 plt.show()
 
 # %% [markdown]
-# **Read the plot.** The two prices drift apart as we go back in time, and the lower panel is that distance: a staircase that is zero at the right-hand end. The steps are the roll rows' steps $J_t$. Their sizes depend on the term structure of the day: some are positive and some negative. A table of the sizes follows, and a test of the reading of $J_t$ from the maths section.
-
-# %%
-jump = gas_gap.diff()
-gas_steps = jump.loc[rolls["GAS_US"]]
-print(f"GAS_US roll rows: {len(gas_steps)} | positive steps: {int((gas_steps > TOL).sum())} | negative steps: {int((gas_steps < -TOL).sum())} | rolls with no step: {int((gas_steps.abs() <= TOL).sum())}")
-print(f"the largest step in absolute size: {gas_steps.loc[gas_steps.abs().idxmax()]:.3f} on {gas_steps.abs().idxmax().date()} (the price on that day: {daily['GAS_US']['current'].loc[gas_steps.abs().idxmax()]:.3f})")
-print(f"smallest nonzero step: {gas_steps[gas_steps.abs() > TOL].abs().min():.3f}")
+# **Read the plot.** The two prices drift apart as we go back in time, and the lower panel is that distance: a staircase that is zero at the right-hand end. The steps are the roll rows' steps $J_t$. Their sizes differ from roll to roll (Exercise 2 looks at them). First a test of the reading of $J_t$ from the maths section.
 
 # %% [markdown]
 # **Reading $J_t$ as a spread.** For SP500 the carry contract is later than the held one, so the reading of the maths section can be tested with the files we have: the step on a roll row should equal the held contract's price minus the carry contract's price on the row before. (The carry table's `price` is the held contract's price on the dates where both exist; its `carry` column is the neighbour's.)
@@ -315,44 +308,47 @@ print(mismatch.round(3).to_string())
 # **What is measured.** Most roll steps equal the spread to the next contract on the day before, to within a millionth. The roll rows that do not agree are listed above; the printed range gives how far they are from the spread and the printed dates say where in the sample they sit. The relation is **not exact on every row**; we have not found out why for each one, and the data do not contain what we would need to check it (the individual contract prices). Read it as evidence that the steps are roll spreads, not as a proof.
 
 # %% [markdown]
-# ### Exercise 1: count the rolls in the carry table
+# ### Exercise 1: rolls in the carry table, in a sub-period
 #
-# The **carry table** of GAS_US (`carry["GAS_US"]`, the table's own dates, not the daily table's) holds the contract id of the price in `price_contract`. Some of its rows have no price, and therefore no contract.
+# The **carry table** of GAS_US (`carry["GAS_US"]`, the table's own dates, not the daily table's) holds the contract id of the price in `price_contract`. Some of its rows have no price, and therefore no contract. A roll is a change from the previous *known* contract id to a different one, dated by the row on which the new contract first appears. Look only at rolls dated from 2014-01-01 to 2022-12-31, both ends included.
 #
-# 1. A roll is a contract change between a row and the *previous known* contract id. Count the rolls in each calendar year of the carry table, dated by the row on which the new contract first appears.
-# 2. Set `gas_rolls` to the total number of rolls in the table, `busiest_year` to the year with the most rolls, and `busiest_year_rolls` to how many rolls that year had.
+# 1. Set `rolls_2014_on` to the number of such rolls.
+# 2. Set `rolls_carry_only` to how many of them are dated on a date that has **no row in the daily table** of GAS_US (the backtest sees that roll one row later).
 
 # %%
-gas_rolls = None  # TODO: the total number of GAS_US rolls in the carry table
-busiest_year = None  # TODO: the calendar year with the most GAS_US rolls
-busiest_year_rolls = None  # TODO: its number of rolls
+rolls_2014_on = None  # TODO: GAS_US rolls dated 2014-01-01 to 2022-12-31 in the carry table
+rolls_carry_only = None  # TODO: how many of them fall on dates with no daily row
 
 # %%
+# a hidden reference by another route: a roll is the first appearance of a contract id (ids never come back)
 _ids = carry["GAS_US"]["price_contract"].dropna().astype("int64")
-_starts = _ids.index[1:][(_ids.to_numpy()[1:] != _ids.to_numpy()[:-1])]
-_per_year = pd.Series(_starts.year).value_counts()
-_checks.check_close(gas_rolls, len(_starts), "gas_rolls")
-_checks.check_close(busiest_year, int(_per_year.idxmax()), "busiest_year")
-_checks.check_close(busiest_year_rolls, int(_per_year.max()), "busiest_year_rolls")
+_first = _ids.groupby(_ids).head(1).iloc[1:].loc["2014-01-01":"2022-12-31"]
+_checks.check_close(rolls_2014_on, len(_first), "rolls_2014_on")
+_checks.check_close(rolls_carry_only, int((~_first.index.isin(daily["GAS_US"].index)).sum()), "rolls_carry_only")
+_checks.check_true(
+    None if rolls_2014_on is None or rolls_carry_only is None else 0 <= rolls_carry_only <= rolls_2014_on,
+    "rolls_carry_only is a part of rolls_2014_on",
+    "the second count is a subset of the first",
+)
 
 # %% [markdown]
-# ### Exercise 2: the gap on a roll row
+# ### Exercise 2: the steps of the gap on roll rows
 #
-# `roll_rows("GAS_US")` is the list of GAS_US's roll rows (daily rows whose contract differs from the row before's). On each of them take the step of the gap, $J_t = G_t - G_{t-1}$, with $G = $ adjusted $-$ current.
+# `roll_rows("GAS_US")` lists GAS_US's roll rows (daily rows whose contract differs from the row before's). On each of them take the step of the gap, $J_t = G_t - G_{t-1}$, with $G = $ adjusted $-$ current. Call a step a **real step** if it is larger than $10^{-9}$ in absolute size (anything smaller is rounding).
 #
-# 1. Set `biggest_step` to the step of the **largest absolute size** (keep its sign).
-# 2. Set `flat_rolls` to the number of roll rows on which the gap did **not** change.
+# 1. Set `smallest_step` to the real step of the **smallest absolute size** (keep its sign).
+# 2. Set `small_steps` to the number of roll rows whose step is a real step smaller than 0.15 in absolute size.
 
 # %%
-biggest_step = None  # TODO: the signed step with the largest absolute value on a roll row
-flat_rolls = None  # TODO: roll rows on which the gap does not change
+smallest_step = None  # TODO: the signed real step with the smallest absolute value on a roll row
+small_steps = None  # TODO: roll rows with a real step smaller than 0.15 in absolute size
 
 # %%
-_g = daily["GAS_US"]["adjusted"].to_numpy() - daily["GAS_US"]["current"].to_numpy()
-_where = daily["GAS_US"].index.get_indexer(roll_rows("GAS_US"))
-_steps = _g[_where] - _g[_where - 1]
-_checks.check_close(biggest_step, _steps[np.abs(_steps).argmax()], "biggest_step")
-_checks.check_close(flat_rolls, int(np.isclose(_steps, 0.0, atol=1e-9).sum()), "flat_rolls")
+# hidden reference by another route: the step is the change of adjusted minus the change of current
+_dsteps = (daily["GAS_US"]["adjusted"].diff() - daily["GAS_US"]["current"].diff()).loc[roll_rows("GAS_US")]
+_real = _dsteps[_dsteps.abs() > 1e-9]
+_checks.check_close(smallest_step, _real.loc[_real.abs().idxmin()], "smallest_step")
+_checks.check_close(small_steps, int((_real.abs() < 0.15).sum()), "small_steps")
 
 # %% [markdown]
 # ## The library way: read the store back
@@ -404,10 +400,9 @@ roundtrip
 rows = {}
 for code in CODES:
     both = daily[code][["current"]].join(carry[code]["price"].rename("carry price"), how="inner")
-    equal = ((both["current"] - both["carry price"]).abs() <= TOL)
     rows[code] = {
         "dates in both tables": len(both),
-        "prices equal": int(equal.sum()),
+        "largest absolute difference": float((both["current"] - both["carry price"]).abs().max()),
         "carry price missing": int(both["carry price"].isna().sum()),
         "dates only in the daily table": len(daily[code].index.difference(carry[code].index)),
         "carry-only dates (NaN price)": int(carry[code]["price"].reindex(carry[code].index.difference(daily[code].index)).isna().sum()),
@@ -419,26 +414,34 @@ print("SP500 dates in both tables where the prices differ:", [(d.date(), round(f
 price_table
 
 # %% [markdown]
-# **What is measured.** GAS_US's two prices agree on every common date and SP500's on all but one (the printed date, the last day of the carry table, where the data differ by the printed amount), but US10's agree on only a small share of dates. NOTE-002 says why: US10's carry table is stamped one business day late, so its `price` on a date is the price of the day before. Exercise 3 asks you to count that.
+# **What is measured.** GAS_US's two prices never differ on a common date, SP500's differ on one date (the printed one, the last day of the carry table, by the printed amount), but US10's differ by far larger amounts (the largest-difference column). Exercise 3 counts how many dates. NOTE-002 says why: US10's carry table is stamped one business day late, so its `price` on a date is the price of the day before.
 #
 # **What the convention costs.** The parity log (PST-002) records the effect of reading `current` from the store rather than from the files: US10's one-instrument backtest changes position on most dates, and an SP500 run loses all of its costs-on returns because its last `current` values are missing (the daily table has rows after the carry data end). Those figures come from scratch runs and the integration test and are not recomputed here. The decision is that AFTS3 follows pysystemtrade's model: there is one current price, the `PRICE`, and it is what a store holds. The rows of the daily table are the adjusted prices' dates; `current` is `PRICE` on those dates and missing where `PRICE` has no row.
 
 # %% [markdown]
-# ### Exercise 3: where US10's two prices disagree
+# ### Exercise 3: where US10's two prices disagree, from 2010
 #
-# `daily["US10"]` and `carry["US10"]` are US10's two tables. Use only the dates present in **both** tables.
+# `daily["US10"]` and `carry["US10"]` are US10's two tables. Use only the dates from 2010-01-01 on that are present in **both** tables.
 #
-# 1. Set `n_agree` to the number of those dates on which both prices exist and are equal within $10^{-9}$.
-# 2. NOTE-002 says the carry table's `price` is the previous day's. Set `n_late` to the number of those dates on which the carry table's `price` equals the daily table's `current` of the **previous row of the daily table** (within $10^{-9}$).
+# 1. Set `n_disagree_2010` to the number of those dates on which **both prices exist** and differ by more than $10^{-9}$.
+# 2. NOTE-002 says the carry table's `price` is the previous day's. Set `n_late_2010` to the number of those dates on which the carry table's `price` equals the daily table's `current` of the **previous row of the daily table** (within $10^{-9}$).
 
 # %%
-n_agree = None  # TODO: dates in both tables where the two prices agree
-n_late = None  # TODO: dates where the carry price equals the previous daily row's current
+n_disagree_2010 = None  # TODO: dates from 2010 where both prices exist and differ
+n_late_2010 = None  # TODO: dates from 2010 where the carry price equals the previous daily row's current
 
 # %%
-_d, _c = daily["US10"]["current"].to_numpy(), carry["US10"]["price"].reindex(daily["US10"].index).to_numpy()
-_checks.check_close(n_agree, int(np.sum(np.abs(_d - _c) <= 1e-9)), "n_agree")
-_checks.check_close(n_late, int(np.sum(np.abs(_d[:-1] - _c[1:]) <= 1e-9)), "n_late")
+# hidden reference by another route: align the carry price on the daily dates and compare as arrays
+_daily_us = daily["US10"]["current"]
+_carry_us = carry["US10"]["price"].reindex(_daily_us.index)
+_from = np.asarray(_daily_us.index >= pd.Timestamp("2010-01-01"))
+_d, _c = _daily_us.to_numpy(), _carry_us.to_numpy()
+_present = _from & ~np.isnan(_c) & ~np.isnan(_d)
+_checks.check_close(n_disagree_2010, int(np.sum(np.abs(_d - _c)[_present] > 1e-9)), "n_disagree_2010")
+_late = _from.copy()
+_late[0] = False
+_late[1:] &= np.abs(_d[:-1] - _c[1:]) <= 1e-9
+_checks.check_close(n_late_2010, int(_late.sum()), "n_late_2010")
 
 # %% [markdown]
 # ## Experiment: does the late stamp reach the gap?
