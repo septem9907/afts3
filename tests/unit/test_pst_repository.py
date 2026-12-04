@@ -124,12 +124,17 @@ def test_partial_store_raises_key_error(tmp_path):
     write_store(FakeRepository(), ["AAA"], tmp_path, [])
     (tmp_path / "futures_multiple_prices" / "AAA.parquet").unlink()
     repo = PstParquetRepository(tmp_path, local=FakeRepository())
+    _put(tmp_path, "futures_multiple_prices", "ZZZ", _multiple(["2026-12-02"], [1.0]))
     for call in (repo.daily_prices, repo.carry):
         with pytest.raises(KeyError) as err:
             call("AAA")
         assert "futures_multiple_prices" in str(err.value) and "AAA" in str(err.value)
+        assert "['ZZZ']" in str(err.value)  # the available identifiers
+    (tmp_path / "spotfx_prices").mkdir()
+    (tmp_path / "spotfx_prices" / "GBPUSD.parquet").write_bytes(b"")
     with pytest.raises(KeyError) as err:
         repo.fx_rate("EUR")
+    assert "['GBPUSD']" in str(err.value)
     assert "EURUSD" in str(err.value) and "spotfx_prices" in str(err.value)
 
 
@@ -215,3 +220,62 @@ def test_catalogue_delegated(store):
     repo = PstParquetRepository(store, local=fake)
     assert repo.catalogue().codes() == fake.catalogue().codes()
     pd.testing.assert_frame_equal(repo.example_returns(), fake.example_returns())
+
+
+class _ForwardRepository(FakeRepository):
+    """AAA and BBB with forward columns, one missing forward contract."""
+
+    def carry(self, code):
+        base = super().carry(code)
+        n = len(base)
+        base["forward"] = base["price"] + 1.0
+        base["forward_contract"] = pd.array([20200900] * n, dtype="Int64")
+        base.loc[base.index[0], "forward_contract"] = pd.NA
+        return base
+
+
+def test_forward_round_trips_through_write_store(tmp_path):
+    source = _ForwardRepository()
+    write_store(source, ["AAA"], tmp_path, [])
+    got = PstParquetRepository(tmp_path, local=source).carry("AAA")
+    assert list(got.columns)[-2:] == ["forward", "forward_contract"]
+    pd.testing.assert_frame_equal(
+        got, source.carry("AAA"), check_freq=False, check_index_type=False
+    )
+
+
+def test_forward_kept_when_only_forward_contract_is_set(tmp_path):
+    idx = pd.to_datetime(["2026-12-01", "2026-12-02"])
+    multiple = _multiple(idx, [1.0, 2.0])
+    multiple["FORWARD_CONTRACT"] = ["20200900", "20200900"]  # FORWARD stays NaN
+    _put(
+        tmp_path,
+        "futures_adjusted_prices",
+        "X",
+        pd.DataFrame({"price": [1.0, 2.0]}, index=idx),
+    )
+    _put(tmp_path, "futures_multiple_prices", "X", multiple)
+    carry = PstParquetRepository(tmp_path, local=FakeRepository()).carry("X")
+    assert list(carry.columns)[-2:] == ["forward", "forward_contract"]
+    assert carry["forward"].isna().all()
+    assert carry["forward_contract"].tolist() == [20200900, 20200900]
+
+
+def test_nan_at_last_stamp_does_not_hide_the_price_or_its_contract(tmp_path):
+    stamps = pd.to_datetime(["2026-12-03 15:00", "2026-12-03 23:00"])
+    multiple = _multiple(stamps, [4.0, float("nan")])
+    multiple["PRICE_CONTRACT"] = ["20200300", "20200600"]
+    _put(
+        tmp_path,
+        "futures_adjusted_prices",
+        "X",
+        pd.DataFrame({"price": [3.0, float("nan")]}, index=stamps),
+    )
+    _put(tmp_path, "futures_multiple_prices", "X", multiple)
+    repo = PstParquetRepository(tmp_path, local=FakeRepository())
+    daily = repo.daily_prices("X")
+    assert daily["adjusted"].tolist() == [3.0] and daily["current"].tolist() == [4.0]
+    carry = repo.carry("X")
+    assert carry["price"].tolist() == [4.0] and carry["price_contract"].tolist() == [
+        20200300
+    ]

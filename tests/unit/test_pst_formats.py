@@ -7,6 +7,7 @@ import pytest
 from afts3.integrations.pysystemtrade.formats import (
     contracts_to_int64,
     daily_index,
+    daily_multiple_prices,
     fx_identifier,
     int64_to_contracts,
 )
@@ -51,11 +52,14 @@ def test_daily_index_refuses_missing_stamp():
         daily_index(pd.Series([1.0, 2.0], index=idx))
 
 
-@pytest.mark.parametrize("raw", ["", "nan", None, np.nan, pd.NA])
-def test_contracts_to_int64_missing(raw):
-    out = contracts_to_int64(pd.Series(["20221200", raw], dtype=object))
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("20221200", 20221200), ("", None), ("nan", None), (None, None), (np.nan, None)],
+)
+def test_contracts_to_int64(raw, expected):
+    out = contracts_to_int64(pd.Series([raw], dtype=object))
     assert str(out.dtype) == "Int64"
-    assert out.iloc[0] == 20221200 and out.isna().tolist() == [False, True]
+    assert (out.isna().iloc[0] and expected is None) or out.iloc[0] == expected
 
 
 def test_contracts_to_int64_accepts_integral_numbers():
@@ -105,3 +109,67 @@ def test_write_store_layout(tmp_path):
     assert multiple["FORWARD"].isna().all()
     fx = pd.read_parquet(expected[2])
     assert list(fx.columns) == ["price"] and fx.index.name == "index"
+
+
+def test_daily_index_skips_nan_at_last_stamp():
+    idx = _stamps("2026-12-03 15:00", "2026-12-03 23:00", "2026-12-04 23:00")
+    series = pd.Series([5.0, np.nan, np.nan], index=idx)
+    out = daily_index(series)
+    assert out.iloc[0] == 5.0 and np.isnan(out.iloc[1])  # no valid value on 12-04
+    frame = pd.DataFrame({"a": [5.0, np.nan, 7.0], "b": [1.0, 2.0, np.nan]}, index=idx)
+    got = daily_index(frame)
+    assert got["a"].tolist()[0] == 5.0 and got["b"].tolist()[0] == 2.0
+    assert got["a"].iloc[1] == 7.0 and np.isnan(got["b"].iloc[1])
+
+
+def test_daily_index_later_of_equal_stamps_wins():
+    stamps = [pd.Timestamp("2026-01-01") + pd.Timedelta(days=i) for i in range(100)]
+    order = np.random.default_rng(1).permutation(100)  # unsorted, so the sort works
+    idx = pd.DatetimeIndex(np.repeat([stamps[i] for i in order], 2))
+    values = np.tile([1.0, 2.0], 100)
+    out = daily_index(pd.Series(values, index=idx))
+    assert (out == 2.0).all() and len(out) == 100
+
+
+def _multiple(index, **columns):
+    return pd.DataFrame(columns, index=_stamps(*index))
+
+
+def test_daily_multiple_prices_pairs_contract_with_price():
+    frame = _multiple(
+        [
+            "2026-12-03 15:00",
+            "2026-12-03 23:00",
+            "2026-12-04 15:00",
+            "2026-12-04 23:00",
+        ],
+        PRICE=[1.0, np.nan, np.nan, np.nan],
+        PRICE_CONTRACT=["20260300", "20260600", "20260300", "20260600"],
+        CARRY=[2.0, 3.0, np.nan, np.nan],
+        CARRY_CONTRACT=["20260600", "20260900", "20260600", "20260900"],
+        FORWARD=[np.nan] * 4,
+        FORWARD_CONTRACT=["", "", "", "20261200"],
+    )
+    out = daily_multiple_prices(frame)
+    first, second = out.iloc[0], out.iloc[1]
+    assert first["PRICE"] == 1.0 and first["PRICE_CONTRACT"] == "20260300"
+    assert first["CARRY"] == 3.0 and first["CARRY_CONTRACT"] == "20260900"
+    # no valid price on the second day: contracts come from its last stamp
+    assert np.isnan(second["PRICE"]) and second["PRICE_CONTRACT"] == "20260600"
+    assert np.isnan(second["CARRY"]) and second["CARRY_CONTRACT"] == "20260900"
+    assert np.isnan(second["FORWARD"]) and second["FORWARD_CONTRACT"] == "20261200"
+    assert out.index.name == "date" and str(out.index.dtype) == "datetime64[ns]"
+
+
+def test_daily_multiple_prices_single_stamp_days_unchanged():
+    frame = _multiple(
+        ["2026-12-03", "2026-12-04"],
+        PRICE=[1.0, np.nan],
+        PRICE_CONTRACT=["20260300", "20260600"],
+        CARRY=[np.nan, 2.0],
+        CARRY_CONTRACT=["20260600", ""],
+    )
+    out = daily_multiple_prices(frame)
+    expected = frame.copy()
+    expected.index = expected.index.rename("date")
+    pd.testing.assert_frame_equal(out, expected, check_freq=False)

@@ -43,14 +43,8 @@ _CONTRACT = re.compile(r"^\d{8}$")
 _MISSING_TEXT = {"", "nan"}
 
 
-def daily_index[Frame: (pd.DataFrame, pd.Series)](data: Frame) -> Frame:
-    """One row per calendar day: the last observation, stamped at midnight (ns).
-
-    The index is sorted (stable), converted to ``datetime64[ns]`` and named ``date``.
-    A tz-aware or non-datetime index, or a missing stamp, raises ``ValueError``.
-
-    AFTS: new
-    """
+def _day_stamps(data: pd.DataFrame | pd.Series) -> pd.DatetimeIndex:
+    """Validate the index and return it as ``datetime64[ns]`` (not yet sorted)."""
     index = data.index
     if not isinstance(index, pd.DatetimeIndex):
         raise ValueError(
@@ -60,12 +54,62 @@ def daily_index[Frame: (pd.DataFrame, pd.Series)](data: Frame) -> Frame:
         raise ValueError(f"daily_index refuses a tz-aware index (tz={index.tz})")
     if index.isna().any():
         raise ValueError("daily_index: the index holds a missing time stamp")
+    return index.astype("datetime64[ns]")
+
+
+def daily_index[Frame: (pd.DataFrame, pd.Series)](data: Frame) -> Frame:
+    """One row per calendar day: each column's last valid value of the day.
+
+    The index is sorted (stable, so the later of two equal stamps wins), converted to
+    ``datetime64[ns]``, stamped at midnight and named ``date``. A column is NaN on a
+    day only when it has no valid value that day, so a NaN at a day's last stamp does
+    not hide an earlier price. A day with one stamp comes back unchanged. A tz-aware
+    or non-datetime index, or a missing stamp, raises ``ValueError``.
+
+    AFTS: new
+    """
     out = data.copy()
-    out.index = index.astype("datetime64[ns]")
+    out.index = _day_stamps(data)
     out = out.sort_index(kind="stable")
-    days = out.index.normalize()
-    out = out.loc[~days.duplicated(keep="last")]
-    out.index = pd.DatetimeIndex(days[~days.duplicated(keep="last")], name="date")
+    daily = out.groupby(out.index.normalize()).last()
+    daily.index = pd.DatetimeIndex(daily.index, name="date")
+    return daily
+
+
+_PRICE_OF_CONTRACT = {
+    "PRICE_CONTRACT": "PRICE",
+    "CARRY_CONTRACT": "CARRY",
+    "FORWARD_CONTRACT": "FORWARD",
+}
+
+
+def daily_multiple_prices(frame: pd.DataFrame) -> pd.DataFrame:
+    """``daily_index`` for multiple prices, keeping each contract with its price.
+
+    Each contract column takes its value from the stamp of its price's last valid
+    value of the day (``PRICE_CONTRACT`` with ``PRICE``, ``CARRY_CONTRACT`` with
+    ``CARRY``, ``FORWARD_CONTRACT`` with ``FORWARD``), or from the day's last stamp
+    when that price has no valid value that day. A day with one stamp comes back
+    unchanged.
+
+    AFTS: new
+    """
+    work = frame.copy()
+    work.index = _day_stamps(frame)
+    work = work.sort_index(kind="stable")
+    days = work.index.normalize()
+    out = daily_index(frame)
+    last_stamp = work.groupby(days).tail(1)
+    last_stamp.index = out.index
+    for contract, price in _PRICE_OF_CONTRACT.items():
+        if contract not in work or price not in work:
+            continue
+        valid = work[price].notna()
+        paired = work[contract].where(valid).groupby(days).last()
+        paired.index = out.index
+        has_valid = valid.groupby(days).any()
+        has_valid.index = out.index
+        out[contract] = paired.where(has_valid, last_stamp[contract])
     return out
 
 

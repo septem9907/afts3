@@ -17,6 +17,7 @@ from afts3.integrations.pysystemtrade.formats import (
     SPOT_FX,
     contracts_to_int64,
     daily_index,
+    daily_multiple_prices,
     fx_identifier,
 )
 
@@ -34,7 +35,8 @@ def _checked(frame: pd.DataFrame, schema: TableSchema) -> pd.DataFrame:
 class PstParquetRepository:
     """Read a pysystemtrade Parquet store (``PST-001``, ``PST-002``, ``PST-003``).
 
-    Rows are one per calendar day, last observation, at midnight (``daily_index``).
+    Rows are one per calendar day, each column's last valid value, at midnight
+    (``daily_index``, ``daily_multiple_prices``).
     ``current`` is the multiple prices' ``PRICE`` on the adjusted prices' dates.
     Hourly prices are not offered; ``catalogue`` and ``example_returns`` come from
     ``local`` (AFTS3's own data, built on first use).
@@ -89,7 +91,7 @@ class PstParquetRepository:
         multiple = self._read(MULTIPLE_PRICES, code)
         self._column(multiple, ("PRICE",), f"{MULTIPLE_PRICES}/{code}")
         rows = daily_index(adjusted[["price"]])["price"].astype("float64")
-        current = daily_index(multiple[["PRICE"]])["PRICE"].astype("float64")
+        current = daily_multiple_prices(multiple[["PRICE"]])["PRICE"].astype("float64")
         frame = pd.DataFrame(
             {"adjusted": rows, "current": current.reindex(rows.index)},
             index=rows.index,
@@ -100,7 +102,9 @@ class PstParquetRepository:
         multiple = self._read(MULTIPLE_PRICES, code)
         self._column(multiple, _REQUIRED_CARRY, f"{MULTIPLE_PRICES}/{code}")
         present = _REQUIRED_CARRY + tuple(c for c in _OPTIONAL_CARRY if c in multiple)
-        table = daily_index(multiple[list(present)]).rename(columns=CARRY_COLUMNS)
+        table = daily_multiple_prices(multiple[list(present)]).rename(
+            columns=CARRY_COLUMNS
+        )
         for name in ("price", "carry", "forward"):
             if name in table:
                 table[name] = table[name].astype("float64")
