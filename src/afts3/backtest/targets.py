@@ -1,0 +1,133 @@
+"""Latest target positions and buffer bands, for a trading system to act on.
+
+The positions a strategy wants on the last day of its data, computed with the
+engine's public stages, so they equal the last row of a backtest's ``positions``.
+"""
+
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from afts3.backtest.engine import (
+    build_universe,
+    compute_forecasts,
+    compute_positions,
+    prepare_inputs,
+)
+from afts3.config.models import StrategyConfig
+from afts3.data.repository import MarketDataRepository
+from afts3.trading.buffering import buffer_band
+
+
+@dataclass(frozen=True)
+class InstrumentTarget:
+    """One instrument's target on ``price_date``.
+
+    ``optimal`` is the unmanaged position; ``lower`` and ``upper`` are the
+    no-trade band (both equal ``optimal`` when position management is ``none``).
+    ``price`` is the back-adjusted price on ``price_date``.
+    """
+
+    price_date: pd.Timestamp
+    price: float
+    optimal: float
+    lower: float
+    upper: float
+
+
+@dataclass(frozen=True)
+class TargetPositions:
+    """Targets per instrument code, and the capital they were sized on."""
+
+    capital: float
+    targets: dict[str, InstrumentTarget]
+
+
+def _finite(value: float) -> bool:
+    return bool(np.isfinite(value))
+
+
+def _at(series: pd.Series, date: pd.Timestamp) -> float:
+    """The value on ``date``; NaN if the date is missing."""
+    if date not in series.index:
+        return float("nan")
+    return float(series.loc[date])
+
+
+def latest_targets(
+    config: StrategyConfig, repo: MarketDataRepository
+) -> TargetPositions:
+    """Each instrument's optimal position and buffer band on the latest price date.
+
+    Runs ``prepare_inputs``, ``build_universe``, ``compute_forecasts`` and
+    ``compute_positions``. The latest date is the latest last finite adjusted
+    price over the instruments, and every instrument's must equal it. With
+    ``buffering`` the band is ``buffer_band`` on that date; with ``none``,
+    ``lower = upper = optimal``. ``dynamic_optimisation`` is refused (its
+    positions depend on all instruments' held positions, S§13 C7), and
+    ``round_positions`` is ignored. Raises ``ValueError`` for instruments with
+    different last dates, or a non-finite optimal position, lower or upper edge.
+
+    AFTS: new
+    PST: sysproduction.strategy_code.run_system_classic.runSystemClassic
+    """
+    method = config.position_management.method
+    if method == "dynamic_optimisation":
+        raise ValueError(
+            "latest_targets does not support position_management.method "
+            "'dynamic_optimisation': its positions depend on the whole held path"
+        )
+    inputs = prepare_inputs(config, repo)
+    if not inputs:
+        raise ValueError("latest_targets needs at least one instrument")
+
+    last_dates: dict[str, pd.Timestamp] = {}
+    for code, item in inputs.items():
+        finite = item.adjusted[np.isfinite(item.adjusted.to_numpy(dtype=float))]
+        if finite.empty:
+            raise ValueError(f"No finite adjusted price for {code!r}")
+        last_dates[code] = finite.index[-1]
+    latest = max(last_dates.values())
+    stale = {c: d for c, d in last_dates.items() if d != latest}
+    if stale:
+        detail = ", ".join(f"{c!r}: {d.date()}" for c, d in stale.items())
+        raise ValueError(
+            f"Instruments' last finite adjusted price dates differ from the latest "
+            f"({latest.date()}): {detail}"
+        )
+
+    universe = build_universe(config, inputs)
+    forecasts = compute_forecasts(config, inputs, universe)
+    positions = compute_positions(config, inputs, forecasts)
+
+    targets: dict[str, InstrumentTarget] = {}
+    for code, item in inputs.items():
+        optimal = _at(positions[code], latest)
+        if not _finite(optimal):
+            raise ValueError(
+                f"Optimal position for {code!r} on {latest.date()} is not finite: "
+                f"{optimal}"
+            )
+        if method == "buffering":
+            lower_edge, upper_edge = buffer_band(
+                positions[code],
+                item.average_position,
+                config.position_management.buffer_fraction,
+            )
+            lower, upper = _at(lower_edge, latest), _at(upper_edge, latest)
+            if not (_finite(lower) and _finite(upper)):
+                raise ValueError(
+                    f"Buffer band for {code!r} on {latest.date()} is not finite: "
+                    f"lower {lower}, upper {upper}"
+                )
+        else:
+            lower = upper = optimal
+        targets[code] = InstrumentTarget(
+            price_date=latest,
+            price=_at(item.adjusted, latest),
+            optimal=optimal,
+            lower=lower,
+            upper=upper,
+        )
+    return TargetPositions(capital=config.capital, targets=targets)

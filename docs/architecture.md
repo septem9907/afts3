@@ -57,7 +57,7 @@ forecasts/        registry.py (register, RuleInputs, RuleEntry), scaling.py, com
 trading/          costs.py, buffering.py, optimisation.py (pure functions)
 portfolio/        correlation.py, handcrafting.py, selection.py, allocation.py, risk.py
 config/           models.py (StrategyConfig, load_config, with_updates)
-backtest/         engine.py, pnl.py, synthetic.py, event/ (hourly simulator)
+backtest/         engine.py, pnl.py, synthetic.py, targets.py, event/ (hourly simulator)
 chapters.py       RECIPES, recipe_ids, run_recipe, ChapterResult
 reporting/        report.py (write_report), plots.py
 integrations/     pysystemtrade/ (PINNED_COMMIT, pst_root; the bridge to the sibling checkout):
