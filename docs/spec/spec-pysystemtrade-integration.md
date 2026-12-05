@@ -318,7 +318,7 @@ and roll rule; the chained check covers the chain from the combined forecast to 
 | Stage / case | e.g. `vol`, `p2-ch11` |
 | Symptom | what differs, with measured numbers |
 | Cause | the code on each side (`afts3.…`, `sysquant.…`) |
-| Class | *convention* · *design difference* · *bug in AFTS3* · *bug in pysystemtrade* · *open* |
+| Class | *convention* · *design difference* · *bug in AFTS3* · *bug in pysystemtrade* · *open*, chosen by one ordered rule: a *bug* if the system contradicts itself or an invariant it states on inputs its own data model admits (even if a transformation reproduces it); else a *convention* if a local choice (a parameter, an estimator, a conversion, a treatment or representation of the data) made the other way in one place reproduces the other system's numbers, whether or not either offers a setting; else a *design difference* if it follows a structure that runs through a program (a calendar, a weighting scheme), so no local change reproduces it; *open* while unmeasured or undecided (the log carries the full text) |
 | Resolution | configured away · tolerated (bound) · fixed in AFTS3 (with test) · kept (D10: pysystemtrade bugs stay here) |
 | Effect | on positions and P&L |
 

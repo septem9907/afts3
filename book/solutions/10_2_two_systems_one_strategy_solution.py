@@ -259,7 +259,7 @@ if HAVE:
     print("GAS_US's first position in p2-ch11:", pst("p2-ch11", "GAS_US", "position").first_valid_index().date())
 
 # %% [markdown]
-# **Reading the diagnostics.** The vol pair's ratio takes a different value on nearly every date, and a blend weight reproduces B exactly (searched in the answer cell): a different choice of the same parameter, a **convention**. The position pair whose ratio takes two values, switching on the date of GAS_US's first position, is tied to a structure of the data (an instrument that starts later) and no setting reaches it: a **design difference**, the pattern of PST-014. The position pair whose ratio is one value on every date implies a yearly risk that is a multiple of A's, which matches the configured risk target, IDM and weight; the case's capital and risk target are shared, so no setting explains it and it breaks the invariant the sizing formula states: a **bug in AFTS3** (A is the fixture, so it is not pysystemtrade's).
+# **Reading the diagnostics.** The vol pair's ratio takes a different value on nearly every date, and a blend weight reproduces B exactly (searched in the answer cell): a different choice of the same parameter, a **convention**. The position pair whose ratio takes two values, switching on the date of GAS_US's first position, is tied to a structure of the data (an instrument that starts later) that runs through the weighting, so no local change reproduces it: a **design difference**, the pattern of PST-014. The position pair whose ratio is one value on every date implies a yearly risk that is a multiple of A's, which matches the configured risk target, IDM and weight; the case's capital and risk target are shared, so no setting explains it and it breaks the invariant the sizing formula states: a **bug in AFTS3** (A is the fixture, so it is not pysystemtrade's).
 
 # %%
 def _ratio_range(a, b):
@@ -305,7 +305,7 @@ if HAVE:
         _checks.check_true(
             None if _answers[_k - 1] is None else _answers[_k - 1] == _expected_class[_kind],
             f"class_{_k}",
-            "ask the three questions of the intuition section: is there a setting, a structure tied to a date, or a broken invariant?",
+            "ask the three questions of the intuition section in their order: a broken invariant, a local choice, or a structure tied to a date?",
         )
         _checks.check_close([ratio_range_1, ratio_range_2, ratio_range_3][_k - 1], _ratios[_k - 1], f"ratio_range_{_k}")
     _checks.check_close(blend_weight, _planted["blend"], "blend_weight")

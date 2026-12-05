@@ -9,6 +9,21 @@ example scripts.
 - Class (`**Class:**`): `convention` (the two systems made different, equally valid choices),
   `design difference` (the structure differs), `bug in AFTS3`, `bug in pysystemtrade`,
   `open` (not yet classified).
+- One ordered rule classifies every entry; an entry's **Cause** names the step it meets
+  (PST-009, PST-016 and PST-017 do; the audit of 2026-12-06 found every entry consistent
+  with the rule, and the other entries keep their class). The steps are checked in this order and the first that
+  applies decides:
+  (1) `bug in AFTS3` / `bug in pysystemtrade`: the system contradicts itself or an
+  invariant it states, on inputs its own data model admits, whatever else is true (a
+  transformation that reproduces the behaviour does not make it a convention);
+  (2) `convention`: otherwise, the difference comes from a local choice (a parameter, an
+  estimator, a conversion, or a treatment or representation of the data) that, made the
+  other way in one place, reproduces the other system's numbers, whether or not either
+  system offers a setting for it;
+  (3) `design difference`: otherwise, the difference follows a structure that runs through a
+  program (a calendar every stage uses, a weighting scheme across instruments), so no
+  local change reproduces it;
+  (4) `open`: while the difference is unmeasured or the decision is not taken.
 - Resolution (`**Resolution:**`, which starts with one of these words and may add detail):
   `configured away` (a setting or a conversion removes it), `tolerated` (it remains and its
   effect is measured), `fixed in AFTS3` (the text names the test that proves the fix in
@@ -41,7 +56,7 @@ example scripts.
 | PST-006 | `vol`, `p1-ewmac` and `p2-ch11` | convention | tolerated |
 | PST-007 | every stage, `p1-ewmac` and `p2-ch11` | design difference | kept |
 | PST-008 | `combined_forecast`, `p1-ewmac` and `p2-ch11` | convention | tolerated |
-| PST-009 | `position`, `p1-ewmac` and `p2-ch11` (SP500_micro) | design difference | tolerated |
+| PST-009 | `position`, `p1-ewmac` and `p2-ch11` (SP500_micro) | convention | tolerated |
 | PST-010 | `pnl` (costs), `p1-ewmac` and `p2-ch11` | convention | tolerated |
 | PST-011 | `pnl` (costs), `p1-ewmac` | convention | tolerated |
 | PST-012 | `pnl`, `p1-ewmac` and `p2-ch11` | convention | tolerated |
@@ -49,7 +64,7 @@ example scripts.
 | PST-014 | `position` and `buffered_position`, `p2-ch11` | design difference | tolerated |
 | PST-015 | export of multiple prices, `p1-ewmac` and `p2-ch11` | convention | configured away |
 | PST-016 | `vol`, `p1-ewmac` and `p2-ch11` | bug in pysystemtrade | kept |
-| PST-017 | reading carry from a store with several stamps per day (an IB-built store) | open | kept |
+| PST-017 | reading carry from a store with several stamps per day (an IB-built store) | convention | kept |
 | PST-018 | `forecast_raw_carry<span>`, smoothing parameter | convention | configured away |
 
 ## Entries
@@ -144,8 +159,8 @@ commit; tolerances, skips and NaN rules are in `tests/parity/tolerances.py`.
 ### PST-009 - sizing after the multiple prices end
 **Stage / case:** `position`, `p1-ewmac` and `p2-ch11` (SP500_micro)
 **Symptom:** AFTS3's `compute_positions` on pysystemtrade's combined forecast, with the engine's average position moved onto pysystemtrade's vol (check `position.from_pst_combined_vol`, and the chained `position.chain_from_pst_price_vol`), equals pysystemtrade's position except on SP500_micro's last 15 business days, 2022-09-12 to 2022-09-30, where pysystemtrade's is 0.996 to 1.250 times AFTS3's: largest difference 4.92 contracts in `p1-ewmac` (2022-09-29) and 5.81 in `p2-ch11` (2022-09-13), largest relative difference 0.200 (2022-09-13), against pysystemtrade positions of −78 to −5 and −64 to −29 contracts on those days. GAS_US is equal (largest difference 8.5e-14). In `p2-ch11` the buffered position differs on 12 of the 15 days through the buffer width: by up to 2 contracts on pysystemtrade's position (`buffered_position.from_pst_position_vol`), up to 4 chained.
-**Cause:** pysystemtrade's vol scalar uses the multiple prices' `PRICE` (`systems/rawdata.py:722`), joined to the vol with `join="inner"` (`systems/positionsizing.py:284`, below pysystemtrade's own comment "FIXME WHY NOT RESAMPLE?" at `positionsizing.py:283`), and forward-fills the scalar onto the forecast's dates (`positionsizing.py:126`). Elsewhere the price cancels (`rawdata.py:268` divides the vol by it, `positionsizing.py:323` multiplies it back), as in AFTS3, which sizes from the vol in price points (`src/afts3/risk/sizing.py:42`). In pysystemtrade's own data model the adjusted prices are built from the multiple prices, so the two end together and the vol scalar never freezes; it freezes here only because AFTS3's data has the carry table (exported as multiple prices) end on 2022-09-09 while the daily prices run to 2022-09-30, the difference between AFTS3's two current prices that PST-002 describes.
-**Class:** design difference
+**Cause:** pysystemtrade's vol scalar uses the multiple prices' `PRICE` (`systems/rawdata.py:722`), joined to the vol with `join="inner"` (`systems/positionsizing.py:284`, below pysystemtrade's own comment "FIXME WHY NOT RESAMPLE?" at `positionsizing.py:283`), and forward-fills the scalar onto the forecast's dates (`positionsizing.py:126`). Elsewhere the price cancels (`rawdata.py:268` divides the vol by it, `positionsizing.py:323` multiplies it back), as in AFTS3, which sizes from the vol in price points (`src/afts3/risk/sizing.py:42`). In pysystemtrade's own data model the adjusted prices are built from the multiple prices, so the two end together and the vol scalar never freezes; it freezes here only because AFTS3's data has the carry table (exported as multiple prices) end on 2022-09-09 while the daily prices run to 2022-09-30, the difference between AFTS3's two current prices that PST-002 describes. Rule step (2): a data representation causes it, AFTS3's data (daily prices to 2022-09-30, carry table to 2022-09-09, PST-002), and ending the export on 2022-09-09 would remove it, but the export must carry AFTS3's own data (the round trip), so it is not shortened; step (1) does not apply, as adjusted prices outlasting the multiple prices is outside pysystemtrade's data model.
+**Class:** convention
 **Resolution:** tolerated (bound, SP500_micro's last 15 days only: relative 0.21 on `position.from_pst_combined_vol` and `position.chain_from_pst_price_vol` in both cases and on `buffered_position.chain_from_pst_price_vol` in `p1-ewmac`; 2.5 and 4.5 contracts, absolute, on the two buffered checks of `p2-ch11`).
 **Effect:** SP500_micro's position on its last 15 days only (at most 5.8 contracts); its P&L and, through NOTE-001, its cost deflator follow.
 
@@ -200,7 +215,7 @@ commit; tolerances, skips and NaN rules are in `tests/parity/tolerances.py`.
 ### PST-016 - vol leaves out the move after a day without a price
 **Stage / case:** `vol`, `p1-ewmac` and `p2-ch11`
 **Symptom:** On a business day without a price (PST-007) pysystemtrade's price is NaN, so its price difference is NaN on that day and on the next, and the move from the last price before the gap to the first after it never enters its vol: 250 moves for SP500_micro, 272 for GAS_US. Its own P&L earns that move on the next day (the stage-isolated gross P&L check is equal there), and its cost deflator counts it. Rebuilding pysystemtrade's estimator (scratch: `mixed_vol_calc` with its settings reproduces its vol to 5e-14 for SP500_micro and 8.9e-16 for GAS_US) on the forward-filled price, as its P&L uses it, changes its vol by a median 0.7 % (largest 45 %, 2021-11-26, the Friday after Thanksgiving) for SP500_micro and 1.2 % (largest 26 %, 2003-01-02) for GAS_US. SP500_micro's largest end-to-end difference falls on such a day: against the forward-filled estimate AFTS3's vol would be within 0.503 relative (2017-11-08) instead of 0.649 (2021-11-26); GAS_US's within 0.562 instead of 0.591.
-**Cause:** `systems/rawdata.py:126` takes plain differences of the business-day price (`instrdailyprice.diff()`), while pysystemtrade's P&L forward-fills the price over the position's dates (`systems/accounts/pandl_calculators/pandl_calculation.py:227`) and its cost deflator forward-fills before differencing (`syscore/pandas/strategy_functions.py:176-177`). A move after a gap is earned in the P&L but never enters the risk estimate: an internal inconsistency in pysystemtrade, measured on this data and not reported upstream. AFTS3 has no row on such a day and takes the move into its vol on its next price date.
+**Cause:** `systems/rawdata.py:126` takes plain differences of the business-day price (`instrdailyprice.diff()`), while pysystemtrade's P&L forward-fills the price over the position's dates (`systems/accounts/pandl_calculators/pandl_calculation.py:227`) and its cost deflator forward-fills before differencing (`syscore/pandas/strategy_functions.py:176-177`). A move after a gap is earned in the P&L but never enters the risk estimate: an internal inconsistency in pysystemtrade, measured on this data and not reported upstream. Rule step (1): pysystemtrade's P&L and cost deflator carry the price across a NaN business day while its vol, which sizes positions against the risk target, omits that move, and NaN business days are part of pysystemtrade's own data model; forward-filling the price reproduces the move, but a transformation that reproduces it does not make it a convention. AFTS3 has no row on such a day and takes the move into its vol on its next price date.
 **Class:** bug in pysystemtrade
 **Resolution:** kept (D10: pysystemtrade bugs stay here; bound: SP500_micro's end-to-end vol within 0.65 relative, `TOLERANCES` for `vol` in both cases; the bound also covers PST-005 and PST-006, which act on the same estimate).
 **Effect:** part of the end-to-end vol difference, the largest values for SP500_micro. It acts on every business day without a price in the data, here every exchange holiday.
@@ -208,9 +223,9 @@ commit; tolerances, skips and NaN rules are in `tests/parity/tolerances.py`.
 ### PST-017 - carry read from a store with several stamps per day
 **Stage / case:** reading carry from a store with several stamps per day (an IB-built store)
 **Symptom:** not measured: no measurement is possible on this data, as every parity fixture comes from a one-stamp-per-day export, where the mean of a day's annualised roll equals its last value. On a store with several stamps per day (an IB-built store) the two systems would take a different carry value for a business day.
-**Cause:** pysystemtrade computes the annualised roll on the raw stamps and averages it per business day (`daily_annualised_roll`, `annroll.resample("1B").mean()`, `systems/rawdata.py:572-596`, the resample at line 596, at the pin); the bridge's `formats.daily_multiple_prices` keeps the last valid `CARRY` of each business-day bin (PST-004).
-**Class:** open
-**Resolution:** kept (unmeasured; not yet classified, as no store with several stamps per day was available to measure it).
+**Cause:** pysystemtrade computes the annualised roll on the raw stamps and averages it per business day (`daily_annualised_roll`, `annroll.resample("1B").mean()`, `systems/rawdata.py:572-596`, the resample at line 596, at the pin); the bridge's `formats.daily_multiple_prices` keeps the last valid `CARRY` of each business-day bin (PST-004). Rule step (2): there are two valid ways to make a daily carry from intraday stamps, and a conversion (the per-business-day mean) removes the difference.
+**Class:** convention
+**Resolution:** kept for now. The owner decided on 2026-12-06 to follow pysystemtrade's per-business-day mean of the annualised roll; until the bridge implements it the difference stays; the entry then becomes configured away. (Unmeasured until then: no store with several stamps per day was available.)
 **Effect:** unmeasured; matters once a store with several stamps per day is read (production).
 
 ### PST-018 - carry smoothing parameter
