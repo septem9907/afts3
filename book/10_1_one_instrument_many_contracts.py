@@ -497,7 +497,7 @@ print(f"US10 roll rows with no gap change on the row before: {len(unmatched)}; t
 # - The [pysystemtrade](https://github.com/pst-group/pysystemtrade) repository and its documentation for its data model, roll calendars and back-adjustment; `docs/pysystemtrade-map.md` for how each AFTS3 piece corresponds to a pysystemtrade module.
 # - `docs/parity-log.md` (PST-001, PST-002, PST-003) and `docs/bug-log.md` (NOTE-002).
 # - Previous: [09.3](09_3_paper_trading_and_operations.ipynb), *Paper trading and operations; what Interactive Brokers and pysystemtrade add, and the book wrap-up*.
-# - Next: the next notebook of Part X (not written yet).
+# - Next: [10.2](10_2_two_systems_one_strategy.ipynb), *Two systems, one strategy; how to read the parity log*.
 
 # %%
 TMP.cleanup()

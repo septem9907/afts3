@@ -110,3 +110,4 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | 09.3 | [Paper trading and operations; what Interactive Brokers and pysystemtrade add, and the book wrap-up](09_3_paper_trading_and_operations.ipynb) | whole book | — (operations and checks are new in `afts3`; formulas of `chapter2.py` and `chapter8.py` reused) |
 | **Part X** | **From backtest to broker** | | |
 | 10.1 | [One instrument, many contracts; how pysystemtrade stores prices](10_1_one_instrument_many_contracts.ipynb) | — | — (the bridge `afts3.integrations.pysystemtrade` is new in `afts3`; data model of pysystemtrade, parity entries PST-001 to PST-003) |
+| 10.2 | [Two systems, one strategy; how to read the parity log](10_2_two_systems_one_strategy.ipynb) | — | — (the comparison of `afts3` with pysystemtrade is new; parity entries PST-005 onwards, fixtures in `tests/fixtures/parity/`) |
