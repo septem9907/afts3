@@ -4,8 +4,9 @@ A pysystemtrade store is ``<store>/<collection>/<identifier>.parquet``. Its time
 is named ``index``, is stored in microseconds (``datetime64[us]`` when read under
 pandas 3), may carry intraday stamps (an IB close at 23:00, or several stamps in one
 day), and writes a missing contract id as ``""``. AFTS3's tables want one row per
-calendar day at midnight in nanoseconds and ``Int64`` contract ids; the helpers here
-convert, or raise, and never turn a bad value into NaN silently.
+day (a business day for prices, PST-004) at midnight in nanoseconds and ``Int64``
+contract ids; the helpers here convert, or raise, and never turn a bad value into
+NaN silently.
 """
 
 from __future__ import annotations
@@ -49,12 +50,12 @@ def _day_stamps(data: pd.DataFrame | pd.Series) -> pd.DatetimeIndex:
     index = data.index
     if not isinstance(index, pd.DatetimeIndex):
         raise ValueError(
-            f"daily_index needs a DatetimeIndex, got {type(index).__name__}"
+            f"a daily index needs a DatetimeIndex, got {type(index).__name__}"
         )
     if index.tz is not None:
-        raise ValueError(f"daily_index refuses a tz-aware index (tz={index.tz})")
+        raise ValueError(f"a daily index refuses a tz-aware index (tz={index.tz})")
     if index.isna().any():
-        raise ValueError("daily_index: the index holds a missing time stamp")
+        raise ValueError("a daily index refuses a missing time stamp in the index")
     return index.astype("datetime64[ns]")
 
 

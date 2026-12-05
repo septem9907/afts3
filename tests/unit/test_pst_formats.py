@@ -220,23 +220,23 @@ def test_daily_index_folds_weekend_into_friday():
 
 
 def test_daily_index_matches_pysystemtrade_resample():
-    hours = pd.date_range("2026-11-30 15:00", periods=8, freq="h")  # Mon 11-30
-    stamps = list(hours)
-    stamps += [pd.Timestamp("2026-12-01 23:00")]
-    stamps += [pd.Timestamp("2026-12-02 22:00"), pd.Timestamp("2026-12-02 23:00")]
-    # Thu 12-03 has no stamp at all
-    stamps += [pd.Timestamp("2026-12-04 23:00"), pd.Timestamp("2026-12-06 23:00")]
-    stamps += [pd.Timestamp("2026-12-07 23:00")]
+    stamps = list(pd.date_range("2026-11-30 15:00", periods=8, freq="h"))  # Monday
+    stamps += ["2026-12-01 23:00"]  # Tuesday
+    stamps += ["2026-12-02 22:00", "2026-12-02 23:00"]  # Wednesday, NaN only
+    # Thursday 12-03 has no stamp at all
+    stamps += ["2026-12-04 23:00"]  # Friday
+    stamps += ["2026-12-05 12:00"]  # Saturday
+    stamps += ["2026-12-06 23:00"]  # Sunday
+    stamps += ["2026-12-07 23:00"]  # Monday
     values = np.arange(1.0, len(stamps) + 1)
     frame = pd.DataFrame(
-        {"a": values, "b": values * 10}, index=_stamps(*map(str, stamps))
+        {"a": values, "b": values * 10},
+        index=_stamps(*(str(pd.Timestamp(t)) for t in stamps)),
     )
-    frame.loc[pd.Timestamp("2026-12-02 22:00") : pd.Timestamp("2026-12-02 23:00")] = (
-        np.nan
-    )
-    frame.loc[pd.Timestamp("2026-12-04 23:00"), "b"] = (
-        np.nan
-    )  # b: NaN on Friday, valid on Sunday
+    wednesday = frame.index.normalize() == pd.Timestamp("2026-12-02")
+    frame.loc[wednesday, :] = np.nan
+    frame.iloc[-4, frame.columns.get_loc("b")] = np.nan  # Friday: b valid on Saturday
+    frame.iloc[-2, frame.columns.get_loc("b")] = np.nan  # Sunday: b is NaN again
     out = daily_index(frame)
     want = frame.resample("1B").last()
     assert pd.Timestamp("2026-12-03") not in out.index  # no stamp, no row
@@ -245,9 +245,12 @@ def test_daily_index_matches_pysystemtrade_resample():
         pd.testing.assert_series_equal(
             row, want.loc[day], check_names=False, check_exact=True
         )
+    # pysystemtrade's rows exist here too, except the day without a stamp
+    assert set(want.dropna(how="all").index) <= set(out.index)
     assert out.loc[pd.Timestamp("2026-12-02")].isna().all()  # NaN-only weekday
-    assert out.loc[pd.Timestamp("2026-12-04"), "a"] == frame["a"].iloc[-2]  # Sunday
-    assert out.loc[pd.Timestamp("2026-12-04"), "b"] == frame["b"].iloc[-2]
+    friday = out.loc[pd.Timestamp("2026-12-04")]
+    assert friday["a"] == values[-2]  # Sunday's value
+    assert friday["b"] == values[-3] * 10  # Saturday's value (Sunday's b is NaN)
 
 
 def test_daily_multiple_prices_folds_weekend_with_contracts():

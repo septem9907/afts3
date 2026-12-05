@@ -217,6 +217,9 @@ def test_backtest_on_store_equals_backtest_on_files(pst, local):
     for got, want in ((store_pos, files_pos), (store_held, files_held)):
         pd.testing.assert_index_equal(got["GAS_US"].index, want["GAS_US"].index)
         _equal(got["GAS_US"], want["GAS_US"], 1e-12)  # every date
+        pd.testing.assert_index_equal(
+            got["SP500_micro"].index, want["SP500_micro"].index
+        )
         _equal(got["SP500_micro"].loc[:before], want["SP500_micro"].loc[:before], 1e-12)
     pd.testing.assert_index_equal(store_ret["GAS_US"].index, files_ret["GAS_US"].index)
     _equal(store_ret["GAS_US"], files_ret["GAS_US"])  # every date
@@ -246,7 +249,7 @@ def test_costs_on_store_backtest_raises_for_sp500_micro(pst, local):
     `aggregate_returns` would drop. The same config on AFTS3's files runs.
     """
     config = load_config(CONFIG)
-    with pytest.raises(ValueError, match="SP500_micro"):
+    with pytest.raises(ValueError, match="No finite cost for 'SP500_micro'"):
         run_backtest(config, pst)
     on_files = run_backtest(config, local)
     assert int(on_files.instrument_returns["SP500_micro"].isna().sum()) == 263

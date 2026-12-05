@@ -545,8 +545,10 @@ def test_compute_returns_raises_on_nan_final_vol():
 
 def test_nan_costs_with_penalty_raise():
     cfg = _optimised(cost_multiplier=10)
-    with pytest.raises(ValueError, match=r"'AAA'.*cost_per_contract"):
-        run_backtest(cfg, _NaNLastPrice())
+    # stop at manage_positions: the optimiser's own guard (`_unit_cost`), not the one
+    # of `compute_returns`
+    with pytest.raises(ValueError, match=r"'AAA'.*cost_multiplier is 10.*cost_per"):
+        _held_by_stages(cfg, _NaNLastPrice())
 
 
 def test_tracking_error_buffer_trades_less(fake_repo):

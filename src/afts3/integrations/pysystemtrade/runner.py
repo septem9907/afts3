@@ -2,7 +2,8 @@
 
 Drivers (``tools/pst/*.py``) run with the sibling's own interpreter
 (``<root>/.venv/bin/python``), never in AFTS3's. AFTS3 refuses to run them unless the
-checkout is at ``PINNED_COMMIT``.
+checkout is at ``PINNED_COMMIT`` or on a bridge branch descending from it
+(``check_pin``).
 """
 
 from __future__ import annotations
@@ -25,8 +26,19 @@ class PstError(RuntimeError):
     """The sibling checkout or its environment is missing, wrong or failed."""
 
 
+class GitError(PstError):
+    """A git command exited non-zero; ``returncode`` tells which way."""
+
+    def __init__(self, message: str, returncode: int):
+        super().__init__(message)
+        self.returncode = returncode
+
+
 def run_git(root: Path, args: Sequence[str]) -> str:
-    """Run ``git -C root *args`` and return stripped stdout.
+    """Run ``git -C root *args`` and return stdout without its trailing newline.
+
+    Leading whitespace is kept: ``git status --porcelain`` starts with a space.
+    A non-zero exit raises ``GitError`` carrying the exit code and git's message.
 
     AFTS: new
     """
@@ -40,39 +52,61 @@ def run_git(root: Path, args: Sequence[str]) -> str:
     except OSError as exc:
         raise PstError(f"cannot run git: {exc}") from exc
     if done.returncode != 0:
-        raise PstError(f"git {' '.join(args)} failed in {root}: {done.stderr.strip()}")
-    return done.stdout.strip()
+        raise GitError(
+            f"git {' '.join(args)} failed in {root} (exit {done.returncode}): "
+            f"{done.stderr.strip()}",
+            done.returncode,
+        )
+    return done.stdout.removesuffix("\n")
 
 
 _BRIDGE_DIR = "afts3_bridge/"
 _BRIDGE_NOTES = "AFTS3-PATCHES.md"
 
 
-def _refusal(root: Path, head: str, problem: str) -> PstError:
+def _refusal(root: Path, head: str, problem: str, remedy: str) -> PstError:
     return PstError(
         f"pysystemtrade at {root} is at {head}; AFTS3 is pinned to {PINNED_COMMIT}. "
-        f"{problem} Check out the pinned commit (or the bridge branch), or move the "
-        "pin after the parity tests pass (I§5.5)."
+        f"{problem} {remedy}"
     )
 
 
+_CHECKOUT = "Check out the pinned commit, or the bridge branch descending from it."
+_PIN_MOVE = "Or move the pin after the parity tests pass (I§5.5)."
+
+
 def _is_ancestor(root: Path, git: GitFn) -> bool:
-    """Whether the pin is an ancestor of HEAD (``git`` raises when it is not)."""
+    """Whether the pin is an ancestor of HEAD.
+
+    Exit code 1 means "not an ancestor"; any other git failure (an unknown pin
+    object in a shallow clone, say) is raised with git's own message.
+    """
     try:
         git(root, ["merge-base", "--is-ancestor", PINNED_COMMIT, "HEAD"])
-    except PstError:
-        return False
+    except GitError as exc:
+        if exc.returncode == 1:
+            return False
+        raise
     return True
 
 
 def _modified_python_files(status: str) -> list[str]:
-    """Tracked ``.py`` paths changed (staged or not) in ``git status --porcelain``."""
-    paths = []
-    for line in status.splitlines():
-        code, path = line[:2], line[3:]
-        if code == "??" or not path.endswith(".py"):
+    """Tracked ``.py`` paths changed (staged or not) in ``git status --porcelain -z``.
+
+    Entries are ``XY path`` separated by NUL, paths unquoted; a rename or copy
+    (``R``, ``C``) is followed by its original path, and both are checked. Untracked
+    (``??``) and ignored entries do not count.
+    """
+    paths: list[str] = []
+    entries = iter(status.split("\0"))
+    for entry in entries:
+        if len(entry) < 4:
             continue
-        paths.append(path)
+        code, path = entry[:2], entry[3:]
+        origin = next(entries, "") if "R" in code or "C" in code else ""
+        if code in ("??", "!!"):
+            continue
+        paths.extend(p for p in (path, origin) if p.endswith(".py"))
     return paths
 
 
@@ -91,8 +125,10 @@ def check_pin(root: Path, git: GitFn = run_git) -> str:
     head = git(root, ["rev-parse", "HEAD"])
     if head != PINNED_COMMIT:
         if not _is_ancestor(root, git):
-            raise _refusal(root, head, "HEAD does not descend from the pin.")
-        changed = git(root, ["diff", "--name-only", PINNED_COMMIT, "HEAD"]).splitlines()
+            raise _refusal(root, head, "HEAD does not descend from the pin.", _CHECKOUT)
+        # --no-renames: a file moved into afts3_bridge/ lists its old path too
+        diff = ["diff", "--name-only", "--no-renames", PINNED_COMMIT, "HEAD"]
+        changed = git(root, diff).splitlines()
         foreign = [
             path
             for path in changed
@@ -104,11 +140,15 @@ def check_pin(root: Path, git: GitFn = run_git) -> str:
                 head,
                 f"HEAD changes files outside {_BRIDGE_DIR} and {_BRIDGE_NOTES}: "
                 f"{', '.join(foreign)}.",
+                _CHECKOUT + " " + _PIN_MOVE,
             )
-    dirty = _modified_python_files(git(root, ["status", "--porcelain"]))
+    dirty = _modified_python_files(git(root, ["status", "--porcelain", "-z"]))
     if dirty:
         raise _refusal(
-            root, head, f"Tracked Python files are modified: {', '.join(dirty)}."
+            root,
+            head,
+            f"Tracked Python files are modified: {', '.join(dirty)}.",
+            "Restore or commit them, or use a clean checkout.",
         )
     return head
 

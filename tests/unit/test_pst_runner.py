@@ -5,9 +5,10 @@ from pathlib import Path
 import pytest
 
 from afts3.cli import main
-from afts3.integrations.pysystemtrade import PINNED_COMMIT
+from afts3.integrations.pysystemtrade import PINNED_COMMIT, runner
 from afts3.integrations.pysystemtrade.runner import (
     TOOLS_PST,
+    GitError,
     PstError,
     check_pin,
     run_driver,
@@ -18,10 +19,10 @@ OTHER = "0" * 40
 
 def _git(head):
     def git(root, args):
-        if list(args) == ["status", "--porcelain"]:
+        if list(args) == ["status", "--porcelain", "-z"]:
             return ""  # a clean checkout
         if list(args)[:2] == ["merge-base", "--is-ancestor"]:
-            raise PstError("not an ancestor")  # another commit, unrelated to the pin
+            raise GitError("not an ancestor", 1)  # unrelated to the pin
         assert list(args) == ["rev-parse", "HEAD"]
         return head
 
@@ -150,21 +151,27 @@ def test_cli_pst_check_wrong_commit_exits_2(tmp_path, monkeypatch, capsys):
 
 
 BRIDGE = ["afts3_bridge/a.py", "AFTS3-PATCHES.md"]
+DIFF = ["diff", "--name-only", "--no-renames", PINNED_COMMIT, "HEAD"]
 
 
-def _fake(head, ancestor=True, changed=BRIDGE, status=""):
+def _status(*entries: str) -> str:
+    """`git status --porcelain -z` output: entries joined and ended by NUL."""
+    return "".join(entry + "\0" for entry in entries)
+
+
+def _fake(head, ancestor_code=0, changed=BRIDGE, status=""):
     def git(root, args):
         args = list(args)
         if args == ["rev-parse", "HEAD"]:
             return head
         if args[:2] == ["merge-base", "--is-ancestor"]:
             assert args[2:] == [PINNED_COMMIT, "HEAD"]
-            if not ancestor:
-                raise PstError("git merge-base failed: exit 1")
+            if ancestor_code:
+                raise GitError("git merge-base failed", ancestor_code)
             return ""
-        if args == ["diff", "--name-only", PINNED_COMMIT, "HEAD"]:
+        if args == DIFF:  # a rename must list its old path too
             return "\n".join(changed)
-        if args == ["status", "--porcelain"]:
+        if args == ["status", "--porcelain", "-z"]:
             return status
         raise AssertionError(args)
 
@@ -186,20 +193,125 @@ def test_check_pin_refuses_descendant_touching_upstream_files(tmp_path):
 
 def test_check_pin_refuses_a_commit_that_is_not_a_descendant(tmp_path):
     with pytest.raises(PstError, match=OTHER):
-        check_pin(_root(tmp_path), _fake(OTHER, ancestor=False))
+        check_pin(_root(tmp_path), _fake(OTHER, ancestor_code=1))
+
+
+def test_check_pin_passes_on_other_git_failures(tmp_path):
+    with pytest.raises(GitError, match="merge-base failed") as exc:
+        check_pin(_root(tmp_path), _fake(OTHER, ancestor_code=128))
+    assert exc.value.returncode == 128  # not read as "does not descend"
 
 
 def test_check_pin_refuses_modified_tracked_py(tmp_path):
     root = _root(tmp_path)
-    for status in (" M sysdata/x.py", "M  sysdata/x.py", "MM afts3_bridge/b.py"):
+    cases = [
+        (" M sysdata/x.py", "sysdata/x.py"),  # leading space kept: unstaged
+        ("M  sysdata/x.py", "sysdata/x.py"),
+        ("MM afts3_bridge/b.py", "afts3_bridge/b.py"),
+        (" M my file.py", "my file.py"),  # -z does not quote
+        ("R  new.py", "new.py"),
+    ]
+    for entry, path in cases:
+        extra = ["old.py"] if entry.startswith("R") else []
+        git = _fake(OTHER, status=_status(entry, *extra))
         with pytest.raises(PstError) as exc:
-            check_pin(root, _fake(OTHER, status=status))
-        assert status[3:] in str(exc.value)
+            check_pin(root, git)
+        assert f": {path}" in str(exc.value) or path in str(exc.value)
         assert OTHER in str(exc.value) and PINNED_COMMIT in str(exc.value)
     with pytest.raises(PstError, match=r"x\.py"):  # also at the pin itself
-        check_pin(root, _fake(PINNED_COMMIT, status=" M x.py"))
+        check_pin(root, _fake(PINNED_COMMIT, status=_status(" M x.py")))
+
+
+def test_check_pin_names_both_paths_of_a_renamed_py(tmp_path):
+    git = _fake(OTHER, status=_status("R  new.py", "old.py"))
+    with pytest.raises(PstError, match=r"new\.py, old\.py"):
+        check_pin(_root(tmp_path), git)
 
 
 def test_check_pin_accepts_non_py_changes(tmp_path):
-    status = " M .gitignore\nD  CLAUDE.md\n?? check-top.ipynb\n?? scratch.py"
+    status = _status(" M .gitignore", "D  CLAUDE.md", "?? check-top.ipynb", "?? s.py")
     assert check_pin(_root(tmp_path), _fake(OTHER, status=status)) == OTHER
+
+
+def _repo(tmp_path, monkeypatch):
+    """A real repository with one commit (the "pin") holding two .py files."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    for name, value in (("NAME", "t"), ("EMAIL", "t@example.org")):
+        monkeypatch.setenv(f"GIT_AUTHOR_{name}", value)
+        monkeypatch.setenv(f"GIT_COMMITTER_{name}", value)
+
+    def git(*args):
+        return runner.run_git(root, ["-c", "commit.gpgsign=false", *args])
+
+    git("init", "-q")
+    (root / "sysdata").mkdir()
+    (root / "sysdata" / "x.py").write_text("x = 1\n")
+    (root / "my file.py").write_text("y = 1\n")
+    (root / "notes.md").write_text("n\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "pin")
+    pin = git("rev-parse", "HEAD")
+    monkeypatch.setattr(runner, "PINNED_COMMIT", pin)
+    return root, git, pin
+
+
+def test_check_pin_with_real_git_refuses_unstaged_and_staged_py(tmp_path, monkeypatch):
+    root, git, pin = _repo(tmp_path, monkeypatch)
+    assert check_pin(root) == pin
+    (root / "sysdata" / "x.py").write_text("x = 2\n")  # unstaged: " M path"
+    with pytest.raises(PstError, match=r"modified: sysdata/x\.py\."):
+        check_pin(root)
+    git("add", "sysdata/x.py")  # staged: "M  path"
+    with pytest.raises(PstError, match=r"modified: sysdata/x\.py\."):
+        check_pin(root)
+
+
+def test_check_pin_with_real_git_refuses_a_path_with_a_space(tmp_path, monkeypatch):
+    root, _, _ = _repo(tmp_path, monkeypatch)
+    (root / "my file.py").write_text("y = 2\n")  # porcelain v1 would quote it
+    with pytest.raises(PstError, match="my file.py"):
+        check_pin(root)
+
+
+def test_check_pin_with_real_git_refuses_a_renamed_py(tmp_path, monkeypatch):
+    root, git, _ = _repo(tmp_path, monkeypatch)
+    git("mv", "sysdata/x.py", "sysdata/z.py")
+    with pytest.raises(PstError, match=r"sysdata/z\.py, sysdata/x\.py"):
+        check_pin(root)
+
+
+def test_check_pin_with_real_git_accepts_untracked_and_non_py(tmp_path, monkeypatch):
+    root, _, pin = _repo(tmp_path, monkeypatch)
+    (root / "notes.md").write_text("changed\n")
+    (root / "scratch.py").write_text("untracked\n")
+    assert check_pin(root) == pin
+
+
+def test_check_pin_with_real_git_accepts_a_bridge_commit(tmp_path, monkeypatch):
+    root, git, _ = _repo(tmp_path, monkeypatch)
+    (root / "afts3_bridge").mkdir()
+    (root / "afts3_bridge" / "hook.py").write_text("h = 1\n")
+    (root / "AFTS3-PATCHES.md").write_text("p\n")
+    git("add", ".")
+    git("commit", "-q", "-m", "bridge")
+    assert check_pin(root) == git("rev-parse", "HEAD")
+
+
+def test_check_pin_with_real_git_refuses_a_file_moved_into_the_bridge(
+    tmp_path, monkeypatch
+):
+    root, git, _ = _repo(tmp_path, monkeypatch)
+    (root / "afts3_bridge").mkdir()
+    git("mv", "sysdata/x.py", "afts3_bridge/x.py")  # git diff shows a rename
+    git("commit", "-q", "-m", "move")
+    with pytest.raises(PstError, match=r"outside .*: sysdata/x\.py"):
+        check_pin(root)
+
+
+def test_check_pin_with_real_git_refuses_an_unrelated_head(tmp_path, monkeypatch):
+    root, git, _ = _repo(tmp_path, monkeypatch)
+    git("checkout", "-q", "--orphan", "other")
+    git("commit", "-q", "--allow-empty", "-m", "other")
+    with pytest.raises(PstError, match="does not descend"):
+        check_pin(root)
