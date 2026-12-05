@@ -17,7 +17,8 @@ GitFn = Callable[[Path, Sequence[str]], bool]
 def pst_paths(map_text: str) -> list[str]:
     """Every backticked path in a table column headed ``pysystemtrade``.
 
-    A path is ``pkg.module.Name``, ``path/file.ext`` or ``path/file.yaml:key``.
+    A path is ``pkg.module.Name``, ``pkg.module.Class.method``, ``path/file.ext`` or
+    ``path/file.yaml:key``.
 
     AFTS: new
     """
@@ -292,3 +293,19 @@ def test_map_path_check_finds_class_methods():
         "a.b.Nme.method: no class Nme in a/b.py",
         "a.z.Name.method: neither a/z/Name.py nor a/z/Name/__init__.py at 01234567",
     ]
+
+
+def test_method_check_accepts_a_def_of_another_class_in_the_same_file():
+    # a known limit, kept as is: the check wants the class and an indented def of
+    # that name in one file, not that the def sits under that class. If this
+    # changes, cited files that define several classes need a second look.
+    git = _fake_git(
+        {
+            "a/b.py": (
+                "class One:\n    pass\n\n"
+                "class Two:\n    def method(self):\n        pass\n"
+            )
+        }
+    )
+    table = "| AFTS3 | pysystemtrade |\n|---|---|\n| `x` | `a.b.One.method` |\n"
+    assert _missing_at_pin(table, Path("."), "0123456789abcdef", git) == []
