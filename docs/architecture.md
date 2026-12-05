@@ -153,6 +153,8 @@ tests/unit/          unit tests by source module
 tests/integration/   CLI smoke test
 tests/regression/    every recipe against golden masters (pytest -m regression)
 tests/traceability/  layering, chapter map, docstrings, repository hygiene, these docs
+tests/parity/        AFTS3 against the parity fixtures, end to end and stage-isolated
+                     (pytest -m parity; tolerances.py cites docs/parity-log.md)
 tests/fixtures/      golden/<id>/ (never edited by hand; tools/make_golden.py), csv/,
                      parity/<case>/<instrument>/ (pysystemtrade's stages, never edited by
                      hand; tools/make_pst_parity.py runs tools/pst/run_case.py in the sibling)

@@ -72,6 +72,10 @@ class FakeDriver:
             p.name for p in (csv / "adjusted_prices_csv").iterdir()
         )
         self.seen["config"] = json.loads(Path(opts["--config"]).read_text())
+        self.seen["multiple"] = {
+            p.stem: pd.read_csv(p, index_col=0, parse_dates=True)
+            for p in (csv / "multiple_prices_csv").iterdir()
+        }
         out = Path(opts["--out"])
         index = pd.bdate_range("2020-01-01", periods=3)
         for code in opts["--instruments"].split(","):
@@ -223,3 +227,41 @@ def test_make_pst_parity_refuses_overridden_multiplier(tmp_path):
 def test_main_reports_unknown_case(capsys):
     assert make_pst_parity.main(["nope"]) == 2
     assert "nope" in capsys.readouterr().err
+
+
+class ContractGap(FakeRepository):
+    """AAA's carry table holds a row without contracts, price or carry (a holiday)."""
+
+    GAP = pd.Timestamp("2020-01-08")
+
+    def carry(self, code):
+        frame = super().carry(code)
+        if code == "AAA":
+            row = frame.index.get_loc(self.GAP)
+            for column in frame.columns:
+                frame.iloc[row, frame.columns.get_loc(column)] = (
+                    pd.NA if column.endswith("_contract") else float("nan")
+                )
+        return frame
+
+
+def test_make_pst_parity_exports_without_rows_lacking_contracts(tmp_path):
+    # pysystemtrade's carry cannot parse the "" of a missing contract (PST-015): the
+    # export leaves such rows out, and meta.json records the same setting
+    driver = FakeDriver()
+    (folder,) = make_pst_parity.generate(
+        ["t-case"],
+        tmp_path / "parity",
+        cases_map=_cases(tmp_path),
+        repo=ContractGap(),
+        runner=driver,
+        pst_commit=lambda: PIN,
+        afts3_commit=lambda: ("abc123", True),
+        now=lambda: "2026-12-05T00:00:00Z",
+    )
+    exported = driver.seen["multiple"]["AAA"]
+    assert ContractGap.GAP not in exported.index
+    assert len(exported) == len(ContractGap().carry("AAA")) - 1
+    meta = json.loads((folder / "meta.json").read_text())
+    assert meta["export_rules"]["skip_rows_without_contracts"] is True
+    assert make_pst_parity.SKIP_ROWS_WITHOUT_CONTRACTS is True

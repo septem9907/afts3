@@ -46,6 +46,9 @@ PARITY_CASES: dict[str, Path] = {
 FIXTURES = REPO_ROOT / "tests" / "fixtures" / "parity"
 DRIVER = "run_case.py"
 DRIVER_TIMEOUT = 3600.0
+SKIP_ROWS_WITHOUT_CONTRACTS = True
+"""Leave carry rows without contract ids out of the export (PST-015 in
+``docs/parity-log.md``); ``meta.json`` records the same value."""
 
 
 class ParityError(RuntimeError):
@@ -185,7 +188,11 @@ def make_case(
         work = Path(tmp)
         csv_dir, out, config_file = work / "csv", work / "out", work / "config.json"
         files = export_csv(
-            repo, codes, csv_dir, costs=costs, skip_rows_without_contracts=True
+            repo,
+            codes,
+            csv_dir,
+            costs=costs,
+            skip_rows_without_contracts=SKIP_ROWS_WITHOUT_CONTRACTS,
         )
         config_file.write_text(json.dumps(pst, indent=2, allow_nan=False) + "\n")
         args = [
@@ -222,7 +229,7 @@ def make_case(
                 "source": type(repo).__name__,
                 "instruments": codes,
                 "costs": costs,
-                "skip_rows_without_contracts": True,
+                "skip_rows_without_contracts": SKIP_ROWS_WITHOUT_CONTRACTS,
                 "files": sorted(p.relative_to(csv_dir).as_posix() for p in files),
             },
             "stages": summary.get("stages", {}),

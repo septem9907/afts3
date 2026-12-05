@@ -14,12 +14,16 @@ and ``csvconfig``) with ``Config(<the JSON>)``, and writes per instrument, throu
 ``get_buffered_position`` and ``pandl_for_instrument``. No private config is read
 (``PYSYS_PRIVATE_CONFIG_DIR`` points to an empty folder) and no MongoDB is used.
 Prints ``{"instruments": {code: [stages]}, "stages": {...}, "versions": {...}}`` as
-JSON on the last line (pysystemtrade's log may precede it). A stage that is empty or
-has no finite value, or any other exception, ends the process with exit code 1 and
-the reason on stderr.
+JSON on the last line (pysystemtrade's log may precede it). Every instrument's stages
+are computed before anything is written: a stage that is empty or has no finite value,
+a configured rule that pysystemtrade leaves out of the combination
+(``check_forecast_weights``), or any other exception ends the process with exit code 1,
+the reason on stderr and no file written.
 
 Runs in the pysystemtrade environment; imports nothing from afts3.
 """
+
+from __future__ import annotations
 
 import argparse
 import contextlib
@@ -31,6 +35,11 @@ import platform
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:  # pysystemtrade and pandas exist only in the sibling environment
+    import pandas as pd
+    from systems.basesystem import System
 
 FIXTURE_IO = Path(__file__).resolve().parents[1] / "golden" / "fixture_io.py"
 
@@ -140,8 +149,48 @@ def _pnl(system, code: str, delayfill: bool, roundpositions: bool):
     return frame
 
 
-def stage_outputs(system, code: str, rules: list, delayfill: bool, rounded: bool):
-    """Every stage of ``code``, keyed by its fixture name."""
+def check_forecast_weights(weights: pd.DataFrame, rules: list, code: str) -> None:
+    """Raise ``ValueError`` unless pysystemtrade combines every configured rule.
+
+    ``weights`` is ``ForecastCombine.get_forecast_weights(code)``. pysystemtrade drops a
+    rule whose annual SR cost is above ``forecast_post_ceiling_cost_SR`` or NaN
+    (``systems/forecast_combine.py``, ``_cheap_trading_rules_generic``: ``rule_cost <=
+    ceiling`` is False for NaN), and keeps the columns but zeroes every weight when no
+    rule is cheap enough; either silently changes the combined forecast. A rule that
+    never gets a positive weight is refused as well.
+
+    AFTS: new
+    """
+    columns = sorted(weights.columns)
+    if columns != sorted(rules):
+        missing = sorted(set(rules) - set(columns))
+        extra = sorted(set(columns) - set(rules))
+        raise ValueError(
+            f"{code}: pysystemtrade combines the rules {columns}, not the configured "
+            f"{sorted(rules)} (left out: {missing}, extra: {extra}); a rule whose SR "
+            "cost is above forecast_post_ceiling_cost_SR or NaN is dropped"
+        )
+    never = [rule for rule in sorted(rules) if not (weights[rule] > 0).any()]
+    if never:
+        raise ValueError(
+            f"{code}: pysystemtrade never gives a positive forecast weight to "
+            f"{never} (no rule cheap enough for forecast_post_ceiling_cost_SR?)"
+        )
+
+
+def stage_outputs(
+    system: System, code: str, rules: list, delayfill: bool, rounded: bool
+) -> dict[str, pd.Series | pd.DataFrame]:
+    """Every stage of ``code``, keyed by its fixture name (``STAGES``).
+
+    ``rules`` are the configured rule variations; ``delayfill`` and ``rounded`` are
+    the arguments of ``pandl_for_instrument`` and ``get_buffered_position``. Raises
+    ``ValueError`` for a stage without a finite value or a rule pysystemtrade leaves
+    out of the combination (``check_forecast_weights``).
+
+    AFTS: new
+    """
+    check_forecast_weights(system.combForecast.get_forecast_weights(code), rules, code)
     outputs = {
         "vol": _series(system.rawdata.daily_returns_volatility(code), "vol", code)
     }
@@ -171,6 +220,15 @@ def _stats(outputs: dict) -> dict:
 
 
 def main(argv: list) -> dict:
+    """Run the case described by ``argv`` and write its fixtures; return the summary.
+
+    Checks that ``--instruments`` are the config's ``instrument_weights`` and that
+    ``--csv`` has no ``.``, builds the System, computes every instrument's stages
+    (``stage_outputs``) and only then writes them through ``fixture_io``. The summary
+    is ``{"instruments": {code: [stages]}, "stages": STAGES, "versions": {...}}``.
+
+    AFTS: new
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv", required=True)
     parser.add_argument("--config", required=True)
@@ -205,11 +263,12 @@ def main(argv: list) -> dict:
     system = futures_system(
         data=csvFuturesSimData(csv_data_paths=paths), config=Config(config_dict)
     )
+    computed = {
+        code: stage_outputs(system, code, rules, args.delayfill, args.roundpositions)
+        for code in codes
+    }  # every instrument before writing: a failure leaves no fixture behind
     written = {}
-    for code in codes:
-        outputs = stage_outputs(
-            system, code, rules, args.delayfill, args.roundpositions
-        )
+    for code, outputs in computed.items():
         meta = {
             "instrument": code,
             "stages": STAGES,

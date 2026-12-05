@@ -158,3 +158,53 @@ def test_driver_refuses_instruments_not_in_config(tmp_path):
     with pytest.raises(PstError, match="instrument_weights"):
         run_driver("run_case.py", args)
     assert not (tmp_path / "out").exists()
+
+
+def _run_with(tmp_path, change: dict):
+    """Run the driver with ``change`` merged into the pysystemtrade config."""
+    repo = FakeRepository()
+    export_csv(repo, ["AAA"], tmp_path / "csv", costs=pst_export_costs(CONFIG))
+    config = pst_system_config(CONFIG, repo.catalogue()) | change
+    config_file = tmp_path / "config.json"
+    config_file.write_text(json.dumps(config))
+    args = _args(
+        tmp_path / "csv", config_file, tmp_path / "out", pst_run_options(CONFIG)
+    )
+    return run_driver("run_case.py", args)
+
+
+def test_driver_refuses_a_rule_pysystemtrade_leaves_out(tmp_path):
+    # weights for one rule only: pysystemtrade combines just that rule, as it does
+    # for a rule whose SR cost is above the ceiling or NaN
+    with pytest.raises(PstError, match=r"AAA.*carry5"):
+        _run_with(tmp_path, {"forecast_weights": {"ewmac16_64": 1.0}})
+    assert not (tmp_path / "out").exists()
+
+
+def test_driver_refuses_when_no_rule_is_cheap_enough(tmp_path):
+    # a negative ceiling: every rule is too expensive and every weight becomes 0
+    with pytest.raises(PstError, match=r"AAA.*never"):
+        _run_with(tmp_path, {"forecast_post_ceiling_cost_SR": -1.0})
+    assert not (tmp_path / "out").exists()
+
+
+def test_driver_writes_nothing_when_a_later_instrument_fails(tmp_path):
+    # AAA combines both rules, BBB only one: the run fails on BBB and AAA's stages,
+    # computed first, are not written either
+    config = CONFIG.with_updates(
+        instruments={"AAA": {"weight": 0.5}, "BBB": {"weight": 0.5}}
+    )
+    repo = FakeRepository()
+    export_csv(repo, ["AAA", "BBB"], tmp_path / "csv", costs=pst_export_costs(config))
+    pst = pst_system_config(config, repo.catalogue())
+    weights = pst["forecast_weights"]
+    pst["forecast_weights"] = {"AAA": weights, "BBB": {"ewmac16_64": 1.0}}
+    config_file = tmp_path / "config.json"
+    config_file.write_text(json.dumps(pst))
+    args = _args(
+        tmp_path / "csv", config_file, tmp_path / "out", pst_run_options(config)
+    )
+    args[args.index("AAA")] = "AAA,BBB"
+    with pytest.raises(PstError, match=r"BBB.*carry5"):
+        run_driver("run_case.py", args)
+    assert not (tmp_path / "out").exists()

@@ -214,7 +214,10 @@ def test_skip_rows_without_contracts_refuses_a_priced_row(tmp_path):
             frame.iloc[5, frame.columns.get_loc("carry_contract")] = pd.NA
             return frame
 
+    destination = tmp_path / "export"
     with pytest.raises(ValueError, match=r"AAA.*2020-01-08.*contract"):
-        export_csv(PricedGap(), ["AAA"], tmp_path, skip_rows_without_contracts=True)
-    assert not (tmp_path / "multiple_prices_csv").exists()
-    export_csv(PricedGap(), ["AAA"], tmp_path)  # the default keeps the row
+        export_csv(PricedGap(), ["AAA"], destination, skip_rows_without_contracts=True)
+    # nothing at all is written: no folder, no file
+    assert not destination.exists() or list(destination.rglob("*")) == []
+    export_csv(PricedGap(), ["AAA"], destination)  # the default keeps the row
+    assert (destination / "multiple_prices_csv" / "AAA.csv").exists()

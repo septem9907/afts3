@@ -128,3 +128,6 @@ One row per key of `afts3.integrations.pysystemtrade.pst_config.pst_system_confi
 | stage `position` | `systems.portfolio.Portfolios` | `get_notional_position`: contracts, unrounded, with instrument weight and IDM |
 | stage `buffered_position` | `systems.accounts.account_buffering_system.accountBufferingSystemLevel` | `get_buffered_position(roundpositions=...)`: contracts |
 | stage `pnl` | `systems.accounts.account_instruments.accountInstruments` | `pandl_for_instrument(delayfill=False, roundpositions=...)`: `gross`, `costs`, `net` as percent of capital per business day (`accountCurve.percent`) |
+| `tests/parity/test_parity.py`, `pst_daily_price` | `syscore.pandas.frequency.resample_prices_to_business_day_index` | pysystemtrade's daily price of the export, rebuilt for the stage-isolated checks (`resample("1B").last()`, PST-007) |
+| `tests/parity/test_parity.py`, `pst_cost_deflator` | `syscore.pandas.strategy_functions.calculate_cost_deflator` | pysystemtrade's cost deflator, rebuilt to isolate the cost difference (PST-010, PST-011) |
+| `tools/pst/run_case.py`, `check_forecast_weights` | `systems.forecast_combine.ForecastCombine` | `get_forecast_weights` must hold every configured rule with a positive weight: a rule above `forecast_post_ceiling_cost_SR` or with a NaN SR cost is dropped |
