@@ -7,7 +7,7 @@ Differences between the two are classified in [parity-log.md](parity-log.md).
 There is one table per area, with the header `| AFTS3 | pysystemtrade | Notes |`:
 
 - `AFTS3`: a class, function or concept of AFTS3.
-- `pysystemtrade`: the counterpart, as a dotted path (`pkg.module.Name`), a file path
+- `pysystemtrade`: the counterpart, as a dotted path (`pkg.module.Name`, or `pkg.module.Class.method`), a file path
   (`path/file.ext`) or a configuration key (`path/file.yaml:key`), each in backticks.
   A dash means there is none.
 - `Notes`: anything worth knowing, e.g. a parity-log ID.
@@ -112,6 +112,59 @@ One row per key of `afts3.integrations.pysystemtrade.pst_config.pst_system_confi
 | `cost_per_contract` of the config | `data/futures/csvconfig/spreadcosts.csv` | `pst_export_costs(config)` passed to `export_csv(costs=...)`; zero for every instrument with `costs_enabled: false` |
 | `afts3.integrations.pysystemtrade.pst_config.pst_run_options` | `systems.accounts.account_instruments.accountInstruments` | `delayfill: False`; `roundpositions` true under buffering or `round_positions` |
 | `export_csv(skip_rows_without_contracts=True)` | `sysobjects.carry_data.rawCarryData` | pysystemtrade's carry reads contract ids as floats and fails on `""`; the rows left out hold no price or carry |
+
+## Volatility
+
+| AFTS3 | pysystemtrade | Notes |
+|---|---|---|
+| `afts3.risk.volatility.blended_vol` | `sysquant.estimators.vol.mixed_vol_calc` | the stage `vol`. In pysystemtrade's units (price differences, daily) AFTS3's estimator is fed pysystemtrade's daily price in check `vol.from_pst_price`; it differs in the long-run part, a rolling mean in AFTS3 and an EWMA in pysystemtrade (PST-006). End to end AFTS3 uses percentage returns (PST-005), and pysystemtrade's vol leaves out the move after a day without a price (PST-016) |
+| `afts3.risk.volatility.daily_returns` | `systems.rawdata.RawData.daily_returns` | price differences of the adjusted price; pysystemtrade takes them on its business-day price, so a day without a price is a NaN difference there (PST-007, PST-016) |
+| `afts3.risk.volatility.VolEstimate.daily_price_terms` | `systems.rawdata.RawData.daily_returns_volatility` | daily vol in price points: the stage compared as `vol`, see PST-005 |
+| `afts3.risk.volatility.percentage_returns` | `systems.rawdata.RawData.get_daily_percentage_volatility` | the nearest pysystemtrade quantity is a vol of percentage returns, not the returns; the vol the system sizes with is `daily_returns_volatility`, see PST-005 |
+
+## Forecasts
+
+| AFTS3 | pysystemtrade | Notes |
+|---|---|---|
+| `afts3.forecasts.rules.trend.ewmac` | `systems.provided.rules.ewmac.ewmac` | the difference of two EWMAs before the vol division; AFTS3's `min_periods` is 2, pysystemtrade's 1, and pysystemtrade divides by the forward-filled vol (see the `ewmac` rule row under Configuration) |
+| `afts3.forecasts.rules.trend.ewmac_forecast` | `systems.forecasting.Rules.get_raw_forecast` | the stage `forecast_raw_<rule>` before the scalar. Same formula: check `forecast_raw_<rule>.from_pst_price_vol` equals pysystemtrade's at 1e-9 when AFTS3 is fed pysystemtrade's daily price and vol; end to end it follows the vol (PST-005) |
+| `afts3.forecasts.rules.carry.annualised_carry` | `systems.rawdata.RawData.annualised_roll` | the annualised roll from the carry table; pysystemtrade sets a zero roll to NaN and averages per business day in `daily_annualised_roll` (PST-013) |
+| `afts3.forecasts.rules.carry.vol_adjusted_carry` | `systems.rawdata.RawData.raw_carry` | annualised carry over annual price vol; AFTS3 forward-fills both and divides on the union of their dates, pysystemtrade on the business-day average of its rolls (PST-013) |
+| `afts3.forecasts.rules.carry.smoothed_carry` | `systems.provided.rules.carry.carry` | the EWMA smoothing: AFTS3 `ewm(span=span)`, pysystemtrade `ewm(smooth_days)` with a centre of mass, so the config passes `(span - 1) / 2` (BUG-004). Same formula on pysystemtrade's rolls: check `forecast_raw_carry<span>.from_pst_vol_pst_rolls` equals pysystemtrade's at 1e-9; on AFTS3's whole carry table it does not (PST-013) |
+| `afts3.forecasts.rules.carry.carry_forecast` | `systems.forecasting.Rules.get_raw_forecast` | scaled and capped carry; its raw part is compared as `forecast_raw_carry<span>` (PST-013) |
+
+## Scaling and combination
+
+| AFTS3 | pysystemtrade | Notes |
+|---|---|---|
+| `afts3.forecasts.scaling.cap` | `systems.forecast_scale_cap.ForecastScaleCap.get_capped_forecast` | scalar times raw forecast, clipped to plus and minus 20. Same formula: check `forecast_<rule>.from_pst_raw` equals pysystemtrade's at 1e-9 |
+| `afts3.forecasts.scaling.EWMAC_SCALARS` | `systems.forecast_scale_cap.ForecastScaleCap.get_forecast_scalar` | fixed scalars in both (`use_forecast_scale_estimates: False`); the scaled forecast is `get_scaled_forecast`; same values, see the check above |
+| `afts3.forecasts.scaling.get_fdm` | `systems.forecast_combine.ForecastCombine.get_forecast_diversification_multiplier` | AFTS3 looks the multiplier up by rule count; the parity config gives pysystemtrade the same number as a fixed FDM, so no estimate enters |
+| `afts3.forecasts.combine.combine_forecasts` | `systems.forecast_combine.ForecastCombine.get_combined_forecast` | the stage `combined_forecast`: weighted mean times FDM, capped. Same formula: check `combined_forecast.from_pst_forecasts` equals pysystemtrade's at 1e-9, except on an instrument's first two days where no rule has a forecast, 0 in pysystemtrade and NaN in AFTS3 (PST-008) |
+| `afts3.forecasts.combine.combine_forecasts` weights | `systems.forecast_combine.ForecastCombine.get_forecast_weights` | AFTS3 renormalises the weights over the rules present on a row, as pysystemtrade does over the forecasts present |
+| `afts3.backtest.engine.compute_forecasts` | `systems.forecast_combine.ForecastCombine.get_combined_forecast` | rules, scalar, cap and combination for each instrument; chained check `combined_forecast.chain_from_pst_price_vol` (PST-008 on the same two days) |
+
+## Sizing and buffering
+
+| AFTS3 | pysystemtrade | Notes |
+|---|---|---|
+| `afts3.risk.sizing.average_position` | `systems.positionsizing.PositionSizing.get_average_position_at_subsystem_level` | contracts for the target risk at average forecast. AFTS3 folds capital, IDM and instrument weight into the numerator; pysystemtrade applies the weight and IDM later in `systems.portfolio.Portfolios.get_notional_position_before_risk_scaling` |
+| `afts3.risk.sizing.position_from_forecast` | `systems.positionsizing.PositionSizing.get_subsystem_position` | average position times forecast over 10. After pysystemtrade's multiple prices end its vol scalar stops (PST-009) |
+| `afts3.backtest.engine.compute_positions` | `systems.portfolio.Portfolios.get_notional_position` | the stage `position`: unrounded contracts with instrument weight and IDM. Same formula in `position.from_pst_combined_vol` except SP500_micro's last 15 days (PST-009) and while one instrument has a position (pysystemtrade renormalises the instrument weights, PST-014) |
+| `afts3.risk.sizing.average_position`, instrument `weight` | `systems.portfolio.Portfolios.get_instrument_weights` | AFTS3 keeps the configured weight for every date; pysystemtrade zeroes an instrument without a position and renormalises (PST-014) |
+| `afts3.risk.sizing.average_position`, `idm` | `systems.portfolio.Portfolios.get_instrument_diversification_multiplier` | fixed IDM in both (`use_instrument_div_mult_estimates: False`), the same number, see PST-014 for the weights it multiplies |
+| `afts3.trading.buffering.buffer_position` | `systems.accounts.account_buffering_system.accountBufferingSystemLevel.get_buffered_position` | the stage `buffered_position`: a band of the average position times a fraction, moving to the nearest edge. pysystemtrade's forecast-method buffer uses the renormalised weight (PST-014) and its buffer is `systems.buffering.get_forecast_method_buffer`; the check `buffered_position.from_pst_position_vol` is exact apart from PST-009 and PST-014 |
+| `afts3.backtest.engine.manage_positions` | `systems.accounts.account_buffering_system.accountBufferingSystemLevel.get_buffered_position` | buffering or none, then rounding to whole contracts with `round_positions`; pysystemtrade rounds in the same call (`roundpositions`); chained check `buffered_position.chain_from_pst_price_vol` (PST-009, PST-014) |
+
+## Returns and costs
+
+| AFTS3 | pysystemtrade | Notes |
+|---|---|---|
+| `afts3.analytics.returns.perc_returns` | `systems.accounts.pandl_calculators.pandl_calculation.pandlCalculation.percentage_pandl` | gross return of yesterday's position as percent of capital (AFTS3 as a fraction, times 100 in the check). Same formula: check `pnl_gross.from_pst_buffered` equals pysystemtrade's at 1e-9 except where pysystemtrade books 0 and AFTS3 NaN (PST-012) |
+| `afts3.backtest.engine.compute_returns` | `systems.accounts.account_instruments.accountInstruments.pandl_for_instrument` | the stage `pnl` (gross, costs, net); pysystemtrade runs on business days, AFTS3 books returns only on dates with a price (PST-007, PST-012). Check `pnl.from_pst_buffered_pst_deflator` with pysystemtrade's deflator |
+| `afts3.trading.costs.deflated_cost_per_contract` | `systems.accounts.pandl_calculators.pandl_cash_costs.pandlCalculationWithCashCostsAndFills.normalise_costs_in_instrument_currency` | today's cost deflated back in time by vol over its final value (NOTE-001): AFTS3 with its blended vol in price points, pysystemtrade with a 180-day standard deviation of price differences (PST-010) |
+| `afts3.trading.costs.deflated_cost_per_contract` deflator | `syscore.pandas.strategy_functions.calculate_cost_deflator` | the deflator alone, see PST-010; rebuilt in the parity tests as `pst_cost_deflator` |
+| `afts3.trading.costs.historic_costs` | `systems.accounts.pandl_calculators.pandl_cash_costs.pandlCalculationWithCashCostsAndFills.costs_pandl_in_instrument_currency` | cost of the trades of the rounded position. AFTS3 charges rounded trades where pysystemtrade, without rounding (`p1-ewmac`), charges unrounded ones (PST-011). Check `pnl_costs.from_pst_buffered_pst_deflator` |
 
 ## Parity harness
 

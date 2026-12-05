@@ -99,7 +99,39 @@ def path_missing_at_pin(path: str, root: Path, pin: str, git: GitFn) -> str | No
             if git(root, ["grep", "-qE", pattern, pin, "--", candidate]):
                 return None
             return f"{path}: no class or def {name} in {candidate}"
+    owner_module, _, owner = module.rpartition(".")
+    owner_base = owner_module.replace(".", "/")
+    for candidate in (f"{owner_base}.py", f"{owner_base}/__init__.py"):
+        if owner_module and git(root, ["cat-file", "-e", f"{pin}:{candidate}"]):
+            return _method_missing(path, (candidate, owner, name), root, pin, git)
     return f"{path}: neither {base}.py nor {base}/__init__.py at {pin[:8]}"
+
+
+def _method_missing(
+    path: str, where: tuple[str, str, str], root: Path, pin: str, git: GitFn
+) -> str | None:
+    """For ``pkg.module.Class.method``: why it is not at ``pin``; None when it is.
+
+    The check needs the class in the module file and a ``def`` of that name indented
+    under some class (it does not parse which class holds it).
+    """
+    file, owner, name = where
+    if not git(
+        root,
+        [
+            "grep",
+            "-qE",
+            rf"^class {re.escape(owner)}([^A-Za-z0-9_]|$)",
+            pin,
+            "--",
+            file,
+        ],
+    ):
+        return f"{path}: no class {owner} in {file}"
+    method = rf"^[ \t]+def {re.escape(name)}([^A-Za-z0-9_]|$)"
+    if not git(root, ["grep", "-qE", method, pin, "--", file]):
+        return f"{path}: no method {name} in {file}"
+    return None
 
 
 def _missing_at_pin(map_text: str, root: Path, pin: str, git: GitFn) -> list[str]:
@@ -242,3 +274,21 @@ def test_yaml_key_check_finds_an_indented_key_with_real_git(tmp_path):
     assert path_missing_at_pin("f.yaml:nokey", tmp_path, "HEAD", _git_ok) == (
         "f.yaml:nokey: key nokey not in f.yaml"
     )
+
+
+def test_map_path_check_finds_class_methods():
+    git = _fake_git(
+        {"a/b.py": "class Name(object):\n    def method(self):\n        pass\n"}
+    )
+    pin = "0123456789abcdef"
+    ok = "| AFTS3 | pysystemtrade |\n|---|---|\n| `x` | `a.b.Name.method` |\n"
+    assert _missing_at_pin(ok, Path("."), pin, git) == []
+    bad = (
+        "| AFTS3 | pysystemtrade |\n|---|---|\n"
+        "| `x` | `a.b.Name.metod`, `a.b.Nme.method`, `a.z.Name.method` |\n"
+    )
+    assert _missing_at_pin(bad, Path("."), pin, git) == [
+        "a.b.Name.metod: no method metod in a/b.py",
+        "a.b.Nme.method: no class Nme in a/b.py",
+        "a.z.Name.method: neither a/z/Name.py nor a/z/Name/__init__.py at 01234567",
+    ]
