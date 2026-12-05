@@ -50,7 +50,7 @@ _helpers.setup_plotting()
 #
 # - Say what a parity fixture is, and the two layers in which AFTS3 is compared with it: **end to end** (AFTS3's own data and stages) and **stage-isolated** (AFTS3's stage function fed pysystemtrade's upstream output).
 # - Read a tolerance, $|a-b| \le a_{tol} + r_{tol}\,|b|$, and measure a **relative difference**.
-# - Take AFTS3's volatility apart into the three choices that separate it from pysystemtrade's (PST-005, PST-006, PST-007), and close the gap to rounding error by switching them one at a time.
+# - Take AFTS3's volatility apart into the four things that separate it from pysystemtrade's (PST-005, PST-006, PST-007, PST-016), and close the gap to rounding error by switching them one after another.
 # - Tell a **convention** from a **design difference** and say what a **bug** would look like, using the Stage B entries (PST-005 onwards) as the examples.
 # - Compute what a **vol floor** (a minimum for the volatility estimate) would do to a position, from the position-sizing formula.
 #
@@ -218,6 +218,7 @@ else:
 #
 # - **End to end.** AFTS3's engine runs on AFTS3's own data and each of its stages is compared with the same-named stage of pysystemtrade. A difference in an early stage (the volatility) carries into every later stage, so after the volatility *every* end-to-end comparison differs; the later stages' own formulas are hidden under that inherited difference.
 # - **Stage-isolated.** AFTS3's stage function is fed **pysystemtrade's upstream output** instead of AFTS3's own (named `<stage>.from_<inputs>` in the tests). A formula difference then shows by itself, and an equal formula shows as equal even when the upstream stages differ.
+# - **Chained.** AFTS3's engine stages (`compute_forecasts`, `compute_positions`, `manage_positions`) run in sequence on **pysystemtrade's price, vol and roll rule**. This is the end-to-end proof for the stages after the vol: if the stage formulas and their wiring agree, the chained result equals pysystemtrade's except where a logged entry says otherwise. We run it in section 5.
 #
 # ### Volatility, in the two systems' words
 #
@@ -225,7 +226,7 @@ else:
 #
 # $$r_t = \frac{A_t - A_{t-1}}{P_{t-1}},\qquad \sigma^{fast}_t = \text{EWMA std of } r \text{ (span 32)},\qquad \bar\sigma_t = \text{mean of the last 2560 values of } \sigma^{fast},\qquad \sigma_t = 0.3\,\bar\sigma_t + 0.7\,\sigma^{fast}_t$$
 #
-# and converts to price points with today's price, $\sigma_t P_t$. pysystemtrade takes $r_t = A_t - A_{t-1}$ directly (price points, no division by a price), the same EWMA standard deviation of span 32, and replaces the *rolling mean* $\bar\sigma_t$ with an *EWMA* of the same history, with span 2560 (ten years of 256 business days), with the same weights 0.3 and 0.7. It also works on a **business-day index**: every Monday-to-Friday date, with a NaN price on a day without a price, where AFTS3 keeps each instrument's own price dates. Those are three choices; each is a candidate for a parity entry, and the notebook measures them one at a time.
+# and converts to price points with today's price, $\sigma_t P_t$. pysystemtrade takes $r_t = A_t - A_{t-1}$ directly (price points, no division by a price), the same EWMA standard deviation of span 32, and replaces the *rolling mean* $\bar\sigma_t$ with an *EWMA* of the same history, with span 2560 (ten years of 256 business days), with the same weights 0.3 and 0.7. It also works on a **business-day index**: every Monday-to-Friday date, with a NaN price on a day without a price, where AFTS3 keeps each instrument's own price dates. There is a fourth thing, which is not a choice: pysystemtrade's price difference is NaN on a day without a price *and on the next day*, so the move across the gap never enters its estimate, while its own P&L forward-fills the price and books that move. Those are four things; each is an entry of the parity log, and the notebook switches them one after another.
 #
 # ### Position size, and where a floor would act
 #
@@ -326,27 +327,32 @@ if HAVE:
 # The same two numbers appear for SP500_micro in both cases, as they must: the vol stage does not depend on the rules or the buffering.
 
 # %% [markdown]
-# ### 3. Taking the volatility apart (PST-005, PST-006, PST-007)
+# ### 3. Taking the volatility apart (PST-005, PST-006, PST-007, PST-016)
 #
-# Three differences separate the vol estimates, each an entry of the log:
+# Four things separate the vol estimates, each an entry of the log:
 #
 # - **PST-005 (convention): the returns.** AFTS3 estimates the volatility of *percentage returns* and converts it to price points with today's price; pysystemtrade estimates the volatility of *price differences* directly. The log's reading of the cause: pysystemtrade has percentage returns too, but its vol must be in price points downstream (the trend rule divides by it, the sizing divides it by a price and multiplies it back), so a setting cannot swap its returns.
 # - **PST-006 (convention): the long-run part.** A rolling mean of the last 2560 values in AFTS3, an EWMA with span 2560 in pysystemtrade.
-# - **PST-007 (design difference): the index.** pysystemtrade's stages live on a business-day index; AFTS3 keeps each instrument's own price dates.
+# - **PST-007 (design difference): the index.** pysystemtrade's stages live on a business-day index; AFTS3 keeps each instrument's own price dates. On its own, this is a calendar with extra rows.
+# - **PST-016 (the log's class for it is `bug in pysystemtrade`): the move after a gap.** On a business day without a price pysystemtrade's price is NaN, so its price difference is NaN there and on the next day, and the move across the gap never enters its vol; its P&L forward-fills the price and books that move. The class rests on an inconsistency *inside one system*, not on a difference between two (see section 8).
 #
-# To measure each, we need AFTS3's estimator with each choice switchable. This is a copy of the formulas of the maths section (eight lines); first we check that with all three choices at AFTS3's values it reproduces the library's `blended_vol` exactly.
+# To measure each, we need AFTS3's estimator with each choice switchable. This is a copy of the formulas of the maths section (a few lines); first we check that with all choices at AFTS3's values it reproduces the library's `blended_vol` exactly.
 
 # %%
-def vol_variant(adjusted, current, *, perc=True, longrun="rolling", bday=False, weight=0.3):
+def vol_variant(adjusted, current, *, perc=True, longrun="rolling", bday="off", weight=0.3):
     """Blended daily vol in price points, with each of the three choices switchable.
 
     perc: percentage returns (AFTS3) or price differences (pysystemtrade);
     longrun: "rolling" mean of 2560 values (AFTS3) or "ewma" of span 2560 (pysystemtrade);
-    bday: resample the prices to a business-day index first (pysystemtrade);
+    bday: "off" (AFTS3's own dates), "filled" (a business-day index with the price forward-filled over a
+        day without a price, as pysystemtrade's P&L uses it) or "nan" (the business-day index with a NaN
+        price on such a day, as pysystemtrade's vol uses it);
     weight: the weight of the long-run part (0.3 in both systems).
     """
-    if bday:
+    if bday != "off":
         adjusted, current = adjusted.resample("1B").last(), current.resample("1B").last()
+        if bday == "filled":
+            adjusted, current = adjusted.ffill(), current.ffill()
     returns = adjusted.diff()
     if perc:
         returns = returns / current.shift(1)
@@ -379,13 +385,14 @@ if HAVE:
 VARIANTS_ONE = {
     "AFTS3 as it is": {},
     "only: price differences (PST-005)": {"perc": False},
-    "only: business-day index (PST-007)": {"bday": True},
+    "only: business-day index, price filled (PST-007)": {"bday": "filled"},
     "only: EWMA long run (PST-006)": {"longrun": "ewma"},
 }
 VARIANTS_CUM = {
-    "cumulative: + price differences": {"perc": False},
-    "cumulative: + business-day index": {"perc": False, "bday": True},
-    "cumulative: + EWMA long run": {"perc": False, "bday": True, "longrun": "ewma"},
+    "cumulative: + price differences (PST-005)": {"perc": False},
+    "cumulative: + EWMA long run (PST-006)": {"perc": False, "longrun": "ewma"},
+    "cumulative: + business-day index, price filled (PST-007)": {"perc": False, "longrun": "ewma", "bday": "filled"},
+    "cumulative: + NaN price on a day without one (PST-016)": {"perc": False, "longrun": "ewma", "bday": "nan"},
 }
 LADDER_PAIRS = [("p1-ewmac", "SP500_micro"), ("p2-ch11", "GAS_US")]
 
@@ -405,16 +412,20 @@ if HAVE:
         }
     )
     display(ladder)
-    last = "cumulative: + EWMA long run"
-    HEADLINE["PST-006"] = ("largest relative difference left after all three switches (SP500_micro)", table[(last, "SP500_micro")]["largest"])
-    HEADLINE["PST-007"] = ("largest relative difference after the index switch alone (SP500_micro)", table[("only: business-day index (PST-007)", "SP500_micro")]["largest"])
+    last = "cumulative: + NaN price on a day without one (PST-016)"
+    filled = "cumulative: + business-day index, price filled (PST-007)"
+    HEADLINE["PST-006"] = ("largest relative difference left after all four switches (SP500_micro)", table[(last, "SP500_micro")]["largest"])
+    HEADLINE["PST-007"] = ("median relative difference with the index and a filled price (SP500_micro)", table[(filled, "SP500_micro")]["median"])
+    HEADLINE["PST-016"] = ("largest relative difference of pysystemtrade's own estimator on a filled price (SP500_micro)", table[(filled, "SP500_micro")]["largest"])
 
 # %% [markdown]
-# **What is measured.** Read the `AFTS3 as it is` row first: it is the end-to-end difference of section 2. The three `only` rows show that no single switch closes the gap, and the cumulative rows show how it closes: after the returns switch the median drops a lot (PST-005 is the baseline of the difference), the index switch brings the *largest* values down (PST-007 owns the spikes), and the last switch brings both to the size of floating-point rounding: the `largest` of the last row is printed, and its `outside the bound` count is zero for both instruments. So these three choices are the *whole* difference between the two volatility estimates on these data: there is no fourth thing in it. That is the strongest kind of evidence a log entry can have: switching its cause off reproduces the other system.
+# **What is measured.** Read the `AFTS3 as it is` row first: it is the end-to-end difference of section 2. The `only` rows show that no single switch closes the gap, and the cumulative rows show how it closes: after the returns switch the median drops a lot (PST-005 is the baseline of the difference), the long-run switch and the filled business-day index change the median little and the largest values somewhat (PST-006, PST-007), and the last switch, leaving the price NaN on a day without one, brings both to the size of floating-point rounding: the `largest` of the last row is printed, and its `outside the bound` count is zero for both instruments. So these four things are the *whole* difference between the two volatility estimates on these data: there is no fifth thing in it. That is the strongest kind of evidence a log entry can have: switching its cause off reproduces the other system.
 #
-# **Why the order of the table matters, and what it does not tell.** The entries' effects are not additive: the cumulative rows depend on the order of the switches, and the `only` rows depend on the other two being left at AFTS3's values. What the table supports is the *set* of causes, and which of them dominates the median and which the largest values. It does not support an exact split of "how much each contributes".
+# The row before the last is also informative by itself: it is pysystemtrade's own estimator (price differences, EWMA long run) rebuilt on the price *as its P&L uses it*, forward-filled over the gaps. Its distance from pysystemtrade's actual `vol` is the size of PST-016 on its own: most dates are nearly equal and the largest values sit on the days after a gap.
 #
-# **The spikes: a business-day index.** The worst date of section 2 was the Friday after a US holiday. Here are the rows around it. AFTS3 has no row for the holiday itself, so its price change on the Friday spans two business days; pysystemtrade has a NaN price on the holiday, so its price change on the Friday is NaN and that move never enters the volatility.
+# **Why the order of the table matters, and what it does not tell.** The entries' effects are not additive: the cumulative rows depend on the order of the switches, and the `only` rows depend on the other choices being left at AFTS3's values. What the table supports is the *set* of causes. It does not support an exact split of "how much each contributes".
+#
+# **One post-holiday move, in two places.** The worst date of section 2 is the Friday after a US holiday. AFTS3 has no row for the holiday itself, so its price change on the Friday spans two business days. pysystemtrade's price is NaN on the holiday, so its price difference is NaN on the holiday *and on the Friday*: that move never enters its volatility. Its P&L, however, forward-fills the price. The table puts the two side by side with pysystemtrade's own gross P&L from the fixture and a recomputation of it from the held position and the forward-filled price.
 
 # %%
 if HAVE:
@@ -441,11 +452,23 @@ if HAVE:
                 "AFTS3 dates not in pysystemtrade's index": len(it.adjusted.index.difference(pst(case, code, "vol").index)),
             }
     display(pd.DataFrame(extra).T)
+    held_p1 = pst("p1-ewmac", "SP500_micro", "buffered_position")
+    filled_price = business_price.ffill()
+    booked = 100.0 * held_p1.shift(1) * filled_price.diff() * item.multiplier * align_to_index(item.fx, business_price.index) / RUNS["p1-ewmac"].config.capital
+    move = pd.DataFrame(
+        {
+            "price change in the vol's input (NaN gap)": business_price.diff(),
+            "price change in the P&L (forward-filled)": filled_price.diff(),
+            "pysystemtrade gross P&L (% of capital)": pst_frame("p1-ewmac", "SP500_micro", "pnl")["gross"],
+            "recomputed from the held position": booked,
+        }
+    ).reindex(days)
+    display(move.round(4))
 
 # %% [markdown]
-# **What is measured.** The row of the holiday exists only in the business-day column (its AFTS3 price is NaN there, since AFTS3 has no such date), and the Friday's `change, pysystemtrade` is NaN while AFTS3's change is the whole two-day move. The second table counts the business days AFTS3 has no price on, and shows that every AFTS3 date is also a pysystemtrade date: the business-day index is a superset of AFTS3's dates.
+# **What is measured.** The row of the holiday exists only in the business-day column (its AFTS3 price is NaN there, since AFTS3 has no such date), and the Friday's `change, pysystemtrade` is NaN while AFTS3's change is the whole two-day move. In the last table the same Friday has a NaN in the vol's input but a real move in the P&L's input, and the gross P&L that pysystemtrade booked is the one recomputed from the held position and the forward-filled price (the two columns agree): pysystemtrade earned the move and never measured it in its risk estimate. The second table counts the business days AFTS3 has no price on, and shows that every AFTS3 date is also a pysystemtrade date: the business-day index is a superset of AFTS3's dates.
 #
-# **Why PST-007 is a design difference, and PST-005 and PST-006 are conventions.** The reasoning, rather than the label, is what to take away. For the returns (PST-005) and the long-run part (PST-006) there is a *parameter-like choice* that both systems could have made either way: the cumulative table shows that changing the choice in AFTS3's own copy gives pysystemtrade's numbers. For the index (PST-007) the difference is that pysystemtrade's whole pipeline is **built around** a business-day calendar: every stage is resampled to it (the parity log cites the resampling in the data layer), the P&L forward-fills the price over a gap, the EWMAs count a missing row as elapsed time. AFTS3's pipeline is built around each instrument's own dates. The log records no setting of either system that moves one calendar to the other, so the choice is structural, and the log keeps the difference (`kept`) and compares stage by stage on a common footing instead (pysystemtrade's business-day price fed to AFTS3's functions, `pst_daily_price` below). The effect of those omitted moves on the volatility, set against how the same system books its P&L and costs across the same rows, is the kind of question the log may treat as an entry of its own: read PST-007 and any entry after PST-015 in the file. Whether a calendar built from AFTS3's exported data, with a hole on every exchange holiday, is a *sensible* input for pysystemtrade is a judgement about the data rather than about either program.
+# **Why PST-007 is a design difference, PST-005 and PST-006 conventions, and PST-016 the odd one out.** The reasoning, rather than the label, is what to take away. For the returns (PST-005) and the long-run part (PST-006) there is a *parameter-like choice* that both systems could have made either way: the cumulative table shows that changing the choice in AFTS3's own copy gives pysystemtrade's numbers. For the index (PST-007) pysystemtrade's whole pipeline is **built around** a business-day calendar: every stage is resampled to it, the EWMAs count a missing row as elapsed time, the system trades on those days too. AFTS3's pipeline is built around each instrument's own dates. The log records no setting of either system that moves one calendar to the other, so the choice is structural, and the log keeps the difference (`kept`) and compares stage by stage on a common footing instead (pysystemtrade's business-day price fed to AFTS3's functions, `pst_daily_price` below). For PST-016 the test is different, because the calendar is not in question: given pysystemtrade's own calendar, its vol and its P&L treat the same gap in two incompatible ways. That is the log's ground for its class; it is a statement about pysystemtrade compared with itself, which AFTS3's own data can show but which is not a choice that AFTS3 and pysystemtrade made differently.
 
 # %% [markdown]
 # ### 4. Forecasts: what agrees, and the two entries that remain (PST-008, PST-013)
@@ -531,21 +554,17 @@ if HAVE:
 # %% [markdown]
 # **What is measured.** On every date except the first rows, AFTS3's combination of pysystemtrade's forecasts equals pysystemtrade's combined forecast (`outside the bound` is zero, and the `largest absolute` is rounding). The rows that differ are the dates with a NaN on one side only, and all of them are a NaN against an exact 0 (the column `of which 0 against NaN` equals the one before it). The listing of the first rows shows the two conventions side by side: pysystemtrade sums the weighted forecasts and a sum of nothing is 0; AFTS3 averages the rules *present* on a row and gives NaN when none is. The log classes this as a convention and tolerates it, and the effect is nil: the volatility is NaN on those days too, so both positions are NaN or zero there anyway.
 #
-# **PST-013: carry, missing and zero rolls.** Carry is four of the seven rules of `p2-ch11`, and it is the one place where a forecast formula differs. The carry table has rows without an annualised roll (the carry contract has no price); AFTS3 forward-fills the roll and the vol and divides; pysystemtrade leaves those rows out, turns a zero roll into NaN, and smooths over the gaps. The test below feeds AFTS3's `smoothed_carry` with pysystemtrade's vol, and then a copy of the formula with the two causes removed.
+# **PST-013: carry, missing and zero rolls.** Carry is four of the seven rules of `p2-ch11`, and it is the one place where a forecast formula's *behaviour* differs. The carry table has rows without an annualised roll (the carry contract has no price) and rows with a zero roll. AFTS3 forward-fills the roll and the vol and divides; pysystemtrade leaves those rows out, turns a zero roll into NaN, and smooths over the gaps. The check below is done two ways. First AFTS3's `smoothed_carry` is fed pysystemtrade's vol and the **whole** carry table. Then it is fed the carry table **without the rows pysystemtrade drops** (a row with no annualised roll, and a row with a zero roll). If the formula is the same and only those rows differ, the second must be exact.
 
 # %%
 CARRY_SPANS = (5, 20, 60, 120)
 
 
-def carry_without_the_two_causes(case: str, code: str, span: int) -> pd.Series:
-    """A copy of AFTS3's carry formula that leaves a missing roll missing and a zero roll missing.
-
-    The annualised roll (zero set to NaN) is averaged per business day, divided by the daily vol
-    times 16 without any filling, and smoothed with an EWMA of the given span.
-    """
-    roll = annualised_carry(RUNS[case].inputs[code].carry)
-    roll = roll.where(roll != 0).resample("1B").mean()
-    return (roll / (16 * pst(case, code, "vol").reindex(roll.index))).ewm(span=span).mean()
+def pst_kept_rolls(carry: pd.DataFrame) -> pd.DataFrame:
+    """The carry table without the rows pysystemtrade leaves out: no annualised roll, or a zero roll."""
+    annual = annualised_carry(carry)
+    roll = carry["price"] - carry["carry"]
+    return carry[annual.notna() & np.isfinite(annual) & (roll != 0)]
 
 
 if HAVE:
@@ -554,20 +573,21 @@ if HAVE:
         item = RUNS["p2-ch11"].inputs[code]
         view = pst_view("p2-ch11", code)
         roll = annualised_carry(item.carry)
-        counts = {"carry rows": len(roll), "rows with no annualised roll": int(roll.isna().sum()), "rows with a zero roll": int((roll == 0).sum())}
+        kept = pst_kept_rolls(item.carry)
+        counts = {"carry rows": len(roll), "rows with no annualised roll": int(roll.isna().sum()), "rows with a zero roll": int((roll == 0).sum()), "rows pysystemtrade drops": len(roll) - len(kept)}
         for span in CARRY_SPANS:
             target = pst("p2-ch11", code, f"forecast_raw_carry{span}")
             as_is = compare(smoothed_carry(item.carry, view.vol, span), target)
-            fixed = compare(carry_without_the_two_causes("p2-ch11", code, span), target)
-            rows[(code, span)] = {**counts, "dates outside the bound": as_is["outside the bound"], "largest absolute difference": as_is["largest absolute"], "copy: largest absolute difference": fixed["largest absolute"]}
+            filtered = compare(smoothed_carry(kept, view.vol, span), target)
+            rows[(code, span)] = {**counts, "whole table: dates outside the bound": as_is["outside the bound"], "whole table: largest absolute": as_is["largest absolute"], "kept rows: dates compared": filtered["compared"], "kept rows: dates outside the bound": filtered["outside the bound"], "kept rows: largest absolute": filtered["largest absolute"]}
     carry_table = pd.DataFrame(rows).T
     display(carry_table)
-    HEADLINE["PST-013"] = ("largest absolute difference of raw carry before the scalar (GAS_US)", float(carry_table.loc["GAS_US", "largest absolute difference"].max()))
+    HEADLINE["PST-013"] = ("largest absolute difference of raw carry before the scalar, whole table (GAS_US)", float(carry_table.loc["GAS_US", "whole table: largest absolute"].max()))
 
 # %% [markdown]
-# **What is measured.** The first three columns count, in the carry table, the rows without an annualised roll and the rows with a zero roll: the share of rows without one is large for both instruments (the log's reading of the cause: nearly all are rows where the carry contract has no price). The next two columns are the stage-isolated difference of AFTS3's own formula: a large share of dates outside the bound, and a largest absolute difference (before the carry scalar, in raw units) that is far from rounding and bigger for GAS_US than for SP500_micro. The last column is the test of the cause: the copy of the formula with the two behaviours removed reproduces pysystemtrade's raw carry to rounding for every span and both instruments. So the log's explanation is the *whole* explanation here.
+# **What is measured.** The first columns count, in the carry table, the rows without an annualised roll, the rows with a zero roll and the rows pysystemtrade drops: a large share of the table for both instruments (the log's reading of the cause: nearly all are rows where the carry contract has no price). On the whole table AFTS3's formula differs from pysystemtrade's on a large share of the dates, by a largest absolute difference (before the carry scalar, in raw units) that is far from rounding and bigger for GAS_US than for SP500_micro. Fed the kept rows only, the *same* AFTS3 function equals pysystemtrade's raw carry to rounding for every span and both instruments, with no date outside the bound. So the carry formula and its smoothing are the same, and what differs is **which rows count**: that is PST-013, and its effect is the whole-table difference above.
 #
-# **Which of the two is closer to the market?** The log does not settle it, and neither do we. A forward-filled roll repeats a stale value, and leaving the row out gives the last observed rolls more weight as time passes; both are defensible, which is what makes this a convention. What the log adds, after the scalar and the cap, is that the carry forecasts differ by more than a point on a share of the dates and change sign on some (PST-013), so on a carry-heavy configuration like `p2-ch11` this convention can matter even though it is a small formula. The smoothing decay is the same in both systems (the `smooth_days = (span - 1)/2` of BUG-004), which the log checks and the fixtures confirm: with the copy above, the spans agree.
+# **Which of the two is closer to the market?** The log does not settle it, and neither do we. A forward-filled roll repeats a stale value, and leaving the row out gives the last observed rolls more weight as time passes; both are defensible, which is what makes this a convention. What the log adds, after the scalar and the cap, is that the carry forecasts differ by more than a point on a share of the dates and change sign on some (PST-013), so on a carry-heavy configuration like `p2-ch11` this convention can matter even though the formula is the same. The smoothing decay is the same in both systems (the `smooth_days = (span - 1)/2` of BUG-004), which the exact result confirms.
 
 # %% [markdown]
 # ### 5. Sizing: two design differences (PST-009, PST-014)
@@ -647,6 +667,51 @@ if HAVE:
 # **What is measured.** The ratio takes two values for almost every date: one on the stretch from the start of the sample, and one on all later dates (the odd values at the end are PST-009). The stretch with the larger ratio ends on the business day before the date on which GAS_US gets its first position, as the printed dates show, and the configured weights are equal. So pysystemtrade runs SP500_micro at a **higher weight than configured** until the second instrument starts, and at the configured weight afterwards. Its code zeroes the weight of an instrument that has no position and rescales the others to add up to one; AFTS3 applies the configured weight throughout, as the book does. No setting turns the rescaling off (the log notes that `instrument_weight_ewma_span: 1` only removes the smoothing).
 #
 # This is a design difference because the weight is not a free parameter here: both programs implement "the weights add up to one over the instruments you hold", but they disagree on *which instruments count as held on a date*. One answer is tied to the data (an instrument that has not started has no weight), the other to the configuration (the weight you wrote is the weight you get). The effect is large, because the position scales with the weight: over the stretch, SP500_micro is traded at a multiple of the intended risk (the ratio printed above).
+
+# %% [markdown]
+# **The chained check: the end-to-end proof for the later stages.** Every end-to-end stage after the vol differs because the vol does, so the parity tests add a third layer. AFTS3's engine stages, `compute_forecasts`, `compute_positions` and `manage_positions`, are run in sequence on **pysystemtrade's daily price, its vol and its roll rule** (the carry table without the rows it drops, as in section 4). Nothing but those three inputs is pysystemtrade's; every formula and every join between stages is AFTS3's engine. If the stage formulas agree, the chained outputs must equal pysystemtrade's stage outputs except where a logged entry says otherwise.
+
+# %%
+def chained(case: str, code: str) -> dict[str, pd.Series]:
+    """AFTS3's engine from forecasts to the buffered position on pysystemtrade's price, vol and rolls."""
+    config, item = RUNS[case].config, RUNS[case].inputs[code]
+    view = pst_view(case, code)
+    if item.carry is not None:
+        view = replace(view, carry=pst_kept_rolls(item.carry))
+    inputs = {code: view}
+    forecasts = compute_forecasts(config, inputs, build_universe(config, inputs))
+    positions = compute_positions(config, inputs, forecasts)
+    held = manage_positions(config, inputs, positions)
+    return {"combined_forecast": forecasts[code], "position": positions[code], "buffered_position": held[code]}
+
+
+if HAVE:
+    rows = {}
+    second_starts = pst("p2-ch11", "GAS_US", "position").first_valid_index()
+    for case in CASES:
+        for code in RUNS[case].inputs:
+            carry_ends = repo.carry(code).index[-1]
+            stretch_ends = second_starts if case == "p2-ch11" else pd.Timestamp.min
+            result = chained(case, code)
+            for stage, series in result.items():
+                if stage == "buffered_position" and RUNS[case].config.position_management.method != "buffering":
+                    continue
+                theirs = pst(case, code, stage)
+                comparison = compare(series, theirs)
+                outside = (series - theirs).abs().reindex(series.index.intersection(theirs.index)) > DEFAULT_ATOL + DEFAULT_RTOL * theirs.abs().reindex(series.index.intersection(theirs.index))
+                rows[(case, code, stage)] = {
+                    "outside the bound": comparison["outside the bound"],
+                    "NaN on one side (0 against NaN)": f'{comparison["NaN on one side"]} ({comparison["of which 0 against NaN"]})',
+                    "largest absolute": comparison["largest absolute"],
+                    "first date outside": outside[outside].index.min().date() if outside.any() else None,
+                    "last date outside": outside[outside].index.max().date() if outside.any() else None,
+                    "outside, between the two stretches": int(outside[(outside.index >= stretch_ends) & (outside.index <= carry_ends)].sum()),
+                }
+    chain_table = pd.DataFrame(rows).T
+    display(chain_table)
+
+# %% [markdown]
+# **What is measured.** The combined forecast is equal on every date for every instrument and case, apart from the NaN-against-0 rows of PST-008 (the second column counts them and shows that all are 0 against NaN). The positions and buffered positions are equal for GAS_US. For SP500_micro they differ on the stretches of PST-014 (from the start to the day before GAS_US's first position, in `p2-ch11`) and PST-009 (the last dates after the carry table ends): the first and last dates outside the bound say where, and the last column counts the dates outside the bound *between* the two stretches (from the second instrument's first position to the end of the carry table), which is zero for every position, and for the buffered position of SP500_micro in `p2-ch11` is a short run of dates right after the second instrument starts (the buffer's band moves from its earlier width to the new one, so the held position needs a few days to meet the edges again: PST-014 through the buffer's path). So, with the vol, the calendar and the roll rule given by pysystemtrade, AFTS3's engine reproduces pysystemtrade's forecasts and positions: *the later stages have no difference left that the log does not name.* That is a stronger statement than any stage-isolated check, because it also tests how the stages are joined.
 
 # %% [markdown]
 # ### 6. Costs and P&L: PST-010, PST-011, PST-012
@@ -796,15 +861,15 @@ if HAVE and PARITY_LOG.exists():
     display(headline_table)
 
 # %% [markdown]
-# **What is measured.** Entries PST-005 and PST-006 are two parts of the vol difference, PST-007 the third; PST-008, PST-012 and PST-015 have effects that are NaN against zero or a row count and no change in a result; PST-009, PST-010, PST-011, PST-013 and PST-014 are the ones that change a number a trader would read (a position, a cost, a carry forecast). The `value` column cannot be compared across rows, because the units differ.
+# **What is measured.** Entries PST-005, PST-006 and PST-016 are parts of the vol difference, with PST-007 (the calendar) beside them; PST-008, PST-012 and PST-015 have effects that are NaN against zero or a row count and no change in a result; PST-009, PST-010, PST-011, PST-013 and PST-014 are the ones that change a number a trader would read (a position, a cost, a carry forecast). The `value` column cannot be compared across rows, because the units differ.
 #
-# **What a bug would look like.** Most entries above were explained by something a person *could have chosen differently* (a returns definition, a blend, a calendar, an edge, a deflator, a rounding, a roll rule), and for most of them the notebook switched the cause in AFTS3's own code and reproduced pysystemtrade's numbers. A bug would fail that test. Its marks would be:
+# **What a bug would look like.** Most entries above were explained by something a person *could have chosen differently* (a returns definition, a blend, a calendar, an edge, a deflator, a rounding, a roll rule), and for most of them the notebook switched the cause in AFTS3's own code, or fed AFTS3 pysystemtrade's rows, and reproduced pysystemtrade's numbers. A bug is a different kind of finding, and there are two ways to find one. The first is a difference *between* the systems that no choice explains. The second, and the one the log's bug class in this version rests on, is an **inconsistency inside one system**: the same program treats the same thing in two incompatible ways. Its marks would be:
 #
-# - no setting, transformation or structure of the data reproduces the other system, and the difference has no cause in the log's sense;
+# - no setting, transformation or structure of the data reproduces the other system, *or* the system disagrees with itself on the same quantity (its vol leaves out a move that its own P&L books);
 # - an invariant the system *states itself* is broken: a position that is not proportional to its forecast, a forecast outside the cap, a realised-looking risk that is a multiple of the target, a sign flipped, a series that moves a day too early (look-ahead);
 # - the difference is the same size on every date, or grows with something unrelated to a choice (such as the number of rows).
 #
-# The log distinguishes `bug in AFTS3` (fixed, with a test that names the fix) from `bug in pysystemtrade` (reported, not edited: the sibling checkout is never changed), and an entry that is not yet understood stays `open`. Which entries carry a bug class is read from the log above (the count printed under the summary table): for an entry in a bug class, the test is the one just listed, applied to the entry's own recorded evidence. Where a difference is a *choice* of one system (a vol that skips a move while its own P&L books it is an inconsistency inside one system, not a choice between two), the reasoning of the entry is what to read, not its label. What the notebook can say honestly is that for these cases and these stages every difference has been traced to a cause, not that either system is bug-free.
+# The log distinguishes `bug in AFTS3` (fixed, with a test that names the fix) from `bug in pysystemtrade` (kept in the log: the sibling checkout is never changed, and the entry says whether it was reported upstream), and an entry that is not yet understood stays `open`. PST-016 is the case to study. Its evidence is the table of section 3: pysystemtrade's vol takes a NaN price difference on the day after a gap, so the move never enters the estimate, while the same system's P&L forward-fills the price and books the move (the recomputed P&L matched the fixture). Nothing in AFTS3 is needed to see it, and removing it from pysystemtrade's own estimator (the filled-price row of the ladder) changes pysystemtrade's vol; it is a statement about pysystemtrade compared with itself. It is therefore not a difference *of choice* between two correct systems, which is how the notebook describes the other entries. The owner confirms the classes of the log at the gate; the reasoning above, not the label, is what to carry away. What the notebook can say honestly is that for these cases and these stages every difference has been traced to a cause, not that either system is free of other faults.
 
 # %% [markdown]
 # ### Exercise 1: classify a planted difference
@@ -815,7 +880,7 @@ if HAVE and PARITY_LOG.exists():
 #
 # 1. Set `class_1`, `class_2` and `class_3` to the class of each pair.
 # 2. Set `first_ratio_1`, `first_ratio_2` and `first_ratio_3` to B / A on the **first date on which both exist and A is not zero**.
-# 3. Exactly one pair is a volatility stage. Set `blend_weight` to the weight of the long-run part, a multiple of 0.05, for which `vol_variant(..., perc=False, longrun="ewma", bday=True, weight=...)` reproduces that pair's B to rounding.
+# 3. Exactly one pair is a volatility stage. Set `blend_weight` to the weight of the long-run part, a multiple of 0.05, for which `vol_variant(..., perc=False, longrun="ewma", bday="nan", weight=...)` reproduces that pair's B to rounding.
 
 # %%
 def plant_pairs(seed: int = 2026):
@@ -832,7 +897,7 @@ def plant_pairs(seed: int = 2026):
         "blend": (
             "vol, GAS_US, p2-ch11",
             pst("p2-ch11", "GAS_US", "vol"),
-            vol_variant(gas.adjusted, gas.current, perc=False, longrun="ewma", bday=True, weight=blend),
+            vol_variant(gas.adjusted, gas.current, perc=False, longrun="ewma", bday="nan", weight=blend),
         ),
         "renorm": ("position, SP500_micro, p1-ewmac", position, position.where(position.index >= switch, position * early)),
         "units": ("position, SP500_micro, p1-ewmac", position, position * units),
@@ -938,16 +1003,23 @@ pos_both = None  # TODO: position on EX_DATES, floored vol in the rule and in th
 n_floor_binds = None  # TODO: dates where the floor is above the vol
 
 # %%
-# hidden reference by another route: AFTS3's own stage functions, not the closed formula
+# hidden reference by another route: scale the fixture's own position (position is proportional to forecast / vol), no sizing formula
 if HAVE:
     _floored = pd.Series(np.maximum(ex_vol.to_numpy(), FLOOR), index=ex_vol.index)
-    _sizing_only = isolated_position("p1-ewmac", "SP500_micro", vol=_floored).loc[EX_DATES]
-    _rule = cap(ex_raw * rule_scalar("ewmac16_64") * ex_vol / _floored)
-    _forecast = combine_forecasts([_rule], None, 1.0)
-    _both = isolated_position("p1-ewmac", "SP500_micro", forecast=_forecast, vol=_floored).loc[EX_DATES]
+    _vol_ratio = (ex_vol / _floored).loc[EX_DATES]
+    _sizing_only = ex_pos.loc[EX_DATES] * _vol_ratio
+    _rule_forecast = cap(ex_raw * rule_scalar("ewmac16_64") * ex_vol / _floored).loc[EX_DATES]
+    _both = ex_pos.loc[EX_DATES] * (_rule_forecast / ex_forecast.loc[EX_DATES]) * _vol_ratio
     _checks.check_close(None if pos_sizing_only is None else np.asarray(pos_sizing_only, dtype=float), _sizing_only.to_numpy(), "pos_sizing_only")
     _checks.check_close(None if pos_both is None else np.asarray(pos_both, dtype=float), _both.to_numpy(), "pos_both")
     _checks.check_close(n_floor_binds, int((ex_vol.dropna() < FLOOR).sum()), "n_floor_binds")
+    _checks.check_true(
+        None
+        if pos_sizing_only is None
+        else bool(np.allclose(np.asarray(pos_sizing_only, dtype=float) / ex_pos.loc[EX_DATES].to_numpy(), _vol_ratio.to_numpy(), rtol=1e-9)),
+        "floored positions scale with the inverse of the vol ratio",
+        "with the forecast kept, the position is proportional to one over the vol it is sized with",
+    )
 
 # %% [markdown]
 # ## The library way: one call, the same numbers
@@ -1013,26 +1085,26 @@ if HAVE:
 # - **Reading a class as the size.** A convention can be large (the carry rolls) and a design difference small (the sizing at the edge of the data). The class says what *kind* of difference it is, not how much it matters.
 # - **Comparing without the same units and dates.** The fixtures are in pysystemtrade's units (price points per day, percent of capital per day) on its business-day index; AFTS3's stages must be converted and compared on the dates both have.
 # - **Judging a later stage on an earlier stage's difference.** After the vol, every end-to-end comparison differs; compare stage by stage with the upstream stage fed in (the stage-isolated layer).
-# - **Adding the switches of a ladder.** The effects of PST-005 to PST-007 depend on the order of switching; the table supports the set of causes, not an exact split.
+# - **Adding the switches of a ladder.** The effects of PST-005, PST-006, PST-007 and PST-016 depend on the order of switching; the table supports the set of causes, not an exact split.
 # - **Counting dates over different indexes.** A share over a business-day index includes days AFTS3 has no price on; count only the dates where both have a value.
 # - **Treating NaN and 0 as equal without saying so.** pysystemtrade's 0 stands for AFTS3's NaN in several entries (PST-008, PST-012); a statistic per row sees the difference.
-# - **Reading a label as the whole argument.** Where the class could reasonably be argued (PST-007 and PST-009), take the reasoning: what is built differently, whether a setting reaches it, whether it arises in pysystemtrade's own data.
+# - **Reading a label as the whole argument.** Where the class could reasonably be argued (PST-007, PST-009, PST-016), take the reasoning: what is built differently, whether a setting reaches it, whether it arises in pysystemtrade's own data, whether it is an inconsistency inside one system.
 # - **Reading any of it as advice.** These are two programs' numbers on a few instruments' public files; paper trading comes before any money (notebook 09.3).
 
 # %% [markdown]
 # ## Recap
 #
-# - The **parity log** records every difference between AFTS3 and pysystemtrade with its cause, class, resolution and effect; the **parity fixtures** are pysystemtrade's stage outputs at a pinned commit, and AFTS3 is compared with them **end to end** and **stage-isolated**.
+# - The **parity log** records every difference between AFTS3 and pysystemtrade with its cause, class, resolution and effect; the **parity fixtures** are pysystemtrade's stage outputs at a pinned commit, and AFTS3 is compared with them **end to end**, **stage-isolated** and **chained** (AFTS3's engine run on pysystemtrade's price, vol and roll rule).
 # - A **tolerance** is $|a-b| \le a_{tol} + r_{tol}|b|$; the default is rounding, and a wider bound is allowed only where an entry explains the difference. A **relative difference** is the share of pysystemtrade's value.
-# - AFTS3's volatility differs from pysystemtrade's through three choices, and switching them one after another in a copy of the estimator reproduces pysystemtrade's vol to rounding: the returns (PST-005), the long-run part (PST-006) and the business-day index (PST-007).
-# - A **convention** is a choice of the same thing that a setting or a conversion maps from one side to the other; a **design difference** is a structural one that no setting reaches (the business-day index, the edge of the multiple prices, the renormalised instrument weights); a bug breaks an invariant the system states itself, and the log's bug classes (if any: count them in the summary) rest on that kind of evidence.
-# - The formulas of the scalar, the cap, the EWMAC rule, the sizing and the gross P&L agree to rounding; the entries that remain are the combination at the start (PST-008), carry (PST-013), costs (PST-010, PST-011), unbooked rows (PST-012) and the export (PST-015).
+# - AFTS3's volatility differs from pysystemtrade's through four things, and switching them one after another in a copy of the estimator reproduces pysystemtrade's vol to rounding: the returns (PST-005), the long-run part (PST-006), the business-day index (PST-007) and a NaN price difference on the day after a gap (PST-016), which pysystemtrade's own P&L does not share.
+# - A **convention** is a choice of the same thing that a setting or a conversion maps from one side to the other; a **design difference** is a structural one that no setting reaches (the business-day index, the edge of the multiple prices, the renormalised instrument weights); a bug breaks an invariant the system states itself, and a bug class rests on that kind of evidence: PST-016 is classed as a bug in pysystemtrade because its vol and its P&L treat the same gap in incompatible ways, not because it differs from AFTS3.
+# - The formulas of the scalar, the cap, the EWMAC rule, the sizing and the gross P&L agree to rounding; the chained check reproduces its forecasts and positions apart from PST-014 and PST-009; the entries that remain are the combination at the start (PST-008), carry (PST-013, exact on the rows pysystemtrade keeps), costs (PST-010, PST-011), unbooked rows (PST-012) and the export (PST-015).
 # - A **vol floor** replaces a volatility estimate below it by the floor; position is inversely proportional to the vol, so a floor cuts the position in quiet markets, more if it acts in the rule as well; the parity config has none.
 # - Nothing here is advice, and nothing here talks to a broker.
 #
 # ## Glossary terms
 #
-# - **Business-day index**, **Convention (parity class)**, **Design difference (parity class)**, **End-to-end check**, **Parity fixture**, **Parity log**, **Relative difference**, **Stage-isolated check**, **Tolerance (parity)**, **Vol floor** (new terms).
+# - **Business-day index**, **Chained check**, **Convention (parity class)**, **Design difference (parity class)**, **End-to-end check**, **Parity fixture**, **Parity log**, **Relative difference**, **Stage-isolated check**, **Tolerance (parity)**, **Vol floor** (new terms).
 # - **Annualised carry**, **Blended volatility**, **Buffer (no-trade zone)**, **Cost deflation**, **EWMA** (exponentially weighted moving average), **Forecast cap (capping)**, **Forecast scalar**, **Instrument weight**, **pysystemtrade store** (existing terms).
 #
 # ## Further reading

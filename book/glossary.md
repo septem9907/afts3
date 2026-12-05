@@ -44,6 +44,7 @@ number in brackets is the notebook where the term is introduced.
 - **Carry table**: daily prices of the contract held and a nearby contract, used for carry strategies. (00.3)
 - **Causal (no look-ahead)**: computed for each date using only data from before it; `lookahead=False` in `seasonally_adjusted_carry` estimates each calendar year's seasonal from earlier years only. (05.4)
 - **Centre of mass** (`com`): another way to set how fast an EWMA forgets, $\alpha = 1/(1+c)$, so $c = (\text{span} - 1)/2$; pandas' `ewm(32)` means centre of mass 32, not span 32 (the slip behind BUG-004 and BUG-019: `ewm(32)` is a span of 65). BUG-006 (open): the original's `ewm(5)` across years in the seasonal estimate is a centre of mass of 5, kept in the port. (01.4, 04.1, 04.3, 05.4, 05.9)
+- **Chained check**: a parity comparison in which AFTS3's engine stages run in sequence on pysystemtrade's price, vol and roll rule, the end-to-end proof for the stages after the vol. (10.2)
 - **Channel**: the band between the highest and lowest price of the last N days (a Donchian channel). (05.8)
 - **Channel position**: $40 \times (P - M)/(H - L)$ for price $P$, channel top $H$, bottom $L$ and middle $M$; between −20 (at the bottom) and +20 (at the top), `NaN` when the window is flat. (05.8)
 - **CLI (command-line interface)**: the `afts3` program you type in a terminal: `afts3 chapters`, `afts3 chapter <id> --out DIR` and `afts3 backtest <config.yaml> --out DIR`; in a notebook the same commands run through `afts3.cli.main([...])`. (09.1)

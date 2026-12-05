@@ -142,16 +142,20 @@ if HAVE:
     RUNS = {case: run_afts3(case) for case in CASES}
 
 # %%
-def vol_variant(adjusted, current, *, perc=True, longrun="rolling", bday=False, weight=0.3):
+def vol_variant(adjusted, current, *, perc=True, longrun="rolling", bday="off", weight=0.3):
     """Blended daily vol in price points, with each of the three choices switchable.
 
     perc: percentage returns (AFTS3) or price differences (pysystemtrade);
     longrun: "rolling" mean of 2560 values (AFTS3) or "ewma" of span 2560 (pysystemtrade);
-    bday: resample the prices to a business-day index first (pysystemtrade);
+    bday: "off" (AFTS3's own dates), "filled" (a business-day index with the price forward-filled over a
+        day without a price, as pysystemtrade's P&L uses it) or "nan" (the business-day index with a NaN
+        price on such a day, as pysystemtrade's vol uses it);
     weight: the weight of the long-run part (0.3 in both systems).
     """
-    if bday:
+    if bday != "off":
         adjusted, current = adjusted.resample("1B").last(), current.resample("1B").last()
+        if bday == "filled":
+            adjusted, current = adjusted.ffill(), current.ffill()
     returns = adjusted.diff()
     if perc:
         returns = returns / current.shift(1)
@@ -213,7 +217,7 @@ def plant_pairs(seed: int = 2026):
         "blend": (
             "vol, GAS_US, p2-ch11",
             pst("p2-ch11", "GAS_US", "vol"),
-            vol_variant(gas.adjusted, gas.current, perc=False, longrun="ewma", bday=True, weight=blend),
+            vol_variant(gas.adjusted, gas.current, perc=False, longrun="ewma", bday="nan", weight=blend),
         ),
         "renorm": ("position, SP500_micro, p1-ewmac", position, position.where(position.index >= switch, position * early)),
         "units": ("position, SP500_micro, p1-ewmac", position, position * units),
@@ -233,7 +237,7 @@ if HAVE:
 #
 # 1. Set `class_1`, `class_2` and `class_3` to the class of each pair.
 # 2. Set `first_ratio_1`, `first_ratio_2` and `first_ratio_3` to B / A on the **first date on which both exist and A is not zero**.
-# 3. Exactly one pair is a volatility stage. Set `blend_weight` to the weight of the long-run part, a multiple of 0.05, for which `vol_variant(..., perc=False, longrun="ewma", bday=True, weight=...)` reproduces that pair's B to rounding.
+# 3. Exactly one pair is a volatility stage. Set `blend_weight` to the weight of the long-run part, a multiple of 0.05, for which `vol_variant(..., perc=False, longrun="ewma", bday="nan", weight=...)` reproduces that pair's B to rounding.
 
 # %%
 if HAVE:
@@ -253,7 +257,7 @@ if HAVE:
     print("GAS_US's first position in p2-ch11:", pst("p2-ch11", "GAS_US", "position").first_valid_index().date())
 
 # %% [markdown]
-# **Reading the diagnostics.** The vol pair's ratio takes a different value on nearly every date, and a blend weight reproduces B exactly (searched in the answer cell): a different choice of the same parameter, a **convention**. The position pair whose ratio takes two values, switching on the date of GAS_US's first position, is tied to a structure of the data (an instrument that starts later) and no setting reaches it: a **design difference**, the pattern of PST-014. The position pair whose ratio is one value on every date implies a yearly risk that is a multiple of the risk target: it breaks the invariant the sizing formula states, so it is a **bug in AFTS3** (A is the fixture, so it is not pysystemtrade's).
+# **Reading the diagnostics.** The vol pair's ratio takes a different value on nearly every date, and a blend weight reproduces B exactly (searched in the answer cell): a different choice of the same parameter, a **convention**. The position pair whose ratio takes two values, switching on the business day before GAS_US's first position, is tied to a structure of the data (an instrument that starts later) and no setting reaches it: a **design difference**, the pattern of PST-014. The position pair whose ratio is one value on every date implies a yearly risk that is a multiple of the risk target: it breaks the invariant the sizing formula states, so it is a **bug in AFTS3** (A is the fixture, so it is not pysystemtrade's).
 
 # %%
 def _first_ratio(a, b):
@@ -309,7 +313,7 @@ if HAVE:
 #
 # For SP500_micro in `p1-ewmac`, take pysystemtrade's `vol` as `ex_vol` (price points per day), its raw EWMAC forecast (before the scalar) as `ex_raw`, its position as `ex_pos` and the dates `EX_DATES`. A floor of `FLOOR` price points per day is applied: $\tilde\sigma_t=\max(\sigma_t, F)$.
 #
-# `sizing` holds what the position formula needs (capital, risk target, IDM, instrument weight, multiplier, and the FX rate on the vol's dates). First check, on the *unfloored* vol, that your formula reproduces `ex_pos` (that check is yours to make, not graded); then:
+# `sizing` holds what the position formula needs (capital, risk target, IDM, instrument weight, multiplier, and the FX rate on the vol's dates). First check, on the *unfloored* vol, that your formula reproduces `ex_pos` (yours to make, not graded, and expect a difference only on the last dates, PST-009); then:
 #
 # 1. Set `pos_sizing_only` to the position on `EX_DATES` when the floored vol is used **only in the position-sizing formula**, the forecast kept as it is (pysystemtrade's `combined_forecast`, `ex_forecast`).
 # 2. Set `pos_both` to the position on `EX_DATES` when the floored vol is used **also in the trend rule**: the raw forecast is a price difference *divided by the vol*, so a floored vol changes it. Rebuild the forecast with the scalar of the rule (4.1, as in `p1-ewmac`'s config) and the cap of ±20, then size it with the floored vol.
@@ -338,7 +342,7 @@ if HAVE:
     def size(forecast, vol):
         return forecast / 10 * sizing["capital"] * sizing["risk_target"] * sizing["idm"] * sizing["weight"] / (sizing["multiplier"] * sizing["fx"] * vol * 16)
 
-    print("formula on the unfloored vol against ex_pos, largest relative difference before the last dates (PST-009):", compare(size(ex_forecast, ex_vol).loc[:"2022-09-09"], ex_pos.loc[:"2022-09-09"])["largest relative"])
+    print("formula on the unfloored vol against ex_pos, largest relative difference:", compare(size(ex_forecast, ex_vol), ex_pos)["largest relative"])
     floored_vol = np.maximum(ex_vol, FLOOR)
     pos_sizing_only = size(ex_forecast, floored_vol).loc[EX_DATES]
     rule_forecast = (ex_raw * 4.1 * ex_vol / floored_vol).clip(-20, 20)
@@ -350,13 +354,20 @@ else:
     pos_sizing_only = pos_both = n_floor_binds = None
 
 # %%
-# hidden reference by another route: AFTS3's own stage functions, not the closed formula
+# hidden reference by another route: scale the fixture's own position (position is proportional to forecast / vol), no sizing formula
 if HAVE:
     _floored = pd.Series(np.maximum(ex_vol.to_numpy(), FLOOR), index=ex_vol.index)
-    _sizing_only = isolated_position("p1-ewmac", "SP500_micro", vol=_floored).loc[EX_DATES]
-    _rule = cap(ex_raw * rule_scalar("ewmac16_64") * ex_vol / _floored)
-    _forecast = combine_forecasts([_rule], None, 1.0)
-    _both = isolated_position("p1-ewmac", "SP500_micro", forecast=_forecast, vol=_floored).loc[EX_DATES]
+    _vol_ratio = (ex_vol / _floored).loc[EX_DATES]
+    _sizing_only = ex_pos.loc[EX_DATES] * _vol_ratio
+    _rule_forecast = cap(ex_raw * rule_scalar("ewmac16_64") * ex_vol / _floored).loc[EX_DATES]
+    _both = ex_pos.loc[EX_DATES] * (_rule_forecast / ex_forecast.loc[EX_DATES]) * _vol_ratio
     _checks.check_close(None if pos_sizing_only is None else np.asarray(pos_sizing_only, dtype=float), _sizing_only.to_numpy(), "pos_sizing_only")
     _checks.check_close(None if pos_both is None else np.asarray(pos_both, dtype=float), _both.to_numpy(), "pos_both")
     _checks.check_close(n_floor_binds, int((ex_vol.dropna() < FLOOR).sum()), "n_floor_binds")
+    _checks.check_true(
+        None
+        if pos_sizing_only is None
+        else bool(np.allclose(np.asarray(pos_sizing_only, dtype=float) / ex_pos.loc[EX_DATES].to_numpy(), _vol_ratio.to_numpy(), rtol=1e-9)),
+        "floored positions scale with the inverse of the vol ratio",
+        "with the forecast kept, the position is proportional to one over the vol it is sized with",
+    )
