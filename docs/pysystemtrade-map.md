@@ -24,7 +24,7 @@ pytest -m pysystemtrade`).
 | `afts3.data.repository.MarketDataRepository` | `sysdata.sim.futures_sim_data.futuresSimData` | the interface the engine reads prices, carry, FX and costs through |
 | `afts3.integrations.pysystemtrade.repository.PstParquetRepository` | `sysdata.parquet.parquet_access.ParquetAccess` | reads `<store>/<data_type>/<identifier>.parquet` |
 | `PstParquetRepository.daily_prices` (adjusted) | `sysdata.parquet.parquet_adjusted_prices.parquetFuturesAdjustedPricesData` | column `price`; `current` is the multiple prices' `PRICE`, see PST-002 |
-| `PstParquetRepository.carry` | `sysdata.parquet.parquet_multiple_prices.parquetFuturesMultiplePricesData` | six columns; missing contract ids are `""`; forward columns, see PST-003 |
+| `PstParquetRepository.carry` | `sysdata.parquet.parquet_multiple_prices.parquetFuturesMultiplePricesData` | six columns; missing contract ids are `""`; forward columns, see PST-003; read through `formats.daily_carry`, so a business day's `carry` follows pysystemtrade's mean of the annualised roll over the day, see PST-017 |
 | `PstParquetRepository.fx_rate` | `sysdata.parquet.parquet_spotfx_prices.parquetFxPricesData` | identifier `EURUSD` |
 
 ## Writers
@@ -49,8 +49,15 @@ pytest -m pysystemtrade`).
 | AFTS3 | pysystemtrade | Notes |
 |---|---|---|
 | `afts3.integrations.pysystemtrade.formats.daily_index` | `syscore.pandas.frequency.resample_prices_to_business_day_index` | pysystemtrade's rule: one row per business day with a stamp (Saturday and Sunday stamps join the Friday before), each column's last valid value, midnight in `ns`; no row for a business day without a stamp, see PST-001 and PST-004 |
-| `afts3.integrations.pysystemtrade.formats.daily_multiple_prices` | `syscore.pandas.frequency.resample_prices_to_business_day_index` | `daily_index` for multiple prices, each contract kept with its price's stamp; `PRICE` rows equal pysystemtrade's (`PRICE.resample("1B").last()`), `CARRY` is the last valid value of the bin where pysystemtrade averages the annualised roll per business day (`daily_annualised_roll`), a difference that is not measured (the parity fixtures have one stamp per day), see PST-017; see also PST-001 and PST-004 |
+| `afts3.integrations.pysystemtrade.formats.daily_multiple_prices` | `syscore.pandas.frequency.resample_prices_to_business_day_index` | `daily_index` for multiple prices, each contract kept with its price's stamp; `PRICE` rows equal pysystemtrade's (`PRICE.resample("1B").last()`); `CARRY` is the last valid value of the bin here, and the carry table reads it through `daily_carry` (next row); see also PST-001 and PST-004 |
+| `afts3.integrations.pysystemtrade.formats.daily_carry` | `systems.rawdata.RawData.daily_annualised_roll`, `sysobjects.carry_data.rawCarryData.raw_futures_roll`, `sysobjects.carry_data.rawCarryData.roll_differentials`, `syscore.pandas.strategy_functions.apply_abs_min`, `syscore.pandas.pdutils.uniquets` | `daily_multiple_prices` with pysystemtrade's daily carry: the annualised roll on the raw stamps (a zero roll NaN, the contracts' distance raised to one day where shorter but not zero, equal stamps reduced to each series' last valid value), averaged per business day (`resample("1B").mean()`); on a day with two or more stamps `CARRY = PRICE − mean × d`, so `annualised_carry` returns the mean; NaN where the mean is not finite or the row's own contracts give no distance; a day with one stamp unchanged, see PST-017 |
 | `afts3.integrations.pysystemtrade.formats.calendar_daily_index` | — | spot FX: one row per calendar day with a stamp (pysystemtrade resamples only daily prices to business days, so a Sunday FX stamp stays its own row), see PST-004 |
+
+## Sibling checkout
+
+| AFTS3 | pysystemtrade | Notes |
+|---|---|---|
+| `afts3.integrations.pysystemtrade.runner.check_pin` | `sysdata/config/defaults.yaml`, `systems/provided/futures_chapter15/futuresconfig.yaml`, `data/futures/csvconfig/instrumentconfig.csv`, `data/futures/csvconfig/spreadcosts.csv`, `data/futures/csvconfig/rollconfig.csv` | no counterpart function: runs before every driver and refuses a checkout off `PINNED_COMMIT` (other than the bridge branch) or with a tracked `*.py`, `*.yaml`, `*.yml` or `*.csv` file changed, staged or not, a deletion included; the files listed are configuration it protects, which changes parity runs (every key `pst_system_config` does not set) and production; the owner's other uncommitted files are accepted |
 
 ## Instrument catalogue
 

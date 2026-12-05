@@ -17,6 +17,7 @@ from afts3.integrations.pysystemtrade.formats import (
     SPOT_FX,
     calendar_daily_index,
     contracts_to_int64,
+    daily_carry,
     daily_index,
     daily_multiple_prices,
     fx_identifier,
@@ -38,8 +39,11 @@ class PstParquetRepository:
 
     Prices and multiple prices have one row per business day (pysystemtrade's rule,
     ``daily_index``, ``daily_multiple_prices``); spot FX one per calendar day with a
-    stamp (``calendar_daily_index``). Each column's last valid value, at midnight.
-    ``current`` is the multiple prices' ``PRICE`` on the adjusted prices' dates.
+    stamp (``calendar_daily_index``). Each column's last valid value, at midnight,
+    except the carry table's ``carry``: on a business day with several stamps it gives
+    pysystemtrade's mean of the annualised roll over the day (``daily_carry``,
+    PST-017). ``current`` is the multiple prices' ``PRICE`` on the adjusted prices'
+    dates.
     Hourly prices are not offered; ``catalogue`` and ``example_returns`` come from
     ``local`` (AFTS3's own data, built on first use).
 
@@ -104,9 +108,7 @@ class PstParquetRepository:
         multiple = self._read(MULTIPLE_PRICES, code)
         self._column(multiple, _REQUIRED_CARRY, f"{MULTIPLE_PRICES}/{code}")
         present = _REQUIRED_CARRY + tuple(c for c in _OPTIONAL_CARRY if c in multiple)
-        table = daily_multiple_prices(multiple[list(present)]).rename(
-            columns=CARRY_COLUMNS
-        )
+        table = daily_carry(multiple[list(present)]).rename(columns=CARRY_COLUMNS)
         for name in ("price", "carry", "forward"):
             if name in table:
                 table[name] = table[name].astype("float64")

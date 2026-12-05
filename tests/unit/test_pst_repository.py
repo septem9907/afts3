@@ -1,9 +1,11 @@
 """``PstParquetRepository`` over stores written by ``write_store`` or by hand."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
 from afts3.data.schemas import CARRY, DAILY_PRICES, FX, validate
+from afts3.forecasts.rules.carry import annualised_carry
 from afts3.integrations.pysystemtrade.repository import PstParquetRepository
 from afts3.integrations.pysystemtrade.store import write_store
 from tests.fakes import FakeRepository
@@ -279,3 +281,45 @@ def test_nan_at_last_stamp_does_not_hide_the_price_or_its_contract(tmp_path):
     assert carry["price"].tolist() == [4.0] and carry["price_contract"].tolist() == [
         20200300
     ]
+
+
+def test_carry_averages_the_annualised_roll_per_business_day(tmp_path):
+    # an IB-built store: a roll inside Monday, a Sunday stamp folding into Friday
+    stamps = pd.to_datetime(
+        [
+            "2026-11-30 14:00",  # roll 1.0 over 0.25 years: 4.0
+            "2026-11-30 23:00",  # after the roll, 0.5 over 0.25: 2.0
+            "2026-12-01 23:00",  # one stamp: 2.0, as stored
+            "2026-12-04 23:00",  # 4.0
+            "2026-12-06 23:00",  # Sunday: 0.3 over 0.25: 1.2
+        ]
+    )
+    u, s = "20260600", "20260900"
+    multiple = pd.DataFrame(
+        {
+            "CARRY": [99.0, 97.5, 97.9, 98.0, 99.1],
+            "CARRY_CONTRACT": [u, s, s, s, s],
+            "PRICE": [100.0, 98.0, 98.4, 99.0, 99.4],
+            "PRICE_CONTRACT": ["20260300", u, u, u, u],
+            "FORWARD": [np.nan] * 5,
+            "FORWARD_CONTRACT": [""] * 5,
+        },
+        index=stamps,
+    )
+    _put(tmp_path, "futures_multiple_prices", "X", multiple)
+    adjusted = pd.DataFrame({"price": [10.0, 11.0, 12.0, 13.0, 14.0]}, index=stamps)
+    _put(tmp_path, "futures_adjusted_prices", "X", adjusted)
+    repo = PstParquetRepository(tmp_path, local=FakeRepository())
+    carry = repo.carry("X")
+    validate(carry.reset_index(), CARRY)
+    days = pd.to_datetime(["2026-11-30", "2026-12-01", "2026-12-04"])
+    assert carry.index.tolist() == days.tolist()
+    # pysystemtrade's per-business-day mean, not the last stamp's 2.0 and 1.2
+    np.testing.assert_allclose(annualised_carry(carry), [3.0, 2.0, 2.6], rtol=1e-12)
+    assert carry["carry"].iloc[1] == 97.9  # a day with one stamp is left as stored
+    assert carry["price"].tolist() == [98.0, 98.4, 99.4]
+    assert carry["price_contract"].tolist() == [20260600] * 3
+    assert carry["carry_contract"].tolist() == [20260900] * 3
+    assert list(carry.columns) == ["price", "carry", "price_contract", "carry_contract"]
+    # daily prices keep the last valid PRICE of the day
+    assert repo.daily_prices("X")["current"].tolist() == [98.0, 98.4, 99.4]

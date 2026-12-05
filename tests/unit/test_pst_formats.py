@@ -6,10 +6,13 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from afts3.forecasts.rules.carry import annualised_carry, contract_year_fraction
 from afts3.integrations.pysystemtrade.formats import (
+    CARRY_COLUMNS,
     MULTIPLE_COLUMNS,
     calendar_daily_index,
     contracts_to_int64,
+    daily_carry,
     daily_index,
     daily_multiple_prices,
     fx_identifier,
@@ -275,3 +278,195 @@ def test_calendar_daily_index_keeps_a_sunday_stamp_as_its_own_row():
     assert list(out.index) == list(idx.normalize())
     assert out.tolist() == [1.0, 3.0, 4.0]
     assert out.index.name == "date" and str(out.index.dtype) == "datetime64[ns]"
+
+
+# ------------------------------------------------ carry: pysystemtrade's daily mean
+
+
+def _pst_daily_annualised_roll(frame: pd.DataFrame) -> pd.Series:
+    """pysystemtrade's ``daily_annualised_roll`` on raw stamps, rebuilt as it does.
+
+    ``sysobjects/carry_data.py`` (``raw_futures_roll``: a zero roll is NaN, then
+    ``uniquets``; ``roll_differentials``: ``apply_abs_min`` at 1 / 365.25, then
+    ``uniquets``; contracts parsed with ``astype(float)``) and
+    ``systems/rawdata.py:572-596`` (``annroll.resample("1B").mean()``) at the pin.
+    """
+
+    def year_frac(contracts: pd.Series) -> pd.Series:
+        x = contracts.astype(float)  # _total_year_frac_from_contract_series
+        return x.floordiv(10000) + x.mod(10000) / 100.0 / 12.0
+
+    raw = frame["PRICE"] - frame["CARRY"]
+    raw[raw == 0] = np.nan
+    raw = raw.groupby(level=0).last()  # uniquets
+    diff = year_frac(frame["CARRY_CONTRACT"]) - year_frac(frame["PRICE_CONTRACT"])
+    floor = 1 / 365.25  # CALENDAR_DAYS_IN_YEAR
+    diff[(diff < floor) & (diff > 0)] = floor  # apply_abs_min: zero stays zero
+    diff[(diff > -floor) & (diff < 0)] = -floor
+    diff = diff.groupby(level=0).last()  # uniquets
+    return (raw / diff).resample("1B").mean()
+
+
+def _carry_frame(rows: list[tuple]) -> pd.DataFrame:
+    """Store-shaped multiple prices from ``(stamp, PRICE, PRICE_CONTRACT, CARRY,
+    CARRY_CONTRACT)`` rows; contracts are strings, as pysystemtrade writes them."""
+    stamps, price, price_contract, carry, carry_contract = zip(*rows, strict=True)
+    return pd.DataFrame(
+        {
+            "CARRY": np.array(carry, dtype="float64"),
+            "CARRY_CONTRACT": pd.array(carry_contract, dtype="str"),
+            "PRICE": np.array(price, dtype="float64"),
+            "PRICE_CONTRACT": pd.array(price_contract, dtype="str"),
+        },
+        index=_stamps(*stamps),
+    )
+
+
+def _afts3_view(daily: pd.DataFrame) -> pd.DataFrame:
+    """Store columns renamed to AFTS3's carry table, contracts as ``Int64``."""
+    table = daily.rename(columns=CARRY_COLUMNS)
+    for name in ("price_contract", "carry_contract"):
+        table[name] = contracts_to_int64(table[name])
+    return table
+
+
+NAN = np.nan
+M, U, S, D = "20260300", "20260600", "20260900", "20261200"
+IB_SHAPED = [
+    # Monday: a roll inside the day (price 03 -> 06), a stamp without a carry price
+    ("2026-11-30 14:00", 100.0, M, 99.0, U),  # annualised roll 4.0
+    ("2026-11-30 18:00", 100.5, M, NAN, U),  # no roll
+    ("2026-11-30 23:00", 98.0, U, 97.5, S),  # 2.0; mean 3.0, last valid 2.0
+    # Tuesday: one stamp, left as it is
+    ("2026-12-01 23:00", 98.4, U, 97.9, S),  # 2.0
+    # Wednesday: a zero roll is NaN in pysystemtrade
+    ("2026-12-02 15:00", 98.0, U, 97.0, S),  # 4.0
+    ("2026-12-02 23:00", 98.6, U, 98.6, S),  # zero roll: mean 4.0 (0 would give 2.0)
+    # Thursday: contracts a fraction of a day apart, floored at one day
+    ("2026-12-03 15:00", 98.0, U, 97.5, S),  # 2.0
+    ("2026-12-03 23:00", 98.2, U, 98.0, "20260601"),  # 0.2 / (1 / 365.25)
+    # Friday, with a Saturday and a Sunday stamp folding into it
+    ("2026-12-04 23:00", 99.0, U, 98.0, S),  # 4.0
+    ("2026-12-05 12:00", 99.2, U, 98.7, S),  # 2.0
+    ("2026-12-06 23:00", 99.4, U, 99.1, S),  # 1.2; mean 2.4
+    # Monday: two equal stamps; uniquets takes each series' last valid value
+    ("2026-12-07 15:00", 99.0, U, 97.5, S),  # 6.0
+    ("2026-12-07 23:00", 99.5, U, 98.5, S),  # roll 1.0 (the last valid roll)
+    ("2026-12-07 23:00", 99.6, U, NAN, D),  # differential 0.5: 1.0 / 0.5 = 2.0
+    # Tuesday: zero rolls only, so no annualised roll on the day
+    ("2026-12-08 15:00", 100.0, U, 100.0, S),
+    ("2026-12-08 23:00", 100.2, U, 100.2, S),
+]
+
+
+def test_daily_carry_matches_pysystemtrade_daily_mean():
+    frame = _carry_frame(IB_SHAPED)
+    out = daily_carry(frame)
+    last_valid = daily_multiple_prices(frame)
+    # the frame has what an IB-built store has
+    assert set(frame["PRICE_CONTRACT"].iloc[:3]) == {M, U}  # a roll on Monday
+    assert (frame.index.day_of_week >= 5).sum() == 2  # weekend stamps
+    assert frame["CARRY"].isna().any() and (frame["PRICE"] == frame["CARRY"]).any()
+    assert frame.index.duplicated().any()
+    # only CARRY changes, and only in bins with two or more stamps
+    pd.testing.assert_index_equal(out.index, last_valid.index)
+    others = [c for c in out.columns if c != "CARRY"]
+    pd.testing.assert_frame_equal(out[others], last_valid[others], check_exact=True)
+    one = pd.Timestamp("2026-12-01")
+    assert out.loc[one, "CARRY"] == last_valid.loc[one, "CARRY"] == 97.9  # exact
+    # AFTS3's annualised carry is pysystemtrade's daily mean, up to rounding
+    table = _afts3_view(out)
+    got = annualised_carry(table)
+    want = _pst_daily_annualised_roll(frame)
+    assert set(got.index) <= set(want.index)
+    want = want.reindex(got.index)
+    assert want.isna().tolist() == [False] * 6 + [True]  # Tuesday 12-08: zero rolls
+    assert got.isna().equals(want.isna())
+    d = contract_year_fraction(table["carry_contract"]) - contract_year_fraction(
+        table["price_contract"]
+    )
+    # rounding only: P - (P - m d) loses up to a few ulp of P, divided by d
+    bound = 4 * np.spacing(table["price"].abs()) / d.abs() + 1e-12 * want.abs()
+    finite = want.notna()
+    assert ((got - want).abs()[finite] <= bound[finite]).all(), got - want
+    expected = [3.0, 2.0, 4.0, (2.0 + 0.2 * 365.25) / 2, 2.4, 4.0]
+    np.testing.assert_allclose(got[finite].to_numpy(), expected, rtol=1e-12)
+    # the last valid CARRY would differ on every bin with two or more stamps
+    old = annualised_carry(_afts3_view(last_valid))
+    weekend = np.maximum(frame.index.day_of_week - 4, 0)  # Saturday 1, Sunday 2
+    bdays = frame.index.normalize() - pd.to_timedelta(weekend, unit="D")
+    several = frame.groupby(bdays).size().reindex(got.index) > 1
+    assert several.sum() == 6  # every bin but Tuesday 12-01
+    assert not np.isclose(old, got, equal_nan=True)[several.to_numpy()].any()
+
+
+def test_daily_carry_single_stamp_days_unchanged():
+    frame = _carry_frame(
+        [
+            ("2026-11-30 00:00", 100.0, M, 99.0, U),
+            ("2026-12-01 00:00", 100.0, M, 100.0, U),  # zero roll: AFTS3's own 0 kept
+            ("2026-12-02 00:00", 100.0, U, 99.0, U),  # equal contracts kept
+            ("2026-12-03 00:00", 100.0, U, NAN, S),
+            ("2026-12-04 00:00", NAN, U, 99.0, ""),  # no carry contract
+            ("2026-12-07 23:00", 100.0, U, 99.5, "20260601"),  # one stamp, no floor
+        ]
+    )
+    out = daily_carry(frame)
+    pd.testing.assert_frame_equal(out, daily_multiple_prices(frame), check_exact=True)
+    assert out["CARRY"].tolist()[:3] == [99.0, 100.0, 99.0]
+
+
+def test_daily_carry_is_nan_where_the_row_contracts_coincide():
+    # a roll inside the day whose new carry contract has no price yet: the row
+    # pairs the new price contract with the old carry contract (d = 0)
+    frame = _carry_frame(
+        [
+            ("2026-12-03 15:00", 100.0, U, 99.0, S),  # 4.0
+            ("2026-12-03 23:00", 101.0, S, NAN, D),
+        ]
+    )
+    assert _pst_daily_annualised_roll(frame).iloc[0] == 4.0  # finite in pysystemtrade
+    out = daily_carry(frame)
+    assert out["PRICE_CONTRACT"].iloc[0] == out["CARRY_CONTRACT"].iloc[0] == S
+    assert np.isnan(out["CARRY"].iloc[0])
+    assert np.isnan(annualised_carry(_afts3_view(out)).iloc[0])
+    # the row's carry contract missing (pysystemtrade cannot read "" at all)
+    missing = _carry_frame(
+        [
+            ("2026-12-03 15:00", 100.0, U, 99.0, S),  # 4.0
+            ("2026-12-03 23:00", 100.5, U, 99.6, ""),  # no differential
+        ]
+    )
+    out = daily_carry(missing)
+    assert out["CARRY_CONTRACT"].iloc[0] == "" and np.isnan(out["CARRY"].iloc[0])
+
+
+def test_daily_carry_is_nan_where_the_mean_is_not_finite():
+    # equal contracts with a non-zero roll: pysystemtrade's floor keeps the zero
+    # differential, so its annualised roll and daily mean are infinite
+    frame = _carry_frame(
+        [
+            ("2026-12-03 15:00", 100.0, U, 99.0, U),
+            ("2026-12-03 23:00", 100.5, U, 99.5, S),
+        ]
+    )
+    assert np.isposinf(_pst_daily_annualised_roll(frame).iloc[0])
+    out = daily_carry(frame)
+    assert np.isnan(out["CARRY"].iloc[0]) and out["PRICE"].iloc[0] == 100.5
+
+
+def test_daily_carry_rejects_a_bad_contract_id_at_any_stamp():
+    frame = _carry_frame(
+        [
+            ("2026-12-03 15:00", 100.0, "2026060", 99.0, S),  # 7 digits
+            ("2026-12-03 23:00", 100.5, U, 99.5, S),
+        ]
+    )
+    with pytest.raises(ValueError, match="2026060"):
+        daily_carry(frame)
+
+
+def test_daily_carry_refuses_missing_columns():
+    frame = _carry_frame([("2026-12-03 15:00", 100.0, U, 99.0, S)])
+    with pytest.raises(ValueError, match="CARRY_CONTRACT"):
+        daily_carry(frame.drop(columns=["CARRY_CONTRACT"]))

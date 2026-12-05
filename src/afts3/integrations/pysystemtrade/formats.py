@@ -6,7 +6,8 @@ pandas 3), may carry intraday stamps (an IB close at 23:00, or several stamps in
 day), and writes a missing contract id as ``""``. AFTS3's tables want one row per
 day (a business day for prices, PST-004) at midnight in nanoseconds and ``Int64``
 contract ids; the helpers here convert, or raise, and never turn a bad value into
-NaN silently.
+NaN silently. A day's carry is pysystemtrade's mean of the annualised roll over the
+day's stamps (``daily_carry``, PST-017).
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ import re
 
 import numpy as np
 import pandas as pd
+
+from afts3.forecasts.rules.carry import contract_year_fraction
 
 ADJUSTED_PRICES = "futures_adjusted_prices"
 MULTIPLE_PRICES = "futures_multiple_prices"
@@ -148,6 +151,83 @@ def daily_multiple_prices(frame: pd.DataFrame) -> pd.DataFrame:
         has_valid = valid.groupby(bins).any()
         has_valid.index = out.index
         out[contract] = paired.where(has_valid, last_stamp[contract])
+    return out
+
+
+_CARRY_INPUTS = ("PRICE", "CARRY", "PRICE_CONTRACT", "CARRY_CONTRACT")
+_MIN_ROLL_DISTANCE = 1 / 365.25  # one day in years (CALENDAR_DAYS_IN_YEAR)
+
+
+def _year_fractions(contracts: pd.Series) -> pd.Series:
+    """Contract ids in fractional years; a missing id is NaN, a malformed one raises."""
+    return contract_year_fraction(contracts_to_int64(contracts).astype("float64"))
+
+
+def _annualised_roll(stamps: pd.DataFrame) -> pd.Series:
+    """pysystemtrade's annualised roll on each distinct stamp of sorted stamps."""
+    roll = stamps["PRICE"].astype("float64") - stamps["CARRY"].astype("float64")
+    roll = roll.mask(roll == 0)  # a zero roll is NaN
+    distance = _year_fractions(stamps["CARRY_CONTRACT"]) - _year_fractions(
+        stamps["PRICE_CONTRACT"]
+    )
+    # at least one day either way; a zero distance stays zero
+    distance = distance.mask(
+        (distance > 0) & (distance < _MIN_ROLL_DISTANCE), _MIN_ROLL_DISTANCE
+    ).mask((distance < 0) & (distance > -_MIN_ROLL_DISTANCE), -_MIN_ROLL_DISTANCE)
+    # of equal stamps, roll and distance each keep their last valid value
+    roll = roll.groupby(level=0).last()
+    distance = distance.groupby(level=0).last()
+    return roll / distance
+
+
+def daily_carry(frame: pd.DataFrame) -> pd.DataFrame:
+    """``daily_multiple_prices`` with pysystemtrade's daily carry (PST-017).
+
+    pysystemtrade computes the annualised roll on every stamp and averages it per
+    business day (``annroll.resample("1B").mean()``): the roll ``PRICE - CARRY`` is
+    NaN where it is zero; the distance ``CARRY_CONTRACT - PRICE_CONTRACT`` in years
+    (``contract_year_fraction``) is raised to one day (1 / 365.25 of a year), sign
+    kept, where it is shorter but not zero (a zero distance stays zero); of two equal
+    stamps, roll and distance each take their last valid value; the mean skips NaN.
+
+    In a business-day bin with two or more stamps (equal stamps counted separately),
+    ``CARRY`` becomes ``PRICE - mean * d``: the row's ``PRICE``, and ``d`` the
+    distance of the row's own contracts (not raised), so that ``annualised_carry`` of
+    the row returns the mean up to rounding. ``CARRY`` is NaN there where the mean is
+    not finite (NaN, or pysystemtrade's infinite roll on a stamp with equal contracts
+    and a non-zero roll), where ``d`` is zero or missing (for example after a roll
+    inside the day whose new carry contract has no price at the last stamp, the row
+    pairs the new price contract with the old carry contract; PST-017) or where
+    ``PRICE`` is NaN. A bin with one stamp keeps its ``CARRY``, so one-stamp-per-day
+    data round-trip exactly (and keep AFTS3's own treatment of a zero roll, PST-013).
+    Every other column is ``daily_multiple_prices``'s. A stamp without a contract id
+    has no annualised roll; a malformed id at any stamp, or a missing ``PRICE``,
+    ``CARRY`` or contract column, raises ``ValueError`` naming it.
+
+    AFTS: new
+    PST: systems.rawdata.RawData.daily_annualised_roll
+    """
+    absent = [name for name in _CARRY_INPUTS if name not in frame.columns]
+    if absent:
+        raise ValueError(
+            f"daily_carry: missing columns {absent}; has {list(frame.columns)}"
+        )
+    out = daily_multiple_prices(frame)
+    work = _sorted_stamps(frame[list(_CARRY_INPUTS)])
+    roll = _annualised_roll(work)
+    mean = roll.groupby(_business_day_bins(roll.index)).mean()
+    stamps = work.groupby(_business_day_bins(work.index)).size()
+    mean.index = pd.DatetimeIndex(mean.index, name="date")
+    stamps.index = pd.DatetimeIndex(stamps.index, name="date")
+    several = stamps.reindex(out.index) > 1
+    if not several.any():
+        return out
+    mean = mean.reindex(out.index)
+    price = out["PRICE"].astype("float64")
+    d = _year_fractions(out["CARRY_CONTRACT"]) - _year_fractions(out["PRICE_CONTRACT"])
+    usable = np.isfinite(mean) & d.notna() & (d != 0) & price.notna()
+    averaged = (price - mean * d).where(usable)
+    out["CARRY"] = out["CARRY"].astype("float64").where(~several, averaged)
     return out
 
 

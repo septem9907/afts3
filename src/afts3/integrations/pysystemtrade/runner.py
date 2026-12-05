@@ -2,8 +2,9 @@
 
 Drivers (``tools/pst/*.py``) run with the sibling's own interpreter
 (``<root>/.venv/bin/python``), never in AFTS3's. AFTS3 refuses to run them unless the
-checkout is at ``PINNED_COMMIT`` or on a bridge branch descending from it
-(``check_pin``).
+checkout is at ``PINNED_COMMIT`` or on a bridge branch descending from it, with no
+tracked code or configuration file (``*.py``, ``*.yaml``, ``*.yml``, ``*.csv``)
+modified (``check_pin``).
 """
 
 from __future__ import annotations
@@ -90,12 +91,20 @@ def _is_ancestor(root: Path, git: GitFn) -> bool:
     return True
 
 
-def _modified_python_files(status: str) -> list[str]:
-    """Tracked ``.py`` paths changed (staged or not) in ``git status --porcelain -z``.
+_GUARDED_SUFFIXES = (".py", ".yaml", ".yml", ".csv")
+"""Code and configuration: pysystemtrade's defaults, system configs and csvconfig."""
 
-    Entries are ``XY path`` separated by NUL, paths unquoted; a rename or copy
-    (``R``, ``C``) is followed by its original path, and both are checked. Untracked
-    (``??``) and ignored entries do not count.
+
+def _modified_guarded_files(status: str) -> list[str]:
+    """Tracked code and config paths changed in ``git status --porcelain -z``.
+
+    A path counts when it ends in ``.py``, ``.yaml``, ``.yml`` or ``.csv`` (in any
+    case) and has a staged or unstaged change of any kind: modified, added, deleted,
+    renamed or copied. Entries are ``XY path`` separated by NUL, paths unquoted; a
+    rename or copy (``R``, ``C``) is followed by its original path, and both are
+    checked (git reports a copy only from a source changed in the same diff, which
+    also has its own entry). Each path is named once, in git's order. Untracked
+    (``??``) and ignored (``!!``) entries do not count.
     """
     paths: list[str] = []
     entries = iter(status.split("\0"))
@@ -106,7 +115,9 @@ def _modified_python_files(status: str) -> list[str]:
         origin = next(entries, "") if "R" in code or "C" in code else ""
         if code in ("??", "!!"):
             continue
-        paths.extend(p for p in (path, origin) if p.endswith(".py"))
+        for candidate in (path, origin):
+            if candidate.lower().endswith(_GUARDED_SUFFIXES) and candidate not in paths:
+                paths.append(candidate)
     return paths
 
 
@@ -115,8 +126,11 @@ def check_pin(root: Path, git: GitFn = run_git) -> str:
 
     HEAD is ``PINNED_COMMIT``, or descends from it by commits that touch only
     ``afts3_bridge/`` and ``AFTS3-PATCHES.md`` (the bridge branch of the fork). A
-    tracked ``.py`` file with a staged or unstaged change is refused; other
-    uncommitted files are accepted. Each refusal names HEAD, the pin and the paths.
+    tracked ``*.py``, ``*.yaml``, ``*.yml`` or ``*.csv`` file with a staged or
+    unstaged change (a deletion included) is refused: pysystemtrade's code, its
+    defaults and system configs and its ``csvconfig`` files change parity runs and
+    production. Other uncommitted files (untracked ones of any kind included) are
+    accepted. Each refusal names HEAD, the pin and the paths.
 
     AFTS: new
     """
@@ -142,12 +156,13 @@ def check_pin(root: Path, git: GitFn = run_git) -> str:
                 f"{', '.join(foreign)}.",
                 _CHECKOUT + " " + _PIN_MOVE,
             )
-    dirty = _modified_python_files(git(root, ["status", "--porcelain", "-z"]))
+    dirty = _modified_guarded_files(git(root, ["status", "--porcelain", "-z"]))
     if dirty:
         raise _refusal(
             root,
             head,
-            f"Tracked Python files are modified: {', '.join(dirty)}.",
+            "Tracked code or config files (*.py, *.yaml, *.yml, *.csv) are "
+            f"modified: {', '.join(dirty)}.",
             "Restore or commit them, or use a clean checkout.",
         )
     return head

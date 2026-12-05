@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -228,13 +229,79 @@ def test_check_pin_names_both_paths_of_a_renamed_py(tmp_path):
         check_pin(_root(tmp_path), git)
 
 
-def test_check_pin_accepts_non_py_changes(tmp_path):
-    status = _status(" M .gitignore", "D  CLAUDE.md", "?? check-top.ipynb", "?? s.py")
+def _refused_paths(root, status, head=OTHER):
+    """The paths a refusal names, after ``modified: `` and before the final dot."""
+    with pytest.raises(PstError) as exc:
+        check_pin(root, _fake(head, status=status))
+    message = str(exc.value)
+    assert head in message and PINNED_COMMIT in message
+    return message.split("modified: ", 1)[1].split(". ", 1)[0].split(", ")
+
+
+def test_check_pin_refuses_modified_tracked_yaml(tmp_path):
+    root = _root(tmp_path)
+    cases = [
+        ((" M sysdata/config/defaults.yaml",), ["sysdata/config/defaults.yaml"]),
+        (("M  systems/provided/futures_chapter15/futuresconfig.yaml",),
+         ["systems/provided/futures_chapter15/futuresconfig.yaml"]),
+        (("MM private_config.yml",), ["private_config.yml"]),
+        (("A  new.yaml",), ["new.yaml"]),  # a staged new file is tracked
+        (("D  gone.yaml",), ["gone.yaml"]),  # a deletion is a modification
+        ((" D gone.yml",), ["gone.yml"]),  # unstaged deletion
+        (("R  moved.yaml", "old.yaml"), ["moved.yaml", "old.yaml"]),
+        # git reports a copy only from a source changed in the same diff, which
+        # has its own entry: both paths are named, each once
+        (("C  copy.yaml", "source.yaml", "M  source.yaml"),
+         ["copy.yaml", "source.yaml"]),
+        ((" M CONFIG.YAML",), ["CONFIG.YAML"]),  # the extension in any case
+    ]  # fmt: skip
+    for entries, paths in cases:
+        assert _refused_paths(root, _status(*entries)) == paths, entries
+    # also at the pin itself
+    assert _refused_paths(root, _status(" M defaults.yaml"), head=PINNED_COMMIT) == [
+        "defaults.yaml"
+    ]
+
+
+def test_check_pin_refuses_modified_tracked_csv(tmp_path):
+    root = _root(tmp_path)
+    csv = "data/futures/csvconfig/instrumentconfig.csv"
+    for entry in (f" M {csv}", f"M  {csv}", f"D  {csv}", f" D {csv}", f"A  {csv}"):
+        assert _refused_paths(root, _status(entry)) == [csv], entry
+    status = _status(
+        " M .gitignore", f" M {csv}", "M  data/futures/csvconfig/spreadcosts.csv"
+    )
+    assert _refused_paths(root, status) == [
+        csv,
+        "data/futures/csvconfig/spreadcosts.csv",
+    ]
+
+
+def test_check_pin_accepts_owner_non_config_changes(tmp_path):
+    status = _status(
+        " M .gitignore",  # the owner's state in the sibling
+        "D  CLAUDE.md",
+        "?? check-top.ipynb",
+        " M README.md",
+        "M  docs/notes.txt",
+        "?? s.py",  # untracked files of any kind
+        "?? new.yaml",
+        "?? data.csv",
+        "!! ignored.csv",  # ignored
+    )
     assert check_pin(_root(tmp_path), _fake(OTHER, status=status)) == OTHER
 
 
+CONFIG_FILES = {
+    "sysdata/config/defaults.yaml": "".join(f"key{i}: {i}\n" for i in range(8)),
+    "data/futures/csvconfig/instrumentconfig.csv": "Instrument,Pointsize\nX,5\n",
+    "private.yml": "p: 1\n",
+}
+
+
 def _repo(tmp_path, monkeypatch):
-    """A real repository with one commit (the "pin") holding two .py files."""
+    """A real repository with one commit (the "pin"): two .py files, config files
+    (``CONFIG_FILES``) and the owner's ``.gitignore`` and ``CLAUDE.md``."""
     root = tmp_path / "repo"
     root.mkdir()
     for name, value in (("NAME", "t"), ("EMAIL", "t@example.org")):
@@ -249,6 +316,11 @@ def _repo(tmp_path, monkeypatch):
     (root / "sysdata" / "x.py").write_text("x = 1\n")
     (root / "my file.py").write_text("y = 1\n")
     (root / "notes.md").write_text("n\n")
+    (root / ".gitignore").write_text("build/\n")
+    (root / "CLAUDE.md").write_text("c\n")
+    for path, text in CONFIG_FILES.items():
+        (root / path).parent.mkdir(parents=True, exist_ok=True)
+        (root / path).write_text(text)
     git("add", ".")
     git("commit", "-q", "-m", "pin")
     pin = git("rev-parse", "HEAD")
@@ -281,11 +353,61 @@ def test_check_pin_with_real_git_refuses_a_renamed_py(tmp_path, monkeypatch):
         check_pin(root)
 
 
-def test_check_pin_with_real_git_accepts_untracked_and_non_py(tmp_path, monkeypatch):
-    root, _, pin = _repo(tmp_path, monkeypatch)
+def test_check_pin_with_real_git_accepts_owner_state_and_untracked_config(
+    tmp_path, monkeypatch
+):
+    root, git, pin = _repo(tmp_path, monkeypatch)
+    (root / ".gitignore").write_text("build/\n.venv/\n")  # " M .gitignore"
+    git("rm", "-q", "CLAUDE.md")  # "D  CLAUDE.md": a staged deletion of a .md
+    (root / "check-top.ipynb").write_text("{}\n")  # "?? check-top.ipynb"
     (root / "notes.md").write_text("changed\n")
     (root / "scratch.py").write_text("untracked\n")
+    (root / "new.yaml").write_text("untracked: 1\n")
+    (root / "new.csv").write_text("a,b\n")
+    status = runner.run_git(root, ["status", "--porcelain", "-z"]).split("\0")
+    assert {" M .gitignore", "D  CLAUDE.md", "?? check-top.ipynb"} <= set(status)
+    assert {"?? new.yaml", "?? new.csv", "?? scratch.py"} <= set(status)
     assert check_pin(root) == pin
+
+
+def test_check_pin_with_real_git_refuses_modified_config_files(tmp_path, monkeypatch):
+    root, git, pin = _repo(tmp_path, monkeypatch)
+    for path, text in CONFIG_FILES.items():
+        (root / path).write_text(text + "changed: 1\n")  # unstaged: " M path"
+        with pytest.raises(PstError, match=rf"modified: {re.escape(path)}\."):
+            check_pin(root)
+        git("add", path)  # staged: "M  path"
+        with pytest.raises(PstError, match=rf"modified: {re.escape(path)}\."):
+            check_pin(root)
+        (root / path).write_text(text)  # restored: index and file equal HEAD
+        git("add", path)
+        assert check_pin(root) == pin
+
+
+def test_check_pin_with_real_git_refuses_a_deleted_config_file(tmp_path, monkeypatch):
+    root, git, _ = _repo(tmp_path, monkeypatch)
+    (root / "private.yml").unlink()  # unstaged deletion: " D private.yml"
+    with pytest.raises(PstError, match=r"modified: private\.yml\."):
+        check_pin(root)
+    csv = "data/futures/csvconfig/instrumentconfig.csv"
+    git("rm", "-q", csv)  # staged deletion: "D  path"
+    with pytest.raises(PstError, match=rf"modified: {re.escape(csv)}, private\.yml\."):
+        check_pin(root)
+
+
+def test_check_pin_with_real_git_refuses_a_copied_config_file(tmp_path, monkeypatch):
+    root, git, _ = _repo(tmp_path, monkeypatch)
+    git("config", "status.renames", "copies")  # porcelain then reports copies
+    source = "sysdata/config/defaults.yaml"
+    (root / "sysdata" / "config" / "copy.yaml").write_text(CONFIG_FILES[source])
+    (root / source).write_text(CONFIG_FILES[source] + "changed: 1\n")
+    git("add", "sysdata/config")
+    status = runner.run_git(root, ["status", "--porcelain", "-z"])
+    assert status.startswith(f"C  sysdata/config/copy.yaml\0{source}\0")  # a copy
+    with pytest.raises(
+        PstError, match=rf"modified: sysdata/config/copy\.yaml, {re.escape(source)}\."
+    ):
+        check_pin(root)
 
 
 def test_check_pin_with_real_git_accepts_a_bridge_commit(tmp_path, monkeypatch):

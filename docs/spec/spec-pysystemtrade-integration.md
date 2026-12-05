@@ -4,7 +4,9 @@ Author: septem9907 (product owner), drafted with Claude Code.
 Date: 2026-12-04. Status: **accepted (2026-12-04); amended 2026-12-04 at plan approval** (§4.2,
 §5.2, §15: owner decisions 2–4 of `docs/plan/plan-pysystemtrade-integration.md`); amended
 at the Stage A gate (§4.2, §4.3, §7) to the implemented daily rule; amended at the M8 gate
-(§4.2, §4.4, §7: pysystemtrade's business-day rule for prices, the pin accepts the bridge branch).
+(§4.2, §4.4, §7: pysystemtrade's business-day rule for prices, the pin accepts the bridge branch);
+amended at the M9 gate (§4.2, §4.4, §7: carry follows pysystemtrade's per-business-day mean of the
+annualised roll, the pin also refuses modified tracked `*.yaml`, `*.yml` and `*.csv` files).
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
@@ -216,7 +218,7 @@ with the time index in the file.
 | AFTS3 method | Collection / identifier | Mapping |
 |---|---|---|
 | `daily_prices(code)` | `futures_adjusted_prices/{CODE}` (`price`) and `futures_multiple_prices/{CODE}` (`PRICE`) | `adjusted` = `price`, `current` = `PRICE`; rows are the adjusted prices' dates, `current` NaN where the multiple prices have no row |
-| `carry(code)` | `futures_multiple_prices/{CODE}` | `PRICE`→`price`, `CARRY`→`carry`, `FORWARD`→`forward`, `*_CONTRACT` strings → `Int64` |
+| `carry(code)` | `futures_multiple_prices/{CODE}` | `PRICE`→`price`, `CARRY`→`carry`, `FORWARD`→`forward`, `*_CONTRACT` strings → `Int64`; on a business day with two or more stamps `carry` is set so that AFTS3's annualised carry is pysystemtrade's mean of the annualised roll over the day (`formats.daily_carry`, PST-017) |
 | `fx_rate(ccy)` | `spotfx_prices/{CCY}USD` (`price`) | `rate` = `price`; USD as in `ParquetRepository` |
 | `catalogue()`, `example_returns()` | — | delegated to AFTS3's local `ParquetRepository` (costs and metadata stay AFTS3's) |
 | `hourly_prices(code)` | — | `KeyError` with a message: not offered by this repository |
@@ -230,9 +232,16 @@ only when it has no valid value there), midnight stamp (`formats.daily_index`). 
 no stamp gives no row (pysystemtrade makes a NaN row; PST-004), so one-stamp-per-weekday data are
 unchanged. pysystemtrade's production stores can hold intraday stamps (IB closes, merged daily and
 hourly bars). A contract column takes its value from the stamp of its price's last valid value
-(`formats.daily_multiple_prices`). Of two equal stamps the later one wins. **Spot FX is the
-exception**: pysystemtrade resamples only daily prices, so FX keeps one row per calendar day with a
-stamp (`formats.calendar_daily_index`; a Sunday FX stamp stays its own row). The rule is logged as
+(`formats.daily_multiple_prices`). Of two equal stamps the later one wins. **Carry follows
+pysystemtrade's daily carry** (`formats.daily_carry`): pysystemtrade computes the annualised roll on
+the raw stamps and averages it per business day (`systems.rawdata.RawData.daily_annualised_roll`,
+`resample("1B").mean()`), so on a business day with two or more stamps the carry table's `carry` is
+`price − mean × d` (`d` the distance of the row's own contracts in years), which makes AFTS3's
+`annualised_carry` return that mean; it is NaN where the mean is not finite or `d` is zero or
+missing. A day with one stamp keeps its `CARRY`, so one-stamp-per-day data still round-trip exactly
+(PST-017). **Spot FX is the exception**: pysystemtrade resamples only daily prices, so FX keeps
+one row per calendar day with a stamp (`formats.calendar_daily_index`; a Sunday FX stamp stays its
+own row). The rule is logged as
 convention `PST-001` and `PST-004`. Tz-aware indexes are refused (`align_to_index` already raises on
 mixed zones).
 
@@ -262,8 +271,10 @@ checkout needed; the existing hourly test skips because `available("hourly")` is
   `runner.py` compares it with `git -C <root> rev-parse HEAD` before every driver call. HEAD may be
   the pin, or a descendant of it whose `git diff --name-only <pin> HEAD` touches only `afts3_bridge/`
   and `AFTS3-PATCHES.md` (the fork's bridge branch); anything else stops with HEAD, the pin and the
-  offending paths in the message, and so does a tracked `*.py` file with a staged or unstaged change
-  (`git status --porcelain`). The owner's other uncommitted files are accepted. Moving the pin is a
+  offending paths in the message, and so does a tracked `*.py`, `*.yaml`, `*.yml` or `*.csv` file
+  with a staged or unstaged change, a deletion included (`git status --porcelain`): pysystemtrade's
+  defaults, system configs and `csvconfig` files change parity runs and production. The owner's
+  other uncommitted files (untracked files of any kind included) are accepted. Moving the pin is a
   commit in AFTS3 after the parity tests pass (I§5.5).
 - Drivers run as `<root>/.venv/bin/python <afts3>/tools/pst/<driver>.py <args>`; arguments and
   results are files and exit codes.
@@ -483,7 +494,7 @@ it.
 | No market data from pysystemtrade's repository; its CSV data are never read by AFTS3 (D6). | §4, §6.3 |
 | Exports, the pysystemtrade store and IB data stay local, git-ignored, never committed (I§5.8). | §4.1, §6 |
 | Parity fixtures (model outputs on AFTS3's own, already public data) are committed like golden masters (§13 C2). | §5.3 |
-| One row per business day that has a stamp (Saturday and Sunday stamps join the Friday before), each column's last valid value of the bin (a contract from its price's stamp), midnight stamp, at every read of prices from pysystemtrade; spot FX one row per calendar day with a stamp (`PST-001`, `PST-004`). | §4.2 |
+| One row per business day that has a stamp (Saturday and Sunday stamps join the Friday before), each column's last valid value of the bin (a contract from its price's stamp), midnight stamp, at every read of prices from pysystemtrade; the carry table's `carry` follows pysystemtrade's per-business-day mean of the annualised roll on days with two or more stamps (`PST-017`); spot FX one row per calendar day with a stamp (`PST-001`, `PST-004`). | §4.2 |
 | Contract ids: 8-digit `YYYYMMDD`, day `00` kept, `Int64` in AFTS3, string in pysystemtrade. | §4.1, §4.2 |
 | Costs and instrument metadata always from AFTS3's catalogue. | §4.2 |
 
