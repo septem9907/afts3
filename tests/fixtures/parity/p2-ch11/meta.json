@@ -1,6 +1,6 @@
 {
-  "afts3_commit": "a504f3636b498af029b7f9c5d33fbcae23184916",
-  "afts3_dirty": true,
+  "afts3_commit": "a64a25db97e3a6a66629b915d3bd141b1960c587",
+  "afts3_dirty": false,
   "case": "p2-ch11",
   "config": {
     "afts3": {
@@ -219,7 +219,7 @@
       "roundpositions": true
     }
   },
-  "created_utc": "2026-12-05T04:50:52Z",
+  "created_utc": "2026-12-05T09:29:04Z",
   "driver_versions": {
     "pandas": "2.3.3",
     "python": "3.12.11"
