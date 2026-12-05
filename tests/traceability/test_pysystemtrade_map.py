@@ -81,9 +81,10 @@ def path_missing_at_pin(path: str, root: Path, pin: str, git: GitFn) -> str | No
         file, key = path.split(":", 1)
         if not git(root, ["cat-file", "-e", f"{pin}:{file}"]):
             return f"{path}: file {file} not at {pin[:8]}"
-        # [ \t], not \s: git's POSIX regex on macOS has no \s, so an indented key
-        # would never match
-        pattern = rf"^[ \t]*{re.escape(key)}:"
+        # [[:blank:]], not \s: git's POSIX regex on macOS has no \s, and inside a
+        # bracket a raw \t would be a backslash or a t, so an indented key needs
+        # the POSIX class (space or tab)
+        pattern = rf"^[[:blank:]]*{re.escape(key)}:"
         if not git(root, ["grep", "-qE", pattern, pin, "--", file]):
             return f"{path}: key {key} not in {file}"
         return None
@@ -129,7 +130,7 @@ def _method_missing(
         ],
     ):
         return f"{path}: no class {owner} in {file}"
-    method = rf"^[ \t]+def {re.escape(name)}([^A-Za-z0-9_]|$)"
+    method = rf"^[[:blank:]]+def {re.escape(name)}([^A-Za-z0-9_]|$)"
     if not git(root, ["grep", "-qE", method, pin, "--", file]):
         return f"{path}: no method {name} in {file}"
     return None
@@ -224,8 +225,9 @@ def _fake_git(files: dict[str, str]) -> GitFn:
     def git(root: Path, args: Sequence[str]) -> bool:
         if args[0] == "cat-file":
             return args[2].split(":", 1)[1] in files
-        pattern, file = args[2], args[-1]
-        return bool(re.search(pattern, files.get(file, ""), re.M))
+        # Python's re has no POSIX classes: translate the one the checks use
+        pattern = args[2].replace("[[:blank:]]", "[ \t]")
+        return bool(re.search(pattern, files.get(args[-1], ""), re.M))
 
     return git
 

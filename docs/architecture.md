@@ -90,7 +90,7 @@ prepare_inputs --> build_universe --> compute_forecasts --> compute_positions
   volatility-targeted sizing.
 - `manage_positions(config, inputs, positions)` applies `none`, `buffering` or
   `dynamic_optimisation`; `round_positions` rounds the result of any method.
-- `compute_returns` gives P&L from price changes, lagged positions, FX and costs.
+- `compute_returns` gives P&L from price changes, lagged positions, FX and costs. With costs on and no finite deflated cost for an instrument (a NaN final vol, NOTE-030) it raises `ValueError` naming the instrument instead of returning NaN returns.
 
 Positions live on each instrument's own working index (price dates, or price and carry
 dates when carry is loaded); `dynamic_optimisation` positions live on the common index

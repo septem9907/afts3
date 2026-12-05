@@ -22,7 +22,9 @@ relative of pysystemtrade's (PST-005 alone moves it by up to 38 % for SP500_micr
 95 % for GAS_US), and AFTS3's percentage-return vol path is checked by the golden
 masters (``pytest -m regression``), not here. The stages after the vol are skipped end
 to end; the chained engine check (``compute_forecasts`` to ``manage_positions`` on
-pysystemtrade's price, vol and roll rule) is their end-to-end proof.
+pysystemtrade's price, vol and roll rule) checks the chain from the combined forecast
+to the buffered position; ``pnl`` is checked stage-isolated only, on pysystemtrade's
+buffered position and deflator.
 """
 
 from dataclasses import dataclass, field

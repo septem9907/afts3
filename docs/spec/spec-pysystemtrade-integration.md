@@ -80,7 +80,7 @@ D10); `dynamic_optimisation` strategies in production (§6.4); DuckDB, polars, c
 |---|---|
 | NFR-I01 | AFTS3's runtime dependencies stay exactly those of S§2.2 NFR-01: no pysystemtrade, `ib_async`, `pymongo` or other new package. |
 | NFR-I02 | Layering: a new edge package `afts3.integrations`; no core package imports it (§3.4); `tests/traceability/test_layers.py` enforces it. |
-| NFR-I03 | CI needs no IB, no MongoDB and no sibling checkout. Tests that need the checkout carry the marker `pysystemtrade` and skip when `AFTS3_PST_ROOT` is unset; when it is set and the checkout is not at the pinned commit they fail (§11). |
+| NFR-I03 | CI needs no IB, no MongoDB and no sibling checkout. Tests that need the checkout carry the marker `pysystemtrade` and skip when `AFTS3_PST_ROOT` is unset; when it is set and the checkout is neither at the pinned commit nor on a bridge branch descending from it (§4.4) they fail (§11). |
 | NFR-I04 | The two environments exchange **files only** (CSV, Parquet, JSON) — never pickles or imported objects. |
 | NFR-I05 | No secret in either repository: IB host, port, client id and account id live in pysystemtrade's git-ignored `private/` config; AFTS3 never reads them. |
 | NFR-I06 | Warning-free under pandas 3 as S§2.2 NFR-02; Parquet written by pysystemtrade (pandas 2.3, `coerce_timestamps="us"`) is read without warnings. |
@@ -294,7 +294,7 @@ every config key is a table in `docs/pysystemtrade-map.md`.
 `tools/pst/run_case.py` in the sibling environment, and writes
 `tests/fixtures/parity/<case>/` — one Parquet file per stage and instrument (`vol`,
 `forecast_<rule>` raw and capped, `combined_forecast`, `position`, `buffered_position`,
-`pnl`), plus `meta.json` (case, pysystemtrade commit, AFTS3 commit, config, export rules). Fixtures
+`pnl`), plus `meta.json` (case, pysystemtrade commit, AFTS3 commit and `afts3_dirty` (whether the AFTS3 tree had uncommitted changes), `created_utc`, instruments, rules, `config` with the AFTS3 and pysystemtrade configs and `run_options`, `export_rules`, `stages` (the method and units of each stage), `driver_versions`). Fixtures
 are never edited by hand, like golden masters.
 
 ### 5.4 Parity tests
@@ -306,7 +306,7 @@ rtol 1e-9, atol 1e-9 (as `tests/golden.py`); every wider tolerance or skipped st
 entry, and a guard test fails if a tolerance has no entry. Besides this end-to-end layer, a
 stage-isolated layer feeds AFTS3's own stage functions pysystemtrade's upstream stage, and a chained
 check runs the engine from the forecasts to the buffered position on pysystemtrade's price, vol
-and roll rule; the chained check is the end-to-end proof for the stages after the vol.
+and roll rule; the chained check covers the chain from the combined forecast to the buffered position, and `pnl` is checked stage-isolated only (on pysystemtrade's buffered position and deflator).
 
 ### 5.5 Parity log format
 

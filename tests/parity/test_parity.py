@@ -17,9 +17,10 @@ pysystemtrade's stage outputs for the parity cases, run on AFTS3's exported data
 - **Chained** (``<stage>.chain_from_pst_price_vol``, run by ``test_stage_isolated``):
   the engine's ``compute_forecasts``, ``compute_positions`` and ``manage_positions``
   on pysystemtrade's daily price, vol and roll rule, with the engine's own average
-  position (``prepare_inputs``) moved onto pysystemtrade's vol. It is the end-to-end
-  proof for the stages after the vol: the combined forecast is equal, the positions
-  differ only on PST-014's and PST-009's date ranges.
+  position (``prepare_inputs``) moved onto pysystemtrade's vol. It checks the
+  chain from the combined forecast to the buffered position (the combined forecast is
+  equal, the positions differ only on PST-014's and PST-009's date ranges); ``pnl`` is
+  checked stage-isolated only, on pysystemtrade's buffered position and deflator.
 
 A pair of values passes when ``|afts3 - pysystemtrade| <= atol + rtol *
 |pysystemtrade|`` with ``DEFAULT`` (1e-9, 1e-9) unless a ``Tolerance`` of
@@ -632,12 +633,15 @@ def _assert_parity(case: str, check: str, code: str) -> None:
 
 # --------------------------------------------------------------------- tests
 
-END_TO_END = [
+ALL_END_TO_END = [
     (case, stage, code)
     for case in CASES
     for code in _instruments(case)
     for stage in expected_stages(_meta(case)["rules"])
 ]
+# a skipped stage differs on nearly every date (PST-005): it is not parametrised, and
+# `test_skipped_check_still_differs` keeps it honest
+END_TO_END = [p for p in ALL_END_TO_END if p[:2] not in SKIPPED]
 ISOLATED = [
     (case, check, code)
     for case in CASES
@@ -654,8 +658,6 @@ def _id(params: tuple[str, str, str]) -> str:
     ("case", "stage", "code"), END_TO_END, ids=[_id(p) for p in END_TO_END]
 )
 def test_parity(case, stage, code):
-    if (case, stage) in SKIPPED:
-        pytest.skip(f"{SKIPPED[case, stage]}: compared stage-isolated instead")
     _assert_parity(case, stage, code)
 
 
@@ -757,7 +759,7 @@ def all_checks() -> set[tuple[str, str]]:
 
     AFTS: new
     """
-    keys = {(case, stage) for case, stage, _ in END_TO_END}
+    keys = {(case, stage) for case, stage, _ in ALL_END_TO_END}
     return keys | {(case, check) for case, check, _ in ISOLATED}
 
 
@@ -819,6 +821,11 @@ def test_tolerance_keys_name_checks():
         assert all(count > 0 for count in rule.counts.values()), key
 
 
+RANGE_SLACK_ROWS = 1
+# a buffered position holds its value until the band is crossed, so the first date
+# that differs sits a few rows after the start (measured: 2, 3, 10 and 17 rows)
+BUFFERED_START_SLACK_ROWS = 20
+
 TOLERANCE_IDS = [
     (key, index)
     for key, tolerances in sorted(TOLERANCES.items())
@@ -838,6 +845,62 @@ def test_tolerance_is_not_wider_than_needed(key, index):
     usage = dict(_comparison(*key, tolerance.instrument).usage_by_tolerance)
     used = usage.get(index, 0.0)
     assert 0.5 < used <= 1.0, f"{key} {tolerance}: worst date uses {used:.3g} of it"
+
+
+def _failing_dates(case: str, check: str, code: str) -> pd.DatetimeIndex:
+    """Dates where AFTS3 and pysystemtrade differ by more than ``DEFAULT`` allows."""
+    actual, expected = _pair(case, check, code)
+    dates = actual.index.intersection(expected.index)
+    a = actual.reindex(dates).to_numpy(dtype=float)
+    b = expected.reindex(dates).to_numpy(dtype=float)
+    with np.errstate(invalid="ignore"):
+        fails = np.abs(a - b) > DEFAULT[1] + DEFAULT[0] * np.abs(b)
+    return dates[fails & ~np.isnan(a) & ~np.isnan(b)]
+
+
+@pytest.mark.parametrize(
+    ("key", "index"),
+    TOLERANCE_IDS,
+    ids=[f"{'-'.join(k)}-{TOLERANCES[k][i].instrument}-{i}" for k, i in TOLERANCE_IDS],
+)
+def test_tolerance_range_is_not_wider_than_needed(key, index):
+    # a ranged tolerance's first and last dates that fail the default bound (on its
+    # instrument and check, inside its range) sit at the ends of the range, within
+    # `RANGE_SLACK_ROWS` row of the compared dates (a buffered position's start has
+    # more): the worst-date test above cannot see a range that starts too early or
+    # ends too late
+    tolerance = TOLERANCES[key][index]
+    ends = [tolerance.start, tolerance.end]
+    if ends == [None, None]:
+        return
+    failing = _failing_dates(*key, tolerance.instrument)
+    dates = _pair(*key, tolerance.instrument)[0].index
+    if tolerance.start is not None:
+        failing = failing[failing >= pd.Timestamp(tolerance.start)]
+    if tolerance.end is not None:
+        failing = failing[failing <= pd.Timestamp(tolerance.end)]
+    assert len(failing), f"{key} {tolerance}: no date in the range fails the default"
+    if tolerance.start is not None:
+        gap = dates.searchsorted(failing[0]) - dates.searchsorted(
+            pd.Timestamp(tolerance.start)
+        )
+        slack = (
+            BUFFERED_START_SLACK_ROWS
+            if key[1].startswith("buffered_position")
+            else RANGE_SLACK_ROWS
+        )
+        assert gap <= slack, (
+            f"{key} {tolerance}: first failing date {failing[0].date()} is {gap} "
+            "rows after the start of the range"
+        )
+    if tolerance.end is not None:
+        gap = dates.searchsorted(
+            pd.Timestamp(tolerance.end), side="right"
+        ) - dates.searchsorted(failing[-1], side="right")
+        assert gap <= RANGE_SLACK_ROWS, (
+            f"{key} {tolerance}: last failing date {failing[-1].date()} is {gap} "
+            "rows before the end of the range"
+        )
 
 
 @pytest.mark.parametrize("key", sorted(SKIPPED), ids="-".join)
