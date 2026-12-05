@@ -23,7 +23,7 @@ _helpers.setup_plotting()
 #
 # ## Where this comes from
 #
-# Notebook 10.1 moved AFTS3's *data* into pysystemtrade's layout. This notebook compares the two systems' *answers*. The AFTS3 × pysystemtrade integration includes a **parity harness**: one strategy is configured in AFTS3, an equivalent configuration is built for [pysystemtrade](https://github.com/pst-group/pysystemtrade) (`afts3.integrations.pysystemtrade.pst_config.pst_system_config`), pysystemtrade is run once at a pinned commit on AFTS3's exported data, and each stage of its output is committed as a **parity fixture** in `tests/fixtures/parity/`. AFTS3's tests then compare their own stage outputs with those fixtures, and every difference they find is written down, with a cause and a class, in the **parity log** (`docs/parity-log.md`). This notebook teaches you to read that log, and re-measures each Stage B entry (PST-005 to PST-015) from the fixtures and from AFTS3's own code.
+# Notebook 10.1 moved AFTS3's *data* into pysystemtrade's layout. This notebook compares the two systems' *answers*. The AFTS3 × pysystemtrade integration includes a **parity harness**: one strategy is configured in AFTS3, an equivalent configuration is built for [pysystemtrade](https://github.com/pst-group/pysystemtrade) (`afts3.integrations.pysystemtrade.pst_config.pst_system_config`), pysystemtrade is run once at a pinned commit on AFTS3's exported data, and each stage of its output is committed as a **parity fixture** in `tests/fixtures/parity/`. AFTS3's tests then compare their own stage outputs with those fixtures, and every difference they find is written down, with a cause and a class, in the **parity log** (`docs/parity-log.md`). This notebook teaches you to read that log, and re-measures each Stage B entry (PST-005 onwards) from the fixtures and from AFTS3's own code.
 #
 # There is no AFTS chapter behind it: the comparison is new in `afts3`. The notebook does not import pysystemtrade, does not call the sibling checkout, Interactive Brokers or a database. pysystemtrade's numbers come only from the committed fixtures, which are read by path.
 #
@@ -48,7 +48,7 @@ _helpers.setup_plotting()
 # %% [markdown]
 # ## Learning objectives
 #
-# - Say what a parity fixture is, and the two layers in which AFTS3 is compared with it: **end to end** (AFTS3's own data and stages) and **stage-isolated** (AFTS3's stage function fed pysystemtrade's upstream output).
+# # - Say what a parity fixture is, and the three layers in which AFTS3 is compared with it: **end to end** (AFTS3's own data and stages), **stage-isolated** (AFTS3's stage function fed pysystemtrade's upstream output) and **chained** (AFTS3's engine run on pysystemtrade's price, vol and roll rule).
 # - Read a tolerance, $|a-b| \le a_{tol} + r_{tol}\,|b|$, and measure a **relative difference**.
 # - Take AFTS3's volatility apart into the four things that separate it from pysystemtrade's (PST-005, PST-006, PST-007, PST-016), and close the gap to rounding error by switching them one after another.
 # - Tell a **convention** from a **design difference** and say what a **bug** would look like, using the Stage B entries (PST-005 onwards) as the examples.
@@ -214,7 +214,7 @@ else:
 #
 # The **relative difference** is $|a_t - b_t| / |b_t|$: a share of pysystemtrade's value (0.1 is ten percent). It is undefined where $b_t = 0$, so those dates are left out of its median and maximum.
 #
-# ### The two layers
+# ### The three layers
 #
 # - **End to end.** AFTS3's engine runs on AFTS3's own data and each of its stages is compared with the same-named stage of pysystemtrade. A difference in an early stage (the volatility) carries into every later stage, so after the volatility *every* end-to-end comparison differs; the later stages' own formulas are hidden under that inherited difference.
 # - **Stage-isolated.** AFTS3's stage function is fed **pysystemtrade's upstream output** instead of AFTS3's own (named `<stage>.from_<inputs>` in the tests). A formula difference then shows by itself, and an equal formula shows as equal even when the upstream stages differ.
@@ -639,7 +639,7 @@ if HAVE:
     HEADLINE["PST-009"] = ("largest position difference, contracts (SP500_micro, p1-ewmac)", float((theirs - ours).abs().max()))
 
 # %% [markdown]
-# **What is measured.** The multiple prices (the carry table) end earlier than the adjusted prices in AFTS3's data, and every date on which the sizing differs lies *after* the carry table ends: the count of differing dates before it is zero. In pysystemtrade's own data the adjusted prices are built from the multiple prices and end together, so the trigger does not arise there. This is the reasoning behind the class, and it is worth stating plainly, because it is the kind of case where the label could reasonably move. The two systems size the same way (the equal dates show it); the difference comes from what each does at the *edge of its data*, and the log cites a `FIXME` comment next to the inner join in pysystemtrade's code. Whether a scalar held over the last stretch of dates is a fault of pysystemtrade, a fault of the input, or simply an unhandled edge is a matter of judgement, and what the log records, and this notebook measures, is the size: a small number of contracts on the last dates only.
+# **What is measured.** The multiple prices (the carry table) end earlier than the adjusted prices in AFTS3's data, and every date on which the sizing differs lies *after* the carry table ends: the count of differing dates before it is zero. In pysystemtrade's own data the adjusted prices are built from the multiple prices and end together, so the trigger does not arise there. The reasoning behind the class is this. The two systems size the same way (the equal dates show it); the difference comes from what each does at the *edge of its data*, and the log cites a `FIXME` comment next to the inner join in pysystemtrade's code. The difference is structural (it depends on where each system's data ends and on how each joins them), no setting reaches it, and it does not arise in pysystemtrade's own data, so the log classes it as a design difference and tolerates it; what this notebook measures is its size: a small number of contracts on the last dates only. The owner confirms the classes of the log at the gate.
 #
 # **PST-014: instrument weights renormalised.** In `p2-ch11` SP500_micro's position is not equal to AFTS3's for a long stretch from the start. The ratio of pysystemtrade's position to AFTS3's, grouped by value:
 
@@ -709,14 +709,17 @@ if HAVE:
                 }
     chain_table = pd.DataFrame(rows).T
     display(chain_table)
+    held_diff = chained("p2-ch11", "SP500_micro")["buffered_position"] - pst("p2-ch11", "SP500_micro", "buffered_position")
+    between = held_diff[(held_diff.abs() > 1e-9) & (held_diff.index >= second_starts) & (held_diff.index <= repo.carry("SP500_micro").index[-1])]
+    print("p2-ch11 SP500_micro buffered position, dates outside the bound between the two stretches:", len(between), "from", between.index.min().date(), "to", between.index.max().date(), "| the second instrument's first position:", second_starts.date())
 
 # %% [markdown]
-# **What is measured.** The combined forecast is equal on every date for every instrument and case, apart from the NaN-against-0 rows of PST-008 (the second column counts them and shows that all are 0 against NaN). The positions and buffered positions are equal for GAS_US. For SP500_micro they differ on the stretches of PST-014 (from the start to the day before GAS_US's first position, in `p2-ch11`) and PST-009 (the last dates after the carry table ends): the first and last dates outside the bound say where, and the last column counts the dates outside the bound *between* the two stretches (from the second instrument's first position to the end of the carry table), which is zero for every position, and for the buffered position of SP500_micro in `p2-ch11` is a short run of dates right after the second instrument starts (the buffer's band moves from its earlier width to the new one, so the held position needs a few days to meet the edges again: PST-014 through the buffer's path). So, with the vol, the calendar and the roll rule given by pysystemtrade, AFTS3's engine reproduces pysystemtrade's forecasts and positions: *the later stages have no difference left that the log does not name.* That is a stronger statement than any stage-isolated check, because it also tests how the stages are joined.
+# **What is measured.** The combined forecast is equal on every date for every instrument and case, apart from the NaN-against-0 rows of PST-008 (the second column counts them and shows that all are 0 against NaN). The positions and buffered positions are equal for GAS_US. For SP500_micro they differ on the stretches of PST-014 (from the start to the day before GAS_US's first position, in `p2-ch11`) and PST-009 (the last dates after the carry table ends): the first and last dates outside the bound say where, and the last column counts the dates outside the bound *between* the two stretches (from the second instrument's first position to the end of the carry table), which is zero for every position, and for the buffered position of SP500_micro in `p2-ch11` is a short run of dates right after the second instrument starts (the printed line gives its first and last date). It is pysystemtrade's band that changes there, as its instrument weight for SP500_micro drops when the second instrument starts (PST-014); the log's wording is that the buffered position differs while the buffer catches up, and the run ends within the range PST-014 records. So, with the vol, the calendar and the roll rule given by pysystemtrade, AFTS3's engine reproduces pysystemtrade's forecasts and positions: *the later stages have no difference left that the log does not name.* That is a stronger statement than any stage-isolated check, because it also tests how the stages are joined.
 
 # %% [markdown]
 # ### 6. Costs and P&L: PST-010, PST-011, PST-012
 #
-# Costs are the stage where the two systems differ most in structure, because both look ahead (NOTE-001): each scales today's cost per contract back through history by a volatility over its *final* value. We take pysystemtrade's buffered position and charge it with AFTS3's cost function, once with AFTS3's own deflator (its vol, on pysystemtrade's vol fixture), once with pysystemtrade's. The fixture's costs are in percent of capital per day, so AFTS3's costs are multiplied by 100 and by the FX rate.
+# Both cost models look ahead (NOTE-001): each scales today's cost per contract back through history by a volatility over its *final* value. We take pysystemtrade's buffered position and charge it with AFTS3's cost function, once with AFTS3's own deflator (its vol, on pysystemtrade's vol fixture), once with pysystemtrade's. The fixture's costs are in percent of capital per day, so AFTS3's costs are multiplied by 100 and by the FX rate.
 
 # %%
 def pst_cost_deflator(price: pd.Series) -> pd.Series:
@@ -874,12 +877,12 @@ if HAVE and PARITY_LOG.exists():
 # %% [markdown]
 # ### Exercise 1: classify a planted difference
 #
-# Three pairs of series are built below. In each pair, **A is pysystemtrade's fixture** and **B is what an AFTS3 build produced**. They are planted for the exercise: the way each B was made is not stated, and the pairs are listed in an order you cannot read it from. For each pair, find out what kind of difference it is with the three questions of the intuition section, and answer with one of the log's classes: `"convention"`, `"design difference"`, `"bug in AFTS3"` or `"bug in pysystemtrade"`.
+# Three pairs of series are built below. In each pair, **A is pysystemtrade's fixture** and **B is what an AFTS3 build produced**. They are planted for the exercise, all three on `p2-ch11`'s case (so both sides ran with that case's capital and risk target: a difference in those is not what you are looking for). The way each B was made is not stated, and the pairs are listed in an order you cannot read it from. For each pair, find out what kind of difference it is with the three questions of the intuition section, and answer with one of the log's classes: `"convention"`, `"design difference"`, `"bug in AFTS3"` or `"bug in pysystemtrade"`.
 #
-# Some tools you have built: `vol_variant` (take `weight` as its switch for the long-run weight), `compare`, `pst` and `pst_frame`, `RUNS` for AFTS3's configs and inputs, and the fixtures' first position dates by instrument.
+# Some tools you have built: `vol_variant` (take `weight` as its switch for the long-run weight), `compare`, `pst` and `pst_frame`, `RUNS` for AFTS3's configs and inputs, and the fixtures' first position dates by instrument. For a position series, the yearly risk it implies at an average forecast (10) is $\text{position}\times 10/\text{forecast}\times M\,X\,\sigma\,16/K$, in the notation of the maths section, with the fixtures' combined forecast and vol.
 #
 # 1. Set `class_1`, `class_2` and `class_3` to the class of each pair.
-# 2. Set `first_ratio_1`, `first_ratio_2` and `first_ratio_3` to B / A on the **first date on which both exist and A is not zero**.
+# 2. Set `ratio_range_1`, `ratio_range_2` and `ratio_range_3` to the list `[smallest, largest]` of B / A over the dates on which both exist and A is not zero.
 # 3. Exactly one pair is a volatility stage. Set `blend_weight` to the weight of the long-run part, a multiple of 0.05, for which `vol_variant(..., perc=False, longrun="ewma", bday="nan", weight=...)` reproduces that pair's B to rounding.
 
 # %%
@@ -890,7 +893,7 @@ def plant_pairs(seed: int = 2026):
     blend = float(rng.choice([0.45, 0.55, 0.65]))
     early = float(rng.choice([0.4, 0.6, 0.7]))
     units = float(rng.choice([4.0, 16.0]))
-    position = pst("p1-ewmac", "SP500_micro", "position")
+    position = pst("p2-ch11", "SP500_micro", "position")
     switch = pst("p2-ch11", "GAS_US", "position").first_valid_index()
     gas = RUNS["p2-ch11"].inputs["GAS_US"]
     made = {
@@ -899,8 +902,8 @@ def plant_pairs(seed: int = 2026):
             pst("p2-ch11", "GAS_US", "vol"),
             vol_variant(gas.adjusted, gas.current, perc=False, longrun="ewma", bday="nan", weight=blend),
         ),
-        "renorm": ("position, SP500_micro, p1-ewmac", position, position.where(position.index >= switch, position * early)),
-        "units": ("position, SP500_micro, p1-ewmac", position, position * units),
+        "renorm": ("position, SP500_micro, p2-ch11", position, position.where(position.index >= switch, position * early)),
+        "units": ("position, GAS_US, p2-ch11", pst("p2-ch11", "GAS_US", "position"), pst("p2-ch11", "GAS_US", "position") * units),
     }
     return [made[kind] for kind in kinds], {"kinds": kinds, "blend": blend, "early": early, "units": units}
 
@@ -914,9 +917,9 @@ if HAVE:
 class_1 = None  # TODO: the log's class of pair 1
 class_2 = None  # TODO: the log's class of pair 2
 class_3 = None  # TODO: the log's class of pair 3
-first_ratio_1 = None  # TODO: B / A on the first date both exist and A is not zero, pair 1
-first_ratio_2 = None  # TODO: the same for pair 2
-first_ratio_3 = None  # TODO: the same for pair 3
+ratio_range_1 = None  # TODO: [smallest, largest] of B / A where both exist and A is not zero, pair 1
+ratio_range_2 = None  # TODO: the same for pair 2
+ratio_range_3 = None  # TODO: the same for pair 3
 blend_weight = None  # TODO: the long-run weight that reproduces the volatility pair's B
 
 # %%
@@ -926,8 +929,8 @@ if HAVE:
     _ratios = []
     for _label, _a, _b in PAIRS:
         _both = _a.notna() & _b.notna() & (_a != 0)
-        _first = _a.index[_both.to_numpy()][0]
-        _ratios.append(float(_b.loc[_first] / _a.loc[_first]))
+        _r = (_b / _a)[_both]
+        _ratios.append([float(_r.min()), float(_r.max())])
     _answers = [class_1, class_2, class_3]
     for _k, _kind in enumerate(_planted["kinds"], start=1):
         _checks.check_true(
@@ -935,7 +938,7 @@ if HAVE:
             f"class_{_k}",
             "ask the three questions of the intuition section: is there a setting, a structure tied to a date, or a broken invariant?",
         )
-        _checks.check_close([first_ratio_1, first_ratio_2, first_ratio_3][_k - 1], _ratios[_k - 1], f"first_ratio_{_k}")
+        _checks.check_close([ratio_range_1, ratio_range_2, ratio_range_3][_k - 1], _ratios[_k - 1], f"ratio_range_{_k}")
     _checks.check_close(blend_weight, _planted["blend"], "blend_weight")
 
 # %% [markdown]
@@ -1088,7 +1091,7 @@ if HAVE:
 # - **Adding the switches of a ladder.** The effects of PST-005, PST-006, PST-007 and PST-016 depend on the order of switching; the table supports the set of causes, not an exact split.
 # - **Counting dates over different indexes.** A share over a business-day index includes days AFTS3 has no price on; count only the dates where both have a value.
 # - **Treating NaN and 0 as equal without saying so.** pysystemtrade's 0 stands for AFTS3's NaN in several entries (PST-008, PST-012); a statistic per row sees the difference.
-# - **Reading a label as the whole argument.** Where the class could reasonably be argued (PST-007, PST-009, PST-016), take the reasoning: what is built differently, whether a setting reaches it, whether it arises in pysystemtrade's own data, whether it is an inconsistency inside one system.
+# - **Reading a label as the whole argument.** For every class, read the reasoning the log gives for it (PST-007, PST-009 and PST-016 are the entries where it is least obvious): what is built differently, whether a setting reaches it, whether it arises in pysystemtrade's own data, whether it is an inconsistency inside one system. The owner confirms the classes at the gate.
 # - **Reading any of it as advice.** These are two programs' numbers on a few instruments' public files; paper trading comes before any money (notebook 09.3).
 
 # %% [markdown]

@@ -210,7 +210,7 @@ def plant_pairs(seed: int = 2026):
     blend = float(rng.choice([0.45, 0.55, 0.65]))
     early = float(rng.choice([0.4, 0.6, 0.7]))
     units = float(rng.choice([4.0, 16.0]))
-    position = pst("p1-ewmac", "SP500_micro", "position")
+    position = pst("p2-ch11", "SP500_micro", "position")
     switch = pst("p2-ch11", "GAS_US", "position").first_valid_index()
     gas = RUNS["p2-ch11"].inputs["GAS_US"]
     made = {
@@ -219,8 +219,8 @@ def plant_pairs(seed: int = 2026):
             pst("p2-ch11", "GAS_US", "vol"),
             vol_variant(gas.adjusted, gas.current, perc=False, longrun="ewma", bday="nan", weight=blend),
         ),
-        "renorm": ("position, SP500_micro, p1-ewmac", position, position.where(position.index >= switch, position * early)),
-        "units": ("position, SP500_micro, p1-ewmac", position, position * units),
+        "renorm": ("position, SP500_micro, p2-ch11", position, position.where(position.index >= switch, position * early)),
+        "units": ("position, GAS_US, p2-ch11", pst("p2-ch11", "GAS_US", "position"), pst("p2-ch11", "GAS_US", "position") * units),
     }
     return [made[kind] for kind in kinds], {"kinds": kinds, "blend": blend, "early": early, "units": units}
 
@@ -231,12 +231,12 @@ if HAVE:
 # %% [markdown]
 # ### Exercise 1: classify a planted difference
 #
-# Three pairs of series are built below. In each pair, **A is pysystemtrade's fixture** and **B is what an AFTS3 build produced**. They are planted for the exercise: the way each B was made is not stated, and the pairs are listed in an order you cannot read it from. For each pair, find out what kind of difference it is with the three questions of the intuition section, and answer with one of the log's classes: `"convention"`, `"design difference"`, `"bug in AFTS3"` or `"bug in pysystemtrade"`.
+# Three pairs of series are built below. In each pair, **A is pysystemtrade's fixture** and **B is what an AFTS3 build produced**. They are planted for the exercise, all three on `p2-ch11`'s case (so both sides ran with that case's capital and risk target: a difference in those is not what you are looking for). The way each B was made is not stated, and the pairs are listed in an order you cannot read it from. For each pair, find out what kind of difference it is with the three questions of the intuition section, and answer with one of the log's classes: `"convention"`, `"design difference"`, `"bug in AFTS3"` or `"bug in pysystemtrade"`.
 #
-# Some tools you have built: `vol_variant` (take `weight` as its switch for the long-run weight), `compare`, `pst` and `pst_frame`, `RUNS` for AFTS3's configs and inputs, and the fixtures' first position dates by instrument.
+# Some tools you have built: `vol_variant` (take `weight` as its switch for the long-run weight), `compare`, `pst` and `pst_frame`, `RUNS` for AFTS3's configs and inputs, and the fixtures' first position dates by instrument. For a position series, the yearly risk it implies at an average forecast (10) is $\text{position}\times 10/\text{forecast}\times M\,X\,\sigma\,16/K$, in the notation of the maths section, with the fixtures' combined forecast and vol.
 #
 # 1. Set `class_1`, `class_2` and `class_3` to the class of each pair.
-# 2. Set `first_ratio_1`, `first_ratio_2` and `first_ratio_3` to B / A on the **first date on which both exist and A is not zero**.
+# 2. Set `ratio_range_1`, `ratio_range_2` and `ratio_range_3` to the list `[smallest, largest]` of B / A over the dates on which both exist and A is not zero.
 # 3. Exactly one pair is a volatility stage. Set `blend_weight` to the weight of the long-run part, a multiple of 0.05, for which `vol_variant(..., perc=False, longrun="ewma", bday="nan", weight=...)` reproduces that pair's B to rounding.
 
 # %%
@@ -246,24 +246,26 @@ if HAVE:
         ratio = (b / a)[both]
         values = ratio.round(6).value_counts()
         changes = ratio.round(6).diff().abs().gt(1e-6)
-        print(f"pair {k} ({label}): distinct ratio values {len(values)}; first ratio {ratio.iloc[0]:.6g}; switches at {[d.date() for d in ratio.index[changes.to_numpy()]][:3]}")
+        print(f"pair {k} ({label}): distinct ratio values {len(values)}; smallest and largest ratio {ratio.min():.6g}, {ratio.max():.6g}; switches at {[d.date() for d in ratio.index[changes.to_numpy()]][:3]}")
         if label.startswith("position"):
-            forecast = pst("p1-ewmac", "SP500_micro", "combined_forecast")
-            cfg, item = RUNS["p1-ewmac"].config, RUNS["p1-ewmac"].inputs["SP500_micro"]
-            vol = pst("p1-ewmac", "SP500_micro", "vol")
-            average = (b / (forecast / 10)).where(forecast.abs() > 1e-9)
-            risk = average * item.multiplier * align_to_index(item.fx, vol.index) * vol * 16 / cfg.capital
-            print(f"   implied yearly risk at forecast 10, median: {risk.median():.4g} (risk target {cfg.risk_target})")
+            code = label.split(", ")[1]
+            item, cfg = RUNS["p2-ch11"].inputs[code], RUNS["p2-ch11"].config
+            forecast, vol = pst("p2-ch11", code, "combined_forecast"), pst("p2-ch11", code, "vol")
+            fx = align_to_index(item.fx, vol.index)
+            for name, series in (("A", a), ("B", b)):
+                average = (series / (forecast / 10)).where(forecast.abs() > 1e-9)
+                risk = average * item.multiplier * fx * vol * 16 / cfg.capital
+                print(f"   {name}: implied yearly risk at forecast 10, median {risk.median():.4g} (risk target {cfg.risk_target}, IDM {cfg.idm}, weight {cfg.instruments[code].weight})")
     print("GAS_US's first position in p2-ch11:", pst("p2-ch11", "GAS_US", "position").first_valid_index().date())
 
 # %% [markdown]
-# **Reading the diagnostics.** The vol pair's ratio takes a different value on nearly every date, and a blend weight reproduces B exactly (searched in the answer cell): a different choice of the same parameter, a **convention**. The position pair whose ratio takes two values, switching on the business day before GAS_US's first position, is tied to a structure of the data (an instrument that starts later) and no setting reaches it: a **design difference**, the pattern of PST-014. The position pair whose ratio is one value on every date implies a yearly risk that is a multiple of the risk target: it breaks the invariant the sizing formula states, so it is a **bug in AFTS3** (A is the fixture, so it is not pysystemtrade's).
+# **Reading the diagnostics.** The vol pair's ratio takes a different value on nearly every date, and a blend weight reproduces B exactly (searched in the answer cell): a different choice of the same parameter, a **convention**. The position pair whose ratio takes two values, switching on the date of GAS_US's first position, is tied to a structure of the data (an instrument that starts later) and no setting reaches it: a **design difference**, the pattern of PST-014. The position pair whose ratio is one value on every date implies a yearly risk that is a multiple of A's, which matches the configured risk target, IDM and weight; the case's capital and risk target are shared, so no setting explains it and it breaks the invariant the sizing formula states: a **bug in AFTS3** (A is the fixture, so it is not pysystemtrade's).
 
 # %%
-def _first_ratio(a, b):
+def _ratio_range(a, b):
     both = a.notna() & b.notna() & (a != 0)
-    first = a.index[both.to_numpy()][0]
-    return float(b.loc[first] / a.loc[first])
+    r = (b / a)[both]
+    return [float(r.min()), float(r.max())]
 
 
 def _classify(label, a, b):
@@ -278,16 +280,16 @@ def _classify(label, a, b):
 
 if HAVE:
     class_1, class_2, class_3 = (_classify(*pair) for pair in PAIRS)
-    first_ratio_1, first_ratio_2, first_ratio_3 = (_first_ratio(a, b) for _, a, b in PAIRS)
+    ratio_range_1, ratio_range_2, ratio_range_3 = (_ratio_range(a, b) for _, a, b in PAIRS)
     _vol_pair = next(pair for pair in PAIRS if pair[0].startswith("vol"))
     _gas = RUNS["p2-ch11"].inputs["GAS_US"]
     blend_weight = next(
         float(w)
         for w in np.arange(0.0, 1.0001, 0.05)
-        if compare(vol_variant(_gas.adjusted, _gas.current, perc=False, longrun="ewma", bday=True, weight=w), _vol_pair[2])["outside the bound"] == 0
+        if compare(vol_variant(_gas.adjusted, _gas.current, perc=False, longrun="ewma", bday="nan", weight=w), _vol_pair[2])["outside the bound"] == 0
     )
 else:
-    class_1 = class_2 = class_3 = first_ratio_1 = first_ratio_2 = first_ratio_3 = blend_weight = None
+    class_1 = class_2 = class_3 = ratio_range_1 = ratio_range_2 = ratio_range_3 = blend_weight = None
 
 # %%
 # hidden reference by another route: the planted parameters are the truth (class by construction, ratios from the series)
@@ -296,8 +298,8 @@ if HAVE:
     _ratios = []
     for _label, _a, _b in PAIRS:
         _both = _a.notna() & _b.notna() & (_a != 0)
-        _first = _a.index[_both.to_numpy()][0]
-        _ratios.append(float(_b.loc[_first] / _a.loc[_first]))
+        _r = (_b / _a)[_both]
+        _ratios.append([float(_r.min()), float(_r.max())])
     _answers = [class_1, class_2, class_3]
     for _k, _kind in enumerate(_planted["kinds"], start=1):
         _checks.check_true(
@@ -305,7 +307,7 @@ if HAVE:
             f"class_{_k}",
             "ask the three questions of the intuition section: is there a setting, a structure tied to a date, or a broken invariant?",
         )
-        _checks.check_close([first_ratio_1, first_ratio_2, first_ratio_3][_k - 1], _ratios[_k - 1], f"first_ratio_{_k}")
+        _checks.check_close([ratio_range_1, ratio_range_2, ratio_range_3][_k - 1], _ratios[_k - 1], f"ratio_range_{_k}")
     _checks.check_close(blend_weight, _planted["blend"], "blend_weight")
 
 # %% [markdown]
