@@ -138,3 +138,8 @@ one-line test summary, concerns, proposed commit subject.
   hint either, since one wrong element would then be solvable). Do not promise an expected value in the prose or the README.
 - A standard error or an "exact" claim is conservative or exact only if you computed which; say "conservative" where the formula assumes more than the data do.
 - A stray `# %% [markdown]` glued to prose breaks the cell split: check the `.py` source and the `.ipynb` cell list after every edit.
+
+## M9 lessons (pysystemtrade integration, Stage B)
+- A notebook that reads a parity log must follow its final entries: re-read the log and the parity tests after the last fix round and align ids, layers (end to end, stage-isolated, chained) and classes.
+- Say what a check does not prove (the end-to-end layer compares only the vol; the chain stops at the buffered position) instead of calling it a full proof; do not claim what the log does not state.
+- Give exercises on one shared case with the settings stated, and make the planted difference something no naive answer can read off the output above.

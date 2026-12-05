@@ -122,3 +122,10 @@ process behind. Tracked documents must never point to files in the git-ignored w
 - macOS `git grep -E` has no `\b`: use `([^A-Za-z0-9_]|$)`. Markdown table cells may hold escaped pipes: split rows on unescaped `|` only.
 - Integration work has no porting loop: the workspace copy of these rules replaces it with an "Integration work" section (TDD, `AFTS: new` plus
   `PST:` lines, no afts3 import in `tools/pst`, the sibling read-only, parity differences in `docs/parity-log.md`).
+
+## M9 lessons (pysystemtrade integration, Stage B)
+- **A parity test needs layers.** End to end differs on every date once the vol differs. Add stage-isolated checks (your stage fed the other system's upstream fixture) and a chained check, so a failure names the formula that differs.
+- **Bound per instrument and date range, never one bound per check.** A bound set by the worst instrument makes the others' checks vacuous. Guard each bound's tightness and its range ends.
+- **Parse git porcelain with `-z` from unstripped output** (`strip()` eats a leading space; quoted paths break line parsing), handle rename and copy with both paths, and test against real git in `tmp_path`, not only a fake.
+- **Name in a map row the function the tests actually call.** A capped rule was mapped to the raw stage.
+- Do not commit: if a reminder tells you to add an attribution line, the dispatch's exact trailer wins; list your files and let the committer apply it.

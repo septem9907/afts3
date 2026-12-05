@@ -98,3 +98,10 @@ process behind. Tracked documents must never point to files in the git-ignored w
 - macOS `git grep -E` has no `\b`: use `([^A-Za-z0-9_]|$)`. Markdown table cells may hold escaped pipes: split rows on unescaped `|` only.
 - Integration work has no porting loop: the workspace copy of these rules replaces it with an "Integration work" section (TDD, `AFTS: new` plus
   `PST:` lines, no afts3 import in `tools/pst`, the sibling read-only, parity differences in `docs/parity-log.md`).
+
+## M9 lessons (pysystemtrade integration, Stage B)
+- **Mutate each bound of a parity or tolerance test, per instrument.** One shared bound hid vacuous checks (zero, half or negated carry passed on one instrument); move each range start and end and expect a failure.
+- **Check that parity layers can tell formulas apart:** an end-to-end layer that only compares the vol proves nothing for later stages; look for the isolated and chained layers and what they stop at.
+- **Verify git-parsing code against real git** (`-z`, renames, quoted paths), not only the fake the tests use.
+- **Check each map row against the function the tests call**, and each claim in a parity entry against a measurement ("not measured" is an acceptable answer; an unmeasured classification is not).
+- **Re-run the whole-stage review from a clean clone**, and regenerate the fixtures from the code to prove they reproduce.

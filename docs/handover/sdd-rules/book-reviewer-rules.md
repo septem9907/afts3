@@ -56,3 +56,8 @@ Output — begin directly with:
 - Check that `check_close` failure messages reveal neither the expected value nor, for arrays, which element is wrong or by how much.
 - Execute notebooks in scratch copies; re-executing after a fix round is required, and a stray cell marker or a stale sentence is a typical fix-round regression.
 - The book-hygiene test scans every notebook: do not run the full suite while a book writer works in the tree.
+
+## M9 lessons (pysystemtrade integration, Stage B)
+- Compare every PST id, range and number in a notebook with the final parity log and tests; a draft written before the last fix round names stale ids ("PST-005 to PST-015") and stale causes.
+- Attempt each exercise with the naive answer (a constant of 1.0, a copied table) and confirm the check fails it; check that one planted setting is actually excluded, not only one of several.
+- After a fix round re-execute the notebook: a stray `# ` can turn a bullet into a heading, and "two layers" survives when the text now has three.
