@@ -299,10 +299,14 @@ are never edited by hand, like golden masters.
 
 ### 5.4 Parity tests
 
-`tests/parity/test_parity_<case>.py` (marker `parity`, part of the default run, reading fixtures
-only): recompute each stage with AFTS3 on its own data and compare on common dates. Default
-tolerance rtol 1e-9, atol 1e-9 (as `tests/golden.py`); every wider tolerance or skipped stage names
-a `PST-` entry, and a guard test fails if a tolerance has no entry.
+`tests/parity/test_parity.py`, parametrised by case, with its tolerances in
+`tests/parity/tolerances.py` (marker `parity`, part of the default run, reading fixtures only):
+recompute each stage with AFTS3 on its own data and compare on common dates. Default tolerance
+rtol 1e-9, atol 1e-9 (as `tests/golden.py`); every wider tolerance or skipped stage names a `PST-`
+entry, and a guard test fails if a tolerance has no entry. Besides this end-to-end layer, a
+stage-isolated layer feeds AFTS3's own stage functions pysystemtrade's upstream stage, and a chained
+check runs the engine from the forecasts to the buffered position on pysystemtrade's price, vol
+and roll rule; the chained check is the end-to-end proof for the stages after the vol.
 
 ### 5.5 Parity log format
 

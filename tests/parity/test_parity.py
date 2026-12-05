@@ -2,23 +2,32 @@
 
 The fixtures ``tests/fixtures/parity/<case>/<instrument>/<stage>.parquet`` hold
 pysystemtrade's stage outputs for the parity cases, run on AFTS3's exported data
-(``tools/make_pst_parity.py``). Two layers compare AFTS3 with them:
+(``tools/make_pst_parity.py``). Three layers compare AFTS3 with them:
 
 - **End to end** (``test_parity[case-stage-instrument]``): each stage recomputed with
   AFTS3's public API on AFTS3's own ``ParquetRepository`` (``afts3_stages``), in the
-  fixture's units, compared on the dates both have.
+  fixture's units, compared on the dates both have. This is a smoke check: the vol
+  is bounded only to about 65 % relative (PST-005, PST-016), AFTS3's
+  percentage-return vol path is checked by the golden masters, not here, and every
+  later stage is skipped because the vol already differs on every date.
 - **Stage-isolated** (``test_stage_isolated[case-check-instrument]``): AFTS3's own
   stage function fed pysystemtrade's upstream output (a check named
   ``<stage>.from_<inputs>``), so that a formula difference shows even where the
   upstream stages already differ.
+- **Chained** (``<stage>.chain_from_pst_price_vol``, run by ``test_stage_isolated``):
+  the engine's ``compute_forecasts``, ``compute_positions`` and ``manage_positions``
+  on pysystemtrade's daily price, vol and roll rule, with the engine's own average
+  position (``prepare_inputs``) moved onto pysystemtrade's vol. It is the end-to-end
+  proof for the stages after the vol: the combined forecast is equal, the positions
+  differ only on PST-014's and PST-009's date ranges.
 
 A pair of values passes when ``|afts3 - pysystemtrade| <= atol + rtol *
-|pysystemtrade|`` with ``DEFAULT`` (1e-9, 1e-9) unless ``tolerances.TOLERANCES`` names
-a wider bound; ``SKIPPED`` stages are not compared; a date where exactly one side is
-NaN fails unless ``NAN_EQUALS_ZERO`` lets an exact 0 on the other side stand for it.
-Every tolerance, skip and NaN rule cites a ``PST-`` entry of ``docs/parity-log.md``
-(guarded below); every tolerance is used at least halfway by its worst date and covers
-only instruments that differ beyond ``DEFAULT``.
+|pysystemtrade|`` with ``DEFAULT`` (1e-9, 1e-9) unless a ``Tolerance`` of
+``tolerances.TOLERANCES`` covers that instrument and date; ``SKIPPED`` checks are not
+compared; a date where exactly one side is NaN fails unless ``NAN_EQUALS_ZERO`` pins it
+(an exact 0 on the other side, on exactly the pinned number of dates). Every
+tolerance, skip and NaN rule cites a ``PST-`` entry of ``docs/parity-log.md`` (guarded
+below), and every tolerance's own worst date uses more than half of it.
 """
 
 from __future__ import annotations
@@ -26,7 +35,7 @@ from __future__ import annotations
 import functools
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -49,12 +58,11 @@ from afts3.config.models import RuleSpec, StrategyConfig, load_config
 from afts3.data.parquet import ParquetRepository
 from afts3.forecasts.combine import combine_forecasts
 from afts3.forecasts.registry import RuleInputs, get_rule
-from afts3.forecasts.rules.carry import smoothed_carry
+from afts3.forecasts.rules.carry import annualised_carry, smoothed_carry
 from afts3.forecasts.rules.trend import ewmac
-from afts3.forecasts.scaling import CARRY_SCALAR, EWMAC_SCALARS, cap, get_fdm
+from afts3.forecasts.scaling import CARRY_SCALAR, EWMAC_SCALARS, cap
 from afts3.integrations.pysystemtrade import PINNED_COMMIT
 from afts3.integrations.pysystemtrade.pst_config import pst_system_config
-from afts3.risk.sizing import average_position
 from afts3.risk.volatility import VolEstimate, blended_vol
 from afts3.timeseries import align_to_index
 from afts3.trading.costs import historic_costs
@@ -63,6 +71,7 @@ from tests.parity.tolerances import (
     NAN_EQUALS_ZERO,
     SKIPPED,
     TOLERANCES,
+    NanRule,
     Tolerance,
 )
 from tests.traceability.test_parity_log import PARITY_LOG, parity_entries
@@ -71,6 +80,7 @@ pytestmark = pytest.mark.parity
 
 CASES = tuple(PARITY_CASES)
 PNL_COLUMNS = {"pnl": "net", "pnl_gross": "gross", "pnl_costs": "costs"}
+CHAIN = "chain_from_pst_price_vol"
 _PST_ID = re.compile(r"PST-\d{3}")
 _CITABLE = ("tolerated", "kept")  # resolutions under which a difference remains
 
@@ -220,6 +230,25 @@ def pst_daily_price(adjusted: pd.Series) -> pd.Series:
     return adjusted.resample("1B").last()
 
 
+def pst_kept_rolls(carry: pd.DataFrame | None) -> pd.DataFrame | None:
+    """AFTS3's carry table without the rows whose roll pysystemtrade does not use.
+
+    pysystemtrade leaves a roll out where it has no annualised value (no price, no
+    carry price, no contract, or equal contracts) and where it is zero
+    (``rawCarryData.raw_futures_roll`` sets a zero roll to NaN), and its smoothing
+    passes over those rows; AFTS3 forward-fills them (PST-013). Removing the rows
+    from AFTS3's input makes them NaN in ``vol_adjusted_carry`` too.
+
+    AFTS: new
+    PST: sysobjects.carry_data.rawCarryData
+    """
+    if carry is None:
+        return None
+    annual = annualised_carry(carry)
+    roll = carry["price"] - carry["carry"]
+    return carry[annual.notna() & np.isfinite(annual) & (roll != 0)]
+
+
 def pst_cost_deflator(price: pd.Series) -> pd.Series:
     """pysystemtrade's cost deflator for a business-day price (PST-010).
 
@@ -236,12 +265,16 @@ def pst_cost_deflator(price: pd.Series) -> pd.Series:
 
 @functools.cache
 def _pst_view(case: str, code: str) -> InstrumentInputs:
-    """AFTS3's inputs for ``code`` with pysystemtrade's daily price and vol.
+    """The engine's inputs for ``code`` with pysystemtrade's price, vol and rolls.
 
     The vol is a price-difference, daily ``VolEstimate`` (pysystemtrade's units); the
-    average position is AFTS3's ``average_position`` on it, on the business-day index.
+    carry table keeps only pysystemtrade's rolls (``pst_kept_rolls``). The average
+    position is the engine's own (``prepare_inputs``) moved onto pysystemtrade's vol:
+    times AFTS3's vol in price points it is the vol-free part (capital × IDM ×
+    weight × risk target over multiplier × FX × 16), which is forward-filled onto the
+    business days and divided by pysystemtrade's vol.
     """
-    config, item = _config(case), _afts3_run(case).inputs[code]
+    item = _afts3_run(case).inputs[code]
     price = pst_daily_price(item.adjusted)
     pst_vol = pst_stage(case, code, "vol")
     if not price.index.equals(pst_vol.index):
@@ -249,13 +282,16 @@ def _pst_view(case: str, code: str) -> InstrumentInputs:
             f"{case} {code}: the rebuilt daily price is not on vol's dates"
         )
     vol = VolEstimate(pst_vol, price, use_perc_returns=False, annualised=False)
-    fx = align_to_index(item.fx, price.index)
-    weight = config.instruments[code].weight
-    average = average_position(
-        config.capital, config.risk_target, config.idm, weight, fx, item.multiplier, vol
-    )
+    vol_free = item.average_position * item.vol.daily_price_terms()
+    average = align_to_index(vol_free, price.index) / pst_vol
     return replace(
-        item, adjusted=price, current=price, fx=fx, vol=vol, average_position=average
+        item,
+        adjusted=price,
+        current=price,
+        fx=align_to_index(item.fx, price.index),
+        vol=vol,
+        carry=pst_kept_rolls(item.carry),
+        average_position=average,
     )
 
 
@@ -267,8 +303,10 @@ def _isolated_vol(case: str, code: str) -> pd.Series:
     return vol.values  # noqa: PD011 (a VolEstimate, not a pandas ``.values``)
 
 
-def _isolated_raw(case: str, code: str, name: str) -> pd.Series:
+def _isolated_raw(case: str, code: str, name: str, source: str) -> pd.Series:
     view = _pst_view(case, code)
+    if source == "from_pst_vol":  # AFTS3's whole carry table (PST-013)
+        view = replace(view, carry=_afts3_run(case).inputs[code].carry)
     rule_inputs = RuleInputs(view.adjusted, view.current, view.vol, view.carry)
     return _raw_forecast(_spec(case, name), rule_inputs)
 
@@ -279,17 +317,13 @@ def _isolated_capped(case: str, code: str, name: str) -> pd.Series:
 
 
 def _isolated_combined(case: str, code: str) -> pd.Series:
-    config = _config(case)
-    forecasts = [pst_stage(case, code, f"forecast_{n}") for _, n in _variations(case)]
-    weights = None
-    if config.rules[0].weight is not None:
-        weights = [float(r.weight) for r in config.rules]  # type: ignore[arg-type]
-    fdm = (
-        get_fdm(len(config.rules), config.fdm_table)
-        if config.fdm == "auto"
-        else float(config.fdm)
-    )
-    return combine_forecasts(forecasts, weights, fdm)
+    # the formula alone: pysystemtrade's capped forecasts with the weights and FDM it
+    # was given; the engine's own choice of them is the chained check's
+    pst = _meta(case)["config"]["pysystemtrade"]
+    names = [name for _, name in _variations(case)]
+    forecasts = [pst_stage(case, code, f"forecast_{name}") for name in names]
+    weights = [float(pst["forecast_weights"][name]) for name in names]
+    return combine_forecasts(forecasts, weights, float(pst["forecast_div_multiplier"]))
 
 
 def _isolated_position(case: str, code: str) -> pd.Series:
@@ -306,6 +340,20 @@ def _isolated_buffered(case: str, code: str) -> pd.Series:
     ]
 
 
+@functools.cache
+def _chain(case: str, code: str) -> dict[str, pd.Series]:
+    """The engine from combined forecast to buffered position on ``_pst_view``."""
+    config, inputs = _config(case), {code: _pst_view(case, code)}
+    forecasts = compute_forecasts(config, inputs, build_universe(config, inputs))
+    positions = compute_positions(config, inputs, forecasts)
+    held = manage_positions(config, inputs, positions)
+    return {
+        "combined_forecast": forecasts[code],
+        "position": positions[code],
+        "buffered_position": held[code],
+    }
+
+
 def _isolated_gross(case: str, code: str) -> pd.Series:
     # AFTS3's own adjusted price: its differences over AFTS3's dates are the moves
     # pysystemtrade books after forward-filling its business-day price
@@ -316,6 +364,13 @@ def _isolated_gross(case: str, code: str) -> pd.Series:
         held, item.adjusted, item.fx, item.multiplier, _config(case).capital
     )
     return 100.0 * returns
+
+
+def _pst_deflator_vol(case: str, code: str) -> VolEstimate:
+    """pysystemtrade's cost deflator as a ``VolEstimate``: AFTS3's cost functions
+    divide it by its final value, which is 1 already."""
+    price = _pst_view(case, code).adjusted
+    return VolEstimate(pst_cost_deflator(price), price, False, False)
 
 
 def _costs(case: str, code: str, vol: VolEstimate) -> pd.Series:
@@ -333,18 +388,21 @@ def _isolated_costs(case: str, code: str) -> pd.Series:
 def _isolated_costs_pst_deflator(case: str, code: str) -> pd.Series:
     # pysystemtrade's deflator in place of AFTS3's (PST-010): what remains is the
     # trade AFTS3 charges (PST-011)
-    price = _pst_view(case, code).adjusted
-    deflator = VolEstimate(pst_cost_deflator(price), price, False, False)
-    return _costs(case, code, deflator)
+    return _costs(case, code, _pst_deflator_vol(case, code))
 
 
 def _isolated_net(case: str, code: str) -> pd.Series:
-    # AFTS3 books a return only on a date with a price; pysystemtrade also trades on
-    # business days without one and books the cost there (PST-007), which the
-    # costs checks compare
+    # the engine's compute_returns with pysystemtrade's deflator (PST-010), so that
+    # its costs are compared at the default tolerance (p1: PST-011). AFTS3 books a
+    # return only on a date with a price; pysystemtrade also trades on business days
+    # without one and books the cost there (PST-007), which the costs checks compare
     item = _afts3_run(case).inputs[code]
     view = replace(
-        _pst_view(case, code), adjusted=item.adjusted, current=item.current, fx=item.fx
+        _pst_view(case, code),
+        adjusted=item.adjusted,
+        current=item.current,
+        fx=item.fx,
+        vol=_pst_deflator_vol(case, code),
     )
     held = {code: pst_stage(case, code, "buffered_position")}
     returns = compute_returns(_config(case), {code: view}, held)[code]
@@ -352,55 +410,68 @@ def _isolated_net(case: str, code: str) -> pd.Series:
 
 
 def isolated_checks(case: str) -> list[str]:
-    """Names ``<stage>.from_<inputs>`` of the stage-isolated checks of a case.
+    """Names ``<stage>.from_<inputs>`` and ``<stage>.chain_from_pst_price_vol``.
 
     ``pst_price`` is pysystemtrade's daily price (``pst_daily_price``), ``pst_vol`` its
-    vol stage; the other inputs are the pysystemtrade stages named. AFTS3's own data
-    supplies what pysystemtrade has no stage for (carry table, FX, multiplier, cost).
+    vol stage, ``pst_rolls`` the carry rows it uses (``pst_kept_rolls``), and
+    ``pst_deflator`` its cost deflator (``pst_cost_deflator``); the other inputs are
+    the pysystemtrade stages named. AFTS3's own data supplies what pysystemtrade has
+    no stage for (carry table, FX, multiplier, cost, the engine's average position).
 
     AFTS: new
     """
     checks = ["vol.from_pst_price"]
     for spec, name in _variations(case):
-        source = "from_pst_price_vol" if spec.rule == "ewmac" else "from_pst_vol"
-        checks.append(f"forecast_raw_{name}.{source}")
+        if spec.rule == "ewmac":
+            checks.append(f"forecast_raw_{name}.from_pst_price_vol")
+        else:
+            checks.append(f"forecast_raw_{name}.from_pst_vol_pst_rolls")
+            checks.append(f"forecast_raw_{name}.from_pst_vol")
     checks += [f"forecast_{name}.from_pst_raw" for _, name in _variations(case)]
     checks += ["combined_forecast.from_pst_forecasts", "position.from_pst_combined_vol"]
     if _config(case).position_management.method == "buffering":
         checks.append("buffered_position.from_pst_position_vol")
+    checks += [f"{stage}.{CHAIN}" for stage in _chain_stages()]
     checks += [
         "pnl_gross.from_pst_buffered",
         "pnl_costs.from_pst_buffered_vol",
         "pnl_costs.from_pst_buffered_pst_deflator",
-        "pnl.from_pst_buffered_vol",
+        "pnl.from_pst_buffered_pst_deflator",
     ]
     return checks
 
 
+def _chain_stages() -> tuple[str, ...]:
+    return ("combined_forecast", "position", "buffered_position")
+
+
 def isolated_pair(case: str, check: str, code: str) -> tuple[pd.Series, pd.Series]:
-    """(AFTS3, pysystemtrade) series of a stage-isolated check.
+    """(AFTS3, pysystemtrade) series of a stage-isolated or chained check.
 
     AFTS: new
     """
     stage, source = check.split(".")
     expected = pst_stage(case, code, stage)
+    if source == CHAIN:
+        return _chain(case, code)[stage], expected
     if stage == "vol":
         return _isolated_vol(case, code), expected
     if stage.startswith("forecast_raw_"):
-        return _isolated_raw(case, code, stage.removeprefix("forecast_raw_")), expected
+        name = stage.removeprefix("forecast_raw_")
+        return _isolated_raw(case, code, name, source), expected
     if stage.startswith("forecast_"):
         return _isolated_capped(case, code, stage.removeprefix("forecast_")), expected
-    computed = {
+    if stage == "pnl_costs":
+        if source == "from_pst_buffered_pst_deflator":
+            return _isolated_costs_pst_deflator(case, code), expected
+        return _isolated_costs(case, code), expected
+    computed: dict[str, Callable[[str, str], pd.Series]] = {
         "combined_forecast": _isolated_combined,
         "position": _isolated_position,
         "buffered_position": _isolated_buffered,
         "pnl_gross": _isolated_gross,
         "pnl": _isolated_net,
     }
-    if stage == "pnl_costs":
-        if source == "from_pst_buffered_pst_deflator":
-            return _isolated_costs_pst_deflator(case, code), expected
-        return _isolated_costs(case, code), expected
     return computed[stage](case, code), expected
 
 
@@ -412,7 +483,52 @@ def end_to_end_pair(case: str, stage: str, code: str) -> tuple[pd.Series, pd.Ser
     return _afts3_run(case).stages[stage, code], pst_stage(case, code, stage)
 
 
+def _pair(case: str, check: str, code: str) -> tuple[pd.Series, pd.Series]:
+    if "." in check:
+        return isolated_pair(case, check, code)
+    return end_to_end_pair(case, check, code)
+
+
 # ---------------------------------------------------------------- comparison
+
+Bounds = tuple[np.ndarray, np.ndarray, np.ndarray]  # rtol, atol, tolerance index
+
+
+def _default_bounds(dates: pd.DatetimeIndex) -> Bounds:
+    n = len(dates)
+    return np.full(n, DEFAULT[0]), np.full(n, DEFAULT[1]), np.full(n, -1)
+
+
+def bounds_of(case: str, check: str, code: str) -> Callable[[pd.DatetimeIndex], Bounds]:
+    """Per-date (rtol, atol, index of the covering tolerance or -1) for a check.
+
+    A date that no tolerance of ``code`` covers keeps ``DEFAULT``; two tolerances
+    covering one date raise ``ValueError``.
+
+    AFTS: new
+    """
+    tolerances = TOLERANCES.get((case, check), ())
+
+    def bounds(dates: pd.DatetimeIndex) -> Bounds:
+        rtol, atol, owner = _default_bounds(dates)
+        for index, tolerance in enumerate(tolerances):
+            if tolerance.instrument != code:
+                continue
+            covered = np.ones(len(dates), dtype=bool)
+            if tolerance.start is not None:
+                covered &= dates >= pd.Timestamp(tolerance.start)
+            if tolerance.end is not None:
+                covered &= dates <= pd.Timestamp(tolerance.end)
+            if (owner[covered] >= 0).any():
+                raise ValueError(f"{case} {check} {code}: tolerances overlap")
+            rtol[covered], atol[covered], owner[covered] = (
+                tolerance.rtol,
+                tolerance.atol,
+                index,
+            )
+        return rtol, atol, owner
+
+    return bounds
 
 
 @dataclass(frozen=True)
@@ -421,29 +537,29 @@ class Comparison:
 
     ``common`` counts dates in both indexes; ``compared`` those where both values
     are not NaN; ``nan_as_zero`` dates where one side is NaN and the other exactly 0;
-    ``nan_mismatch`` the other dates where exactly one side is NaN (``nan_as_zero``
-    dates count here too unless the rule allows them). ``usage`` is the largest
-    ``|a - b| / (atol + rtol * |b|)`` over the compared dates (above 1 fails), at
-    ``worst``; ``max_abs`` the largest absolute difference.
+    ``nan_other`` dates where one side is NaN and the other a value other than 0.
+    ``usage`` is the largest ``|a - b| / (atol + rtol * |b|)`` over the compared dates
+    (above 1 fails), at ``worst``; ``usage_by_tolerance`` the same over each covering
+    tolerance's own dates (index into the check's tolerances); ``max_abs`` the largest
+    absolute difference.
     """
 
     rows: int
     common: int
     compared: int
     nan_as_zero: int
-    nan_mismatch: int
-    first_mismatch: str | None
+    nan_other: int
+    first_nan_other: str | None
     max_abs: float
     usage: float
     worst: str | None
+    usage_by_tolerance: tuple[tuple[int, float], ...]
 
 
 def compare(
     actual: pd.Series,
     expected: pd.Series,
-    rtol: float,
-    atol: float,
-    nan_equals_zero: bool = False,
+    bounds: Callable[[pd.DatetimeIndex], Bounds] = _default_bounds,
 ) -> Comparison:
     """Compare ``actual`` (AFTS3) with ``expected`` (pysystemtrade) on common dates.
 
@@ -455,65 +571,62 @@ def compare(
     a_nan, b_nan = np.isnan(a), np.isnan(b)
     one_sided = a_nan ^ b_nan
     zero = one_sided & (np.where(a_nan, b, a) == 0)
-    allowed = zero if nan_equals_zero else np.zeros_like(zero)
-    mismatch = one_sided & ~allowed
+    other = one_sided & ~zero
     both = ~a_nan & ~b_nan
+    rtol, atol, owner = (x[both] for x in bounds(dates))
     diff = np.abs(a[both] - b[both])
     bound = atol + rtol * np.abs(b[both])
     with np.errstate(divide="ignore", invalid="ignore"):
         ratio = np.where(diff == 0, 0.0, diff / bound)
     worst = int(np.argmax(ratio)) if ratio.size else None
+    by_tolerance = tuple(
+        (int(i), float(ratio[owner == i].max())) for i in np.unique(owner[owner >= 0])
+    )
     return Comparison(
         rows=len(expected),
         common=len(dates),
         compared=int(both.sum()),
         nan_as_zero=int(zero.sum()),
-        nan_mismatch=int(mismatch.sum()),
-        first_mismatch=str(dates[mismatch][0].date()) if mismatch.any() else None,
+        nan_other=int(other.sum()),
+        first_nan_other=str(dates[other][0].date()) if other.any() else None,
         max_abs=float(diff.max()) if diff.size else 0.0,
         usage=float(ratio.max()) if ratio.size else 0.0,
         worst=None if worst is None else str(dates[both][worst].date()),
+        usage_by_tolerance=by_tolerance,
     )
-
-
-def _applies(case: str, check: str, code: str) -> Tolerance | None:
-    """The tolerance of a check for one instrument, or None for ``DEFAULT``."""
-    tolerance = TOLERANCES.get((case, check))
-    if tolerance is None or (
-        tolerance.instruments and code not in tolerance.instruments
-    ):
-        return None
-    return tolerance
-
-
-def _tolerance(case: str, check: str, code: str) -> tuple[float, float]:
-    tolerance = _applies(case, check, code)
-    return DEFAULT if tolerance is None else (tolerance.rtol, tolerance.atol)
 
 
 @functools.cache
 def _comparison(case: str, check: str, code: str) -> Comparison:
     actual, expected = _pair(case, check, code)
-    rtol, atol = _tolerance(case, check, code)
-    return compare(actual, expected, rtol, atol, (case, check) in NAN_EQUALS_ZERO)
+    return compare(actual, expected, bounds_of(case, check, code))
+
+
+def _pinned_nan_as_zero(case: str, check: str, code: str) -> int:
+    rule = NAN_EQUALS_ZERO.get((case, check))
+    return 0 if rule is None else rule.counts.get(code, 0)
 
 
 def _assert_parity(case: str, check: str, code: str) -> None:
     result = _comparison(case, check, code)
-    rtol, atol = _tolerance(case, check, code)
-    tolerance = _applies(case, check, code)
-    cited = "none" if tolerance is None else tolerance.pst_id
-    where = f"{case} {check} {code} (rtol {rtol:g}, atol {atol:g}, entry {cited})"
+    cited = [
+        t.pst_id for t in TOLERANCES.get((case, check), ()) if t.instrument == code
+    ]
+    where = f"{case} {check} {code} (tolerances: {cited or 'default'})"
     # not vacuous: most of pysystemtrade's rows are compared
     assert result.common >= 0.9 * result.rows, f"{where}: {result}"
     assert result.compared >= 0.9 * result.common, f"{where}: {result}"
-    assert result.nan_mismatch == 0, (
-        f"{where}: {result.nan_mismatch} dates with NaN on one side only, first "
-        f"{result.first_mismatch}"
+    assert result.nan_other == 0, (
+        f"{where}: {result.nan_other} dates with NaN on one side and a value other "
+        f"than 0 on the other, first {result.first_nan_other}"
     )
+    pinned = _pinned_nan_as_zero(case, check, code)
+    assert (
+        result.nan_as_zero == pinned
+    ), f"{where}: {result.nan_as_zero} dates with NaN against 0, {pinned} pinned"
     assert result.usage <= 1.0, (
-        f"{where}: largest difference {result.max_abs:.6g} on {result.worst} is "
-        f"{result.usage:.4g} times the tolerance"
+        f"{where}: largest difference {result.max_abs:.6g}; on {result.worst} the "
+        f"difference is {result.usage:.4g} times the bound"
     )
 
 
@@ -589,27 +702,53 @@ def test_afts3_stages_frames(case):
         assert frame.notna().any().all()
 
 
+@pytest.mark.parametrize("case", CASES)
+def test_pst_view_keeps_the_engines_average_position(case):
+    # moved onto pysystemtrade's vol, the engine's average position is unchanged
+    # where the two vols agree: on AFTS3's own vol it gives back prepare_inputs'
+    for code in _instruments(case):
+        item = _afts3_run(case).inputs[code]
+        view = _pst_view(case, code)
+        vol_free = view.average_position * view.vol.daily_price_terms()
+        back = align_to_index(vol_free, item.adjusted.index) / (
+            item.vol.daily_price_terms()
+        )
+        pd.testing.assert_series_equal(
+            back, item.average_position, check_names=False, rtol=1e-12
+        )
+
+
 # ------------------------------------------------------------------- guards
 
+Rule = Tolerance | tuple[Tolerance, ...] | NanRule | str
 
-def uncited(rules: Mapping[tuple[str, str], Tolerance | str], text: str) -> list[str]:
+
+def _cited(rule: Rule) -> list[str]:
+    if isinstance(rule, tuple):
+        return [t.pst_id for t in rule]
+    if isinstance(rule, Tolerance | NanRule):
+        return [rule.pst_id]
+    return [rule]
+
+
+def uncited(rules: Mapping[tuple[str, str], Rule], text: str) -> list[str]:
     """Rules whose ``PST-`` id is not a tolerated or kept entry of the parity log.
 
-    ``rules`` maps a ``(case, check)`` key to a ``Tolerance`` or a ``PST-`` id;
-    ``text`` is the parity log.
+    ``rules`` maps a ``(case, check)`` key to tolerances, a ``NanRule`` or a ``PST-``
+    id; ``text`` is the parity log.
 
     AFTS: new
     """
     entries = parity_entries(text)
     problems = []
     for key, rule in rules.items():
-        pst_id = rule.pst_id if isinstance(rule, Tolerance) else rule
-        if not _PST_ID.fullmatch(str(pst_id)):
-            problems.append(f"{key}: {pst_id!r} is not a PST-NNN id")
-        elif pst_id not in entries:
-            problems.append(f"{key}: {pst_id} is not an entry of the parity log")
-        elif not entries[pst_id].get("Resolution", "").startswith(_CITABLE):
-            problems.append(f"{key}: {pst_id} is not tolerated or kept")
+        for pst_id in _cited(rule):
+            if not _PST_ID.fullmatch(str(pst_id)):
+                problems.append(f"{key}: {pst_id!r} is not a PST-NNN id")
+            elif pst_id not in entries:
+                problems.append(f"{key}: {pst_id} is not an entry of the parity log")
+            elif not entries[pst_id].get("Resolution", "").startswith(_CITABLE):
+                problems.append(f"{key}: {pst_id} is not tolerated or kept")
     return problems
 
 
@@ -637,12 +776,20 @@ def test_every_skip_cites_a_parity_entry():
 def test_tolerance_guard_detects_unknown_id():
     text = PARITY_LOG.read_text()
     tolerance_key, skip_key = next(iter(TOLERANCES)), next(iter(SKIPPED))
-    unknown = {**TOLERANCES, tolerance_key: Tolerance(1.0, 1.0, "PST-999")}
+    first, *rest = TOLERANCES[tolerance_key]
+    unknown = {
+        **TOLERANCES,
+        tolerance_key: (replace(first, pst_id="PST-999"), *rest),
+    }
     assert uncited(unknown, text) == [
         f"{tolerance_key}: PST-999 is not an entry of the parity log"
     ]
     assert uncited({**SKIPPED, skip_key: "PST-999"}, text) == [
         f"{skip_key}: PST-999 is not an entry of the parity log"
+    ]
+    nan_key = next(iter(NAN_EQUALS_ZERO))
+    assert uncited({nan_key: NanRule("PST-999", {})}, text) == [
+        f"{nan_key}: PST-999 is not an entry of the parity log"
     ]
     assert uncited({skip_key: "PST-5"}, text) == [
         f"{skip_key}: 'PST-5' is not a PST-NNN id"
@@ -658,43 +805,39 @@ def test_tolerance_keys_name_checks():
     for rules in (TOLERANCES, SKIPPED, NAN_EQUALS_ZERO):
         assert set(rules) <= known, sorted(set(rules) - known)
     assert not set(TOLERANCES) & set(SKIPPED)
-    for key, tolerance in TOLERANCES.items():
-        assert (tolerance.rtol, tolerance.atol) != DEFAULT, key
-        assert tolerance.rtol >= DEFAULT[0] or tolerance.atol >= DEFAULT[1], key
-        assert set(tolerance.instruments) <= set(_instruments(key[0])), key
+    for key, tolerances in TOLERANCES.items():
+        assert tolerances, key
+        for tolerance in tolerances:
+            assert tolerance.instrument in _instruments(key[0]), (key, tolerance)
+            assert (tolerance.rtol, tolerance.atol) != DEFAULT, (key, tolerance)
+            if tolerance.start is not None and tolerance.end is not None:
+                assert tolerance.start <= tolerance.end, (key, tolerance)
+        for code in _instruments(key[0]):  # raises if two tolerances overlap
+            bounds_of(*key, code)(pd.bdate_range("1980-01-01", "2030-12-31"))
+    for key, rule in NAN_EQUALS_ZERO.items():
+        assert set(rule.counts) <= set(_instruments(key[0])), key
+        assert all(count > 0 for count in rule.counts.values()), key
 
 
-@pytest.mark.parametrize("key", sorted(TOLERANCES), ids="-".join)
-def test_tolerance_is_not_wider_than_needed(key):
-    # the worst date of the check (over the instruments it covers) uses at least
+TOLERANCE_IDS = [
+    (key, index)
+    for key, tolerances in sorted(TOLERANCES.items())
+    for index in range(len(tolerances))
+]
+
+
+@pytest.mark.parametrize(
+    ("key", "index"),
+    TOLERANCE_IDS,
+    ids=[f"{'-'.join(k)}-{TOLERANCES[k][i].instrument}-{i}" for k, i in TOLERANCE_IDS],
+)
+def test_tolerance_is_not_wider_than_needed(key, index):
+    # each tolerance's own worst date (its instrument, its range) uses more than
     # half of it
-    case, check = key
-    codes = TOLERANCES[key].instruments or _instruments(case)
-    usage = max(_comparison(case, check, code).usage for code in codes)
-    assert 0.5 < usage <= 1.0, f"{key}: worst date uses {usage:.3g} of the tolerance"
-
-
-def _pair(case: str, check: str, code: str) -> tuple[pd.Series, pd.Series]:
-    if "." in check:
-        return isolated_pair(case, check, code)
-    return end_to_end_pair(case, check, code)
-
-
-@pytest.mark.parametrize("key", sorted(TOLERANCES), ids="-".join)
-def test_tolerance_covers_only_instruments_that_need_it(key):
-    # an instrument equal within the default tolerance must keep it: list the others
-    # in Tolerance.instruments
-    case, check = key
-    codes = TOLERANCES[key].instruments or _instruments(case)
-    equal = [c for c in codes if compare(*_pair(case, check, c), *DEFAULT).usage <= 1]
-    assert equal == [], f"{key} need not cover {equal}"
-
-
-@pytest.mark.parametrize("key", sorted(NAN_EQUALS_ZERO), ids="-".join)
-def test_nan_equals_zero_rule_is_used(key):
-    case, check = key
-    used = sum(_comparison(case, check, c).nan_as_zero for c in _instruments(case))
-    assert used > 0, f"{key}: no date has NaN against 0; remove the rule"
+    tolerance = TOLERANCES[key][index]
+    usage = dict(_comparison(*key, tolerance.instrument).usage_by_tolerance)
+    used = usage.get(index, 0.0)
+    assert 0.5 < used <= 1.0, f"{key} {tolerance}: worst date uses {used:.3g} of it"
 
 
 @pytest.mark.parametrize("key", sorted(SKIPPED), ids="-".join)
@@ -702,5 +845,5 @@ def test_skipped_check_still_differs(key):
     # a skip that the default tolerance would pass is stale
     case, check = key
     pairs = (_pair(case, check, code) for code in _instruments(case))
-    usage = max(compare(a, b, *DEFAULT).usage for a, b in pairs)
+    usage = max(compare(a, b).usage for a, b in pairs)
     assert usage > 1.0, f"{key} is equal within the default tolerance; remove the skip"
