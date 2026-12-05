@@ -1,0 +1,35 @@
+{
+  "delayfill": false,
+  "instrument": "SP500_micro",
+  "roundpositions": false,
+  "stages": {
+    "buffered_position": {
+      "method": "systems.accounts.account_buffering_system.accountBufferingSystemLevel.get_buffered_position",
+      "units": "contracts held (whole contracts when roundpositions)"
+    },
+    "combined_forecast": {
+      "method": "systems.forecast_combine.ForecastCombine.get_combined_forecast",
+      "units": "forecast: weighted sum of the capped forecasts times the FDM, clipped to [forecast_floor, forecast_cap]"
+    },
+    "forecast_<rule>": {
+      "method": "systems.forecast_scale_cap.ForecastScaleCap.get_capped_forecast",
+      "units": "forecast: raw times the forecast scalar, clipped to [forecast_floor, forecast_cap]; average absolute value 10"
+    },
+    "forecast_raw_<rule>": {
+      "method": "systems.forecasting.Rules.get_raw_forecast",
+      "units": "forecast before the forecast scalar (ewmac: fast minus slow EWMA over vol; carry: smoothed raw carry, annualised roll over annualised vol)"
+    },
+    "pnl": {
+      "method": "systems.accounts.account_instruments.accountInstruments.pandl_for_instrument",
+      "units": "percent of notional_trading_capital per business day (1.0 = 1 %): columns gross, costs (negative), net = gross + costs (accountCurve.percent of the gross, costs and net curves)"
+    },
+    "position": {
+      "method": "systems.portfolio.Portfolios.get_notional_position",
+      "units": "contracts, unrounded: subsystem position times instrument weight times IDM, before buffering"
+    },
+    "vol": {
+      "method": "systems.rawdata.RawData.daily_returns_volatility",
+      "units": "price points per day: the standard deviation of daily differences of the adjusted price (business-day index)"
+    }
+  }
+}

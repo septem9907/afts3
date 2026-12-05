@@ -37,9 +37,24 @@ def pst_paths(map_text: str) -> list[str]:
     return paths
 
 
+_PST_LINE = re.compile(r"^[ \t]*(PST:.*?)[ \t]*$", re.M)
+_DOTTED_PATH = re.compile(r"PST:[ \t]*([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)+)")
+
+
 def docstring_pst_lines(source: str) -> list[str]:
-    """The dotted paths of docstring lines that start with ``PST:``."""
-    return re.findall(r"^\s*PST:[ \t]*(\S+)[ \t]*$", source, re.M)
+    """The dotted paths of well-formed docstring lines ``PST: pkg.module.Name``."""
+    found = (_DOTTED_PATH.fullmatch(line) for line in _PST_LINE.findall(source))
+    return [match.group(1) for match in found if match]
+
+
+def malformed_pst_lines(source: str) -> list[str]:
+    """Docstring lines starting with ``PST:`` that are not exactly one dotted path.
+
+    AFTS: new
+    """
+    return [
+        line for line in _PST_LINE.findall(source) if not _DOTTED_PATH.fullmatch(line)
+    ]
 
 
 def _undocumented(sources: dict[str, str], map_text: str) -> list[str]:
@@ -65,7 +80,9 @@ def path_missing_at_pin(path: str, root: Path, pin: str, git: GitFn) -> str | No
         file, key = path.split(":", 1)
         if not git(root, ["cat-file", "-e", f"{pin}:{file}"]):
             return f"{path}: file {file} not at {pin[:8]}"
-        pattern = rf"^\s*{re.escape(key)}:"
+        # [ \t], not \s: git's POSIX regex on macOS has no \s, so an indented key
+        # would never match
+        pattern = rf"^[ \t]*{re.escape(key)}:"
         if not git(root, ["grep", "-qE", pattern, pin, "--", file]):
             return f"{path}: key {key} not in {file}"
         return None
@@ -110,6 +127,38 @@ def test_pst_docstring_lines_are_in_map():
     sources = {str(p.relative_to(REPO_ROOT)): p.read_text() for p in SRC.rglob("*.py")}
     assert sum(len(docstring_pst_lines(s)) for s in sources.values()) >= 6
     assert _undocumented(sources, MAP.read_text()) == []
+
+
+def test_pst_docstring_lines_are_one_dotted_path():
+    sources = {str(p.relative_to(REPO_ROOT)): p.read_text() for p in SRC.rglob("*.py")}
+    assert sum(len(docstring_pst_lines(s)) for s in sources.values()) >= 6
+    bad = {name: malformed_pst_lines(s) for name, s in sources.items()}
+    assert {name: lines for name, lines in bad.items() if lines} == {}
+
+
+def test_malformed_pst_lines_are_detected():
+    source = (
+        '    """x.\n\n    AFTS: new\n'
+        "    PST: a.b.Known\n"
+        "    PST: a.b.Known trailing text\n"
+        "    PST:\n"
+        "    PST: path/file.yaml:key\n"
+        "    PST: a.b.C, d.e.F\n"
+        "    PST: nodots\n"
+        "    PST: a.b.C.\n"
+        '    """\n'
+        "TOOLS_PST: Path = ROOT / 'tools'\n"
+        "# PST: a comment is not a docstring line\n"
+    )
+    assert malformed_pst_lines(source) == [
+        "PST: a.b.Known trailing text",
+        "PST:",
+        "PST: path/file.yaml:key",
+        "PST: a.b.C, d.e.F",
+        "PST: nodots",
+        "PST: a.b.C.",
+    ]
+    assert docstring_pst_lines(source) == ["a.b.Known"]
 
 
 def test_docstring_check_detects_missing():
@@ -174,3 +223,22 @@ def test_map_path_check_detects_missing():
     assert any(p.startswith("d/e.cvs: file not at") for p in problems)
     assert "f/g.yaml:kee: key kee not in f/g.yaml" in problems
     assert any(p.startswith("f/h.yaml:key: file f/h.yaml") for p in problems)
+
+
+def test_yaml_key_check_finds_an_indented_key_with_real_git(tmp_path):
+    # the fake git above uses Python's re; the real check runs git's own regex,
+    # which on macOS has no \s
+    def git(*args):
+        subprocess.run(
+            ["git", "-C", str(tmp_path), *args], check=True, capture_output=True
+        )
+
+    git("init", "-q")
+    (tmp_path / "f.yaml").write_text("top: 1\nouter:\n  inner_key: 2\n")
+    git("add", "f.yaml")
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "f")
+    assert path_missing_at_pin("f.yaml:top", tmp_path, "HEAD", _git_ok) is None
+    assert path_missing_at_pin("f.yaml:inner_key", tmp_path, "HEAD", _git_ok) is None
+    assert path_missing_at_pin("f.yaml:nokey", tmp_path, "HEAD", _git_ok) == (
+        "f.yaml:nokey: key nokey not in f.yaml"
+    )

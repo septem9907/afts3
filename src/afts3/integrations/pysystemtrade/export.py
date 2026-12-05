@@ -43,6 +43,7 @@ def export_csv(
     *,
     currencies: Sequence[str] = (),
     costs: Mapping[str, float] | None = None,
+    skip_rows_without_contracts: bool = False,
 ) -> list[Path]:
     """Write ``codes`` (and their FX) under ``dest`` in pysystemtrade's CSV layout.
 
@@ -50,9 +51,15 @@ def export_csv(
     instruments' non-USD currencies plus ``currencies``) and ``csvconfig``
     (``instrumentconfig.csv``, ``spreadcosts.csv``). ``SpreadCost`` is
     ``cost_per_contract / multiplier``, so pysystemtrade's cost per contract equals
-    AFTS3's whole cost; ``costs`` overrides the catalogue. Raises ``ValueError``
-    naming the instrument that has no cost, or several series (``VIX``), and writes
-    nothing in that case. Returns the files written.
+    AFTS3's whole cost; ``costs`` overrides the catalogue. Multiple prices keep
+    every carry row, a missing contract id written as ``""``; with
+    ``skip_rows_without_contracts`` the rows without a price or carry contract are
+    left out, because pysystemtrade's carry
+    (``sysobjects.carry_data.rawCarryData``) reads contract ids as floats and fails
+    on ``""`` (such rows hold no price or carry; one that does raises). Raises
+    ``ValueError`` naming the instrument that has no cost, or several series
+    (``VIX``), or a skipped row with a price, and writes nothing in that case.
+    Returns the files written.
 
     AFTS: new
     PST: sysdata.csv.csv_adjusted_prices.csvFuturesAdjustedPricesData
@@ -70,15 +77,16 @@ def export_csv(
         | {c.upper() for c in currencies if c.upper() != "USD"}
     )
 
+    multiples = {
+        code: _multiple_prices(repo, code, skip_rows_without_contracts)
+        for code in instruments
+    }
     written: list[Path] = []
     for code in instruments:
         adjusted = repo.daily_prices(code)["adjusted"].rename("price")
         written.append(_write(adjusted, dest / "adjusted_prices_csv" / f"{code}.csv"))
         written.append(
-            _write(
-                _multiple_prices(repo, code),
-                dest / "multiple_prices_csv" / f"{code}.csv",
-            )
+            _write(multiples[code], dest / "multiple_prices_csv" / f"{code}.csv")
         )
     for currency in fx_codes:
         rate = repo.fx_rate(currency).rename("PRICE")
@@ -119,8 +127,12 @@ def export_csv(
     return written
 
 
-def _multiple_prices(repo: MarketDataRepository, code: str) -> pd.DataFrame:
+def _multiple_prices(
+    repo: MarketDataRepository, code: str, skip_rows_without_contracts: bool
+) -> pd.DataFrame:
     carry = repo.carry(code)
+    if skip_rows_without_contracts:
+        carry = _rows_with_contracts(carry, code)
     out = pd.DataFrame(index=carry.index)
     for column in MULTIPLE_COLUMNS:
         name = column.lower()
@@ -135,6 +147,19 @@ def _multiple_prices(repo: MarketDataRepository, code: str) -> pd.DataFrame:
         else:
             out[column] = carry[name]
     return out
+
+
+def _rows_with_contracts(carry: pd.DataFrame, code: str) -> pd.DataFrame:
+    """The carry rows with both contract ids; a dropped row must hold no value."""
+    missing = carry["price_contract"].isna() | carry["carry_contract"].isna()
+    valued = missing & (carry["price"].notna() | carry["carry"].notna())
+    if valued.any():
+        day = carry.index[valued.to_numpy()][0]
+        raise ValueError(
+            f"{code}: the carry row of {day:%Y-%m-%d} has a price or carry but no "
+            "price or carry contract; it cannot be left out"
+        )
+    return carry.loc[~missing.to_numpy()]
 
 
 def _write(data: pd.Series | pd.DataFrame, path: Path) -> Path:

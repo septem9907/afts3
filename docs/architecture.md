@@ -64,7 +64,8 @@ integrations/     pysystemtrade/ (PINNED_COMMIT, pst_root; the bridge to the sib
                   runner.py runs the sibling's Python and checks the pin; formats.py store
                   names and the daily-day rule; store.py write_store (Parquet store);
                   repository.py PstParquetRepository (reads a store); export.py export_csv
-                  (pysystemtrade's CSV layout)
+                  (pysystemtrade's CSV layout); pst_config.py pst_system_config (a
+                  pysystemtrade config with a strategy config's values, for parity)
 cli.py            the afts3 command
 ```
 
@@ -152,7 +153,9 @@ tests/unit/          unit tests by source module
 tests/integration/   CLI smoke test
 tests/regression/    every recipe against golden masters (pytest -m regression)
 tests/traceability/  layering, chapter map, docstrings, repository hygiene, these docs
-tests/fixtures/      golden/<id>/ (never edited by hand; tools/make_golden.py), csv/
+tests/fixtures/      golden/<id>/ (never edited by hand; tools/make_golden.py), csv/,
+                     parity/<case>/<instrument>/ (pysystemtrade's stages, never edited by
+                     hand; tools/make_pst_parity.py runs tools/pst/run_case.py in the sibling)
 book/                notebooks executed with pytest --nbmake book book/solutions
 ```
 

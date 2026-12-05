@@ -1,0 +1,289 @@
+{
+  "afts3_commit": "184464f78b56793c3033816957a7f780458e671d",
+  "afts3_dirty": true,
+  "case": "p2-ch11",
+  "config": {
+    "afts3": {
+      "afts_chapter": 11,
+      "asset_classes": {},
+      "capital": 2000000.0,
+      "costs_enabled": true,
+      "fdm": "auto",
+      "fdm_table": "combined",
+      "forecast_mode": "rules",
+      "idm": 1.5,
+      "instruments": {
+        "GAS_US": {
+          "cost_per_contract": null,
+          "multiplier": null,
+          "weight": 0.5
+        },
+        "SP500_micro": {
+          "cost_per_contract": null,
+          "multiplier": null,
+          "weight": 0.5
+        }
+      },
+      "name": "ch11_trend_and_carry",
+      "original": "chapter11.py",
+      "position_management": {
+        "buffer_fraction": 0.1,
+        "cost_multiplier": 0.0,
+        "method": "buffering",
+        "tracking_error_buffer": 0.0
+      },
+      "risk_target": 0.2,
+      "round_positions": false,
+      "rules": [
+        {
+          "rule": "carry",
+          "span": 5,
+          "weight": null
+        },
+        {
+          "rule": "carry",
+          "span": 20,
+          "weight": null
+        },
+        {
+          "rule": "carry",
+          "span": 60,
+          "weight": null
+        },
+        {
+          "rule": "carry",
+          "span": 120,
+          "weight": null
+        },
+        {
+          "fast_span": 16,
+          "rule": "ewmac",
+          "weight": null
+        },
+        {
+          "fast_span": 32,
+          "rule": "ewmac",
+          "weight": null
+        },
+        {
+          "fast_span": 64,
+          "rule": "ewmac",
+          "weight": null
+        }
+      ],
+      "synthetic": {},
+      "vol": {
+        "annualise": true,
+        "long_run_weight": 0.3,
+        "long_run_years": 10,
+        "span": 32,
+        "use_perc_returns": true
+      }
+    },
+    "path": "examples/configs/ch11_trend_and_carry.yaml",
+    "pysystemtrade": {
+      "average_absolute_forecast": 10.0,
+      "base_currency": "USD",
+      "buffer_method": "forecast",
+      "buffer_size": 0.1,
+      "buffer_trade_to_edge": true,
+      "capital_multiplier": {
+        "func": "syscore.capital.fixed_capital"
+      },
+      "forecast_cap": 20.0,
+      "forecast_div_multiplier": 1.29,
+      "forecast_floor": -20.0,
+      "forecast_post_ceiling_cost_SR": 999,
+      "forecast_scalars": {
+        "carry120": 30.0,
+        "carry20": 30.0,
+        "carry5": 30.0,
+        "carry60": 30.0,
+        "ewmac16_64": 4.1,
+        "ewmac32_128": 2.79,
+        "ewmac64_256": 1.91
+      },
+      "forecast_weight_ewma_span": 1,
+      "forecast_weights": {
+        "carry120": 0.14285714285714285,
+        "carry20": 0.14285714285714285,
+        "carry5": 0.14285714285714285,
+        "carry60": 0.14285714285714285,
+        "ewmac16_64": 0.14285714285714285,
+        "ewmac32_128": 0.14285714285714285,
+        "ewmac64_256": 0.14285714285714285
+      },
+      "instrument_div_multiplier": 1.5,
+      "instrument_weight_ewma_span": 1,
+      "instrument_weights": {
+        "GAS_US": 0.5,
+        "SP500_micro": 0.5
+      },
+      "long_only_instruments": [],
+      "multiply_roll_costs_by": 0.0,
+      "notional_trading_capital": 2000000.0,
+      "percentage_vol_target": 20.0,
+      "start_date": "1900-01-01",
+      "trading_rules": {
+        "carry120": {
+          "data": [
+            "rawdata.raw_carry"
+          ],
+          "function": "systems.provided.rules.carry.carry",
+          "other_args": {
+            "smooth_days": 59.5
+          }
+        },
+        "carry20": {
+          "data": [
+            "rawdata.raw_carry"
+          ],
+          "function": "systems.provided.rules.carry.carry",
+          "other_args": {
+            "smooth_days": 9.5
+          }
+        },
+        "carry5": {
+          "data": [
+            "rawdata.raw_carry"
+          ],
+          "function": "systems.provided.rules.carry.carry",
+          "other_args": {
+            "smooth_days": 2.0
+          }
+        },
+        "carry60": {
+          "data": [
+            "rawdata.raw_carry"
+          ],
+          "function": "systems.provided.rules.carry.carry",
+          "other_args": {
+            "smooth_days": 29.5
+          }
+        },
+        "ewmac16_64": {
+          "data": [
+            "rawdata.get_daily_prices",
+            "rawdata.daily_returns_volatility"
+          ],
+          "function": "systems.provided.rules.ewmac.ewmac",
+          "other_args": {
+            "Lfast": 16,
+            "Lslow": 64
+          }
+        },
+        "ewmac32_128": {
+          "data": [
+            "rawdata.get_daily_prices",
+            "rawdata.daily_returns_volatility"
+          ],
+          "function": "systems.provided.rules.ewmac.ewmac",
+          "other_args": {
+            "Lfast": 32,
+            "Lslow": 128
+          }
+        },
+        "ewmac64_256": {
+          "data": [
+            "rawdata.get_daily_prices",
+            "rawdata.daily_returns_volatility"
+          ],
+          "function": "systems.provided.rules.ewmac.ewmac",
+          "other_args": {
+            "Lfast": 64,
+            "Lslow": 256
+          }
+        }
+      },
+      "use_SR_costs": false,
+      "use_forecast_div_mult_estimates": false,
+      "use_forecast_scale_estimates": false,
+      "use_forecast_weight_estimates": false,
+      "use_instrument_div_mult_estimates": false,
+      "use_instrument_weight_estimates": false,
+      "vol_normalise_currency_costs": true,
+      "volatility_calculation": {
+        "backfill": false,
+        "days": 32,
+        "func": "sysquant.estimators.vol.mixed_vol_calc",
+        "min_periods": 0,
+        "multiplier_to_get_daily_vol": 1.0,
+        "name_returns_attr_in_rawdata": "daily_returns",
+        "proportion_of_slow_vol": 0.3,
+        "slow_vol_years": 10,
+        "vol_abs_min": 0.0
+      }
+    },
+    "run_options": {
+      "delayfill": false,
+      "roundpositions": true
+    }
+  },
+  "created_utc": "2026-12-05T00:50:25Z",
+  "driver_versions": {
+    "pandas": "2.3.3",
+    "python": "3.12.11"
+  },
+  "export_rules": {
+    "costs": {},
+    "files": [
+      "adjusted_prices_csv/GAS_US.csv",
+      "adjusted_prices_csv/SP500_micro.csv",
+      "csvconfig/instrumentconfig.csv",
+      "csvconfig/spreadcosts.csv",
+      "multiple_prices_csv/GAS_US.csv",
+      "multiple_prices_csv/SP500_micro.csv"
+    ],
+    "function": "afts3.integrations.pysystemtrade.export.export_csv",
+    "instruments": [
+      "SP500_micro",
+      "GAS_US"
+    ],
+    "skip_rows_without_contracts": true,
+    "source": "ParquetRepository"
+  },
+  "instruments": [
+    "SP500_micro",
+    "GAS_US"
+  ],
+  "pysystemtrade_commit": "e70f2c886ed9470f1f076f4021ae2bb7d66b7c31",
+  "rules": [
+    "carry5",
+    "carry20",
+    "carry60",
+    "carry120",
+    "ewmac16_64",
+    "ewmac32_128",
+    "ewmac64_256"
+  ],
+  "stages": {
+    "buffered_position": {
+      "method": "systems.accounts.account_buffering_system.accountBufferingSystemLevel.get_buffered_position",
+      "units": "contracts held (whole contracts when roundpositions)"
+    },
+    "combined_forecast": {
+      "method": "systems.forecast_combine.ForecastCombine.get_combined_forecast",
+      "units": "forecast: weighted sum of the capped forecasts times the FDM, clipped to [forecast_floor, forecast_cap]"
+    },
+    "forecast_<rule>": {
+      "method": "systems.forecast_scale_cap.ForecastScaleCap.get_capped_forecast",
+      "units": "forecast: raw times the forecast scalar, clipped to [forecast_floor, forecast_cap]; average absolute value 10"
+    },
+    "forecast_raw_<rule>": {
+      "method": "systems.forecasting.Rules.get_raw_forecast",
+      "units": "forecast before the forecast scalar (ewmac: fast minus slow EWMA over vol; carry: smoothed raw carry, annualised roll over annualised vol)"
+    },
+    "pnl": {
+      "method": "systems.accounts.account_instruments.accountInstruments.pandl_for_instrument",
+      "units": "percent of notional_trading_capital per business day (1.0 = 1 %): columns gross, costs (negative), net = gross + costs (accountCurve.percent of the gross, costs and net curves)"
+    },
+    "position": {
+      "method": "systems.portfolio.Portfolios.get_notional_position",
+      "units": "contracts, unrounded: subsystem position times instrument weight times IDM, before buffering"
+    },
+    "vol": {
+      "method": "systems.rawdata.RawData.daily_returns_volatility",
+      "units": "price points per day: the standard deviation of daily differences of the adjusted price (business-day index)"
+    }
+  }
+}

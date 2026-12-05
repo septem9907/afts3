@@ -1,5 +1,6 @@
 """Export of AFTS3's data in pysystemtrade's CSV layout."""
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -180,3 +181,40 @@ def test_export_values_round_trip_through_pandas(exported, repo):
             expected = carry[column].to_numpy(dtype=float)
             got = multiple[column.upper()].to_numpy()
             assert ((got == expected) | (pd.isna(got) & pd.isna(expected))).all()
+
+
+@pytest.mark.parametrize(
+    ("code", "multiple", "skipped"),
+    [("SP500_micro", 10434, 239), ("US10", 10484, 1), ("GAS_US", 8382, 280)],
+)
+def test_skip_rows_without_contracts(tmp_path, repo, code, multiple, skipped):
+    # pysystemtrade's carry reads contract ids as floats and fails on "": the
+    # option leaves out the rows with no price or carry contract (they hold no
+    # price or carry either) and keeps every other row as it is
+    export_csv(repo, [code], tmp_path, skip_rows_without_contracts=True)
+    path = tmp_path / "multiple_prices_csv" / f"{code}.csv"
+    text = pd.read_csv(path, dtype=str, keep_default_na=False)
+    assert len(text) == multiple - skipped
+    assert (text["PRICE_CONTRACT"].str.len() == 8).all()
+    assert (text["CARRY_CONTRACT"].str.len() == 8).all()
+    back = pd.read_csv(path, index_col=0, parse_dates=True)
+    carry = repo.carry(code)
+    kept = carry.dropna(subset=["price_contract", "carry_contract"])
+    assert (back.index == kept.index).all()
+    for column in ("price", "carry"):
+        np.testing.assert_array_equal(
+            back[column.upper()].to_numpy(), kept[column].to_numpy(dtype=float)
+        )
+
+
+def test_skip_rows_without_contracts_refuses_a_priced_row(tmp_path):
+    class PricedGap(FakeRepository):
+        def carry(self, code):
+            frame = super().carry(code)
+            frame.iloc[5, frame.columns.get_loc("carry_contract")] = pd.NA
+            return frame
+
+    with pytest.raises(ValueError, match=r"AAA.*2020-01-08.*contract"):
+        export_csv(PricedGap(), ["AAA"], tmp_path, skip_rows_without_contracts=True)
+    assert not (tmp_path / "multiple_prices_csv").exists()
+    export_csv(PricedGap(), ["AAA"], tmp_path)  # the default keeps the row

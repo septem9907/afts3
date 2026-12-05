@@ -1,0 +1,81 @@
+{
+  "buffered_position": {
+    "rows": 8382.0,
+    "valid": 8382.0
+  },
+  "combined_forecast": {
+    "rows": 8382.0,
+    "valid": 8382.0
+  },
+  "forecast_carry120": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  },
+  "forecast_carry20": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  },
+  "forecast_carry5": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  },
+  "forecast_carry60": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  },
+  "forecast_ewmac16_64": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  },
+  "forecast_ewmac32_128": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  },
+  "forecast_ewmac64_256": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  },
+  "forecast_raw_carry120": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  },
+  "forecast_raw_carry20": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  },
+  "forecast_raw_carry5": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  },
+  "forecast_raw_carry60": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  },
+  "forecast_raw_ewmac16_64": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  },
+  "forecast_raw_ewmac32_128": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  },
+  "forecast_raw_ewmac64_256": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  },
+  "pnl": {
+    "rows": 8382.0,
+    "sum_costs": -1.2105690604821637,
+    "sum_gross": 308.6252499999995,
+    "sum_net": 307.41468093951727,
+    "valid": 8382.0
+  },
+  "position": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  },
+  "vol": {
+    "rows": 8382.0,
+    "valid": 8380.0
+  }
+}

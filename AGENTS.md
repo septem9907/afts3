@@ -23,6 +23,7 @@ uv run pytest -m parity -q           # parity fixtures against pysystemtrade (no
 uv run afts3 chapters                # list recipes; `afts3 chapter <id>` runs one
 uv run afts3 backtest <config.yaml>  # run a strategy config, e.g. examples/configs/*.yaml
 uv run python tools/make_golden.py <ids...>  # regenerate golden masters from the tag `originals`
+AFTS3_PST_ROOT=../pysystemtrade uv run python tools/make_pst_parity.py <case...>  # regenerate parity fixtures (p1-ewmac, p2-ch11)
 ```
 
 CI (`.github/workflows/ci.yml`) runs the lint, `uv run pytest -q` and book commands above;
