@@ -15,7 +15,8 @@ def buffer_band(
     The band is optimal +/- |average_position| * buffer_fraction, with edges
     forward-filled and rounded to whole contracts. ``average_position`` is aligned
     to ``optimal.index`` (dates missing from it give a NaN band there, whose edges
-    are then forward-filled). Edges are NaN until the first finite optimal value.
+    are then forward-filled). Edges are NaN until the first row where both the
+    optimal position and the band are finite.
 
     AFTS: ch8 · original: chapter8.apply_buffering_to_positions
     PST: systems.buffering.calculate_buffers

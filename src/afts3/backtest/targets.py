@@ -64,10 +64,12 @@ def latest_targets(
     ``compute_positions``. The latest date is the latest last finite adjusted
     price over the instruments, and every instrument's must equal it. With
     ``buffering`` the band is ``buffer_band`` on that date; with ``none``,
-    ``lower = upper = optimal``. ``dynamic_optimisation`` is refused (its
-    positions depend on all instruments' held positions, S§13 C7), and
-    ``round_positions`` is ignored. Raises ``ValueError`` for instruments with
-    different last dates, or a non-finite optimal position, lower or upper edge.
+    ``lower = upper = optimal``. ``dynamic_optimisation`` is refused (it needs
+    the broker's actual positions as an input, S§13 C7), and ``round_positions``
+    is ignored. Raises ``ValueError`` for instruments with different last dates,
+    a non-finite optimal position, a non-finite average position under
+    ``buffering`` (``buffer_band`` would forward-fill the edges of an earlier date),
+    or a non-finite lower or upper edge.
 
     AFTS: new
     PST: sysproduction.strategy_code.run_system_classic.runSystemClassic
@@ -76,7 +78,8 @@ def latest_targets(
     if method == "dynamic_optimisation":
         raise ValueError(
             "latest_targets does not support position_management.method "
-            "'dynamic_optimisation': its positions depend on the whole held path"
+            "'dynamic_optimisation': it needs the broker's actual positions as an "
+            "input (S§13 C7)"
         )
     inputs = prepare_inputs(config, repo)
     if not inputs:
@@ -89,12 +92,11 @@ def latest_targets(
             raise ValueError(f"No finite adjusted price for {code!r}")
         last_dates[code] = finite.index[-1]
     latest = max(last_dates.values())
-    stale = {c: d for c, d in last_dates.items() if d != latest}
-    if stale:
-        detail = ", ".join(f"{c!r}: {d.date()}" for c, d in stale.items())
+    if any(d != latest for d in last_dates.values()):
+        detail = ", ".join(f"{c!r}: {d.date()}" for c, d in last_dates.items())
         raise ValueError(
-            f"Instruments' last finite adjusted price dates differ from the latest "
-            f"({latest.date()}): {detail}"
+            f"Instruments' last finite adjusted price dates differ (latest "
+            f"{latest.date()}); every instrument must end on the same date: {detail}"
         )
 
     universe = build_universe(config, inputs)
@@ -107,9 +109,16 @@ def latest_targets(
         if not _finite(optimal):
             raise ValueError(
                 f"Optimal position for {code!r} on {latest.date()} is not finite: "
-                f"{optimal}"
+                f"{optimal} (is the current price or vol NaN on that date?)"
             )
         if method == "buffering":
+            average = _at(item.average_position, latest)
+            if not _finite(average):
+                raise ValueError(
+                    f"Average position for {code!r} on {latest.date()} is not "
+                    f"finite: {average}; its buffer band would be the edges of an "
+                    f"earlier date (is the current price or vol NaN on that date?)"
+                )
             lower_edge, upper_edge = buffer_band(
                 positions[code],
                 item.average_position,
@@ -119,7 +128,8 @@ def latest_targets(
             if not (_finite(lower) and _finite(upper)):
                 raise ValueError(
                     f"Buffer band for {code!r} on {latest.date()} is not finite: "
-                    f"lower {lower}, upper {upper}"
+                    f"lower {lower}, upper {upper} (is the current price or vol NaN "
+                    f"on that date?)"
                 )
         else:
             lower = upper = optimal

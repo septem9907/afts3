@@ -34,10 +34,11 @@ def test_buffer_aligns_average_position_with_extra_dates():
 
 def test_buffer_band_edges():
     idx = pd.date_range("2020", periods=5, freq="B")
-    optimal = pd.Series([10.0, 20.0, 30.4, np.nan, 50.0], idx)
+    optimal = pd.Series([10.0, 20.0, 30.4, 40.0, 50.0], idx)
     average = pd.Series([10.0, -20.0, 10.0, np.nan, 100.0], idx)
     lower, upper = buffer_band(optimal, average, 0.10)
-    # band = |average| * 0.1 = [1, 2, 1, NaN, 10]; the NaN row repeats the row before
+    # band = |average| * 0.1 = [1, 2, 1, NaN, 10]: the NaN band on a row with a finite
+    # optimal position repeats the edges of the row before (not 40, not 41/39)
     assert upper.tolist() == [11.0, 22.0, 31.0, 31.0, 60.0]
     assert lower.tolist() == [9.0, 18.0, 29.0, 29.0, 40.0]
     assert lower.index.equals(idx) and upper.index.equals(idx)
@@ -53,8 +54,8 @@ def test_buffer_band_nan_optimal_forward_filled_and_leading_nan_stays():
     assert upper.iloc[1:].tolist() == [6.0, 6.0]
 
 
-def test_buffer_position_unchanged_by_buffer_band_extraction():
-    """buffer_position still clamps to exactly the edges buffer_band returns."""
+def test_buffer_position_stays_within_buffer_band_edges():
+    """buffer_position stays inside the edges buffer_band returns."""
     idx = pd.date_range("2020", periods=300, freq="B")
     rng = np.random.default_rng(7)
     optimal = pd.Series(rng.normal(0, 3, 300).cumsum(), idx)
