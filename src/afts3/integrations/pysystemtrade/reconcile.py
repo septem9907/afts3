@@ -149,8 +149,8 @@ def reconcile(
     comparison): ``inside`` when ``lower <= position <= upper``; ``missing`` when no
     position is recorded for the instrument (or none before the next file);
     outside the band, ``break``, except for the newest file when no position is
-    newer than the file: that is ``pending``, an order is expected. A NaN or infinite recorded
-    position is a ``ValueError`` naming the instrument, never a status.
+    newer than the file: that is ``pending``, an order is expected. A NaN or infinite
+    recorded position is a ``ValueError`` naming the instrument, never a status.
 
     AFTS: new
     """
@@ -219,8 +219,8 @@ def store_strategies(store: Path) -> dict[str, list[str]]:
         raise KeyError(f"{folder}: the store has no {STRATEGY_POSITIONS} collection")
     found: dict[str, list[str]] = {}
     for path in sorted(folder.glob("*.parquet")):
-        strategy, _, code = path.stem.partition(" ")
-        if code:
+        strategy, _, code = path.stem.rpartition(" ")
+        if strategy:
             found.setdefault(strategy, []).append(code)
     return found
 

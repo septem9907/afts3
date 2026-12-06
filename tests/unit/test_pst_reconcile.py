@@ -11,7 +11,11 @@ import pandas as pd
 import pytest
 
 from afts3.cli import main
-from afts3.integrations.pysystemtrade.reconcile import reconcile, strategy_positions
+from afts3.integrations.pysystemtrade.reconcile import (
+    reconcile,
+    store_strategies,
+    strategy_positions,
+)
 from afts3.integrations.pysystemtrade.targets_file import TARGETS_SCHEMA
 
 SHA = "ab" * 32
@@ -514,3 +518,13 @@ def test_cli_pst_reconcile_refuses_mixed_strategy_configs(tmp_path, capsys):
     err = capsys.readouterr().err
     assert "a.json" in err and "b.json" in err and "x.yaml" in err
     assert not (tmp_path / "out").exists()
+
+
+def test_store_strategies_splits_the_identifier_on_the_last_space(tmp_path):
+    _put_positions(tmp_path, "my strat", "US10", [("2026-12-05", 1)])
+    _put_positions(tmp_path, "my strat", "SP500_micro", [("2026-12-05", 1)])
+    _put_positions(tmp_path, "plain", "US10", [("2026-12-05", 1)])
+    assert store_strategies(tmp_path) == {
+        "my strat": ["SP500_micro", "US10"],
+        "plain": ["US10"],
+    }
