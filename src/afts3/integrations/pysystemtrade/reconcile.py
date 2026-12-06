@@ -31,7 +31,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 
@@ -181,7 +181,7 @@ def reconcile(
     rows: list[dict[str, Any]] = []
     for rank, i in enumerate(order):
         newest = rank == len(order) - 1
-        instruments: Mapping[str, Mapping[str, float]] = docs[i]["instruments"]  # type: ignore[assignment]
+        instruments = cast("Mapping[str, Mapping[str, float]]", docs[i]["instruments"])
         for code, band in instruments.items():
             history = series.get(code, _NO_RECORD)
             known = history if newest else history[history.index < created[rank + 1]]

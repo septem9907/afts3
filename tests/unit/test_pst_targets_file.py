@@ -5,9 +5,10 @@ import json
 import math
 import os
 import subprocess
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta, timezone
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -594,3 +595,139 @@ def test_afts3_commit_takes_no_optional_locks(checkout, monkeypatch):
     monkeypatch.setattr(subprocess, "run", spy)
     afts3_commit(checkout)
     assert calls and all(c[:2] == ["git", "--no-optional-locks"] for c in calls)
+
+
+@pytest.mark.parametrize(
+    "number",
+    [np.int64(3), np.int32(3), np.float64(3.0), np.float32(3.0), 3, 3.0],
+)
+def test_write_accepts_numpy_integers_and_floats(tmp_path, number):
+    targets = TargetPositions(
+        number, {"A": InstrumentTarget(pd.Timestamp("2026-12-04"), number, 3, 3, 3)}
+    )
+    path = tmp_path / "t.json"
+    _write(path, targets)
+    doc = read_targets(path)
+    assert doc["capital"] == 3.0 and doc["instruments"]["A"]["upper"] == 3.0
+
+
+def test_write_keeps_float32_exact_value(tmp_path):
+    targets = TargetPositions(
+        1e6, {"A": InstrumentTarget(pd.Timestamp("2026-12-04"), 0.5, 3, 3, 3)}
+    )
+    targets.targets["A"] = InstrumentTarget(
+        pd.Timestamp("2026-12-04"), np.float32(0.5), 3, 3, 3
+    )
+    path = tmp_path / "t.json"
+    _write(path, targets)
+    assert read_targets(path)["instruments"]["A"]["price"] == 0.5
+
+
+@pytest.mark.parametrize("bad", [np.bool_(True), np.bool_(False)])
+def test_write_refuses_a_numpy_bool(tmp_path, bad):
+    path = tmp_path / "t.json"
+    with pytest.raises(ValueError, match="capital"):
+        _write(path, TargetPositions(bad, _targets().targets))
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "bad", [np.float32("nan"), np.float64("inf"), np.float32("-inf")]
+)
+def test_write_still_refuses_non_finite_numpy_floats(tmp_path, bad):
+    path = tmp_path / "t.json"
+    with pytest.raises(ValueError, match="capital"):
+        _write(path, TargetPositions(bad, _targets().targets))
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_write_accepts_a_plain_date_and_refuses_a_plain_datetime(tmp_path):
+    def one(day):
+        return TargetPositions(1e6, {"A": InstrumentTarget(day, 1.0, 1.0, 1.0, 1.0)})
+
+    path = tmp_path / "t.json"
+    _write(path, one(date(2026, 12, 4)))
+    assert read_targets(path)["instruments"]["A"]["price_date"] == "2026-12-04"
+    with pytest.raises(ValueError, match="price_date"):
+        _write(tmp_path / "u.json", one(datetime(2026, 12, 4, 12, 0)))
+    assert [p.name for p in tmp_path.iterdir()] == ["t.json"]
+
+
+def test_write_fsyncs_the_directory_after_the_rename(tmp_path, monkeypatch):
+    calls: list[str] = []
+    real_replace, real_fsync, real_open = os.replace, os.fsync, os.open
+    directories: set[int] = set()
+
+    def replace(src, dst):
+        calls.append("replace")
+        real_replace(src, dst)
+
+    def open_(path, flags, *args, **kwargs):
+        fd = real_open(path, flags, *args, **kwargs)
+        if Path(path) == tmp_path:
+            directories.add(fd)
+        return fd
+
+    def fsync(fd):
+        calls.append("fsync-dir" if fd in directories else "fsync-file")
+        real_fsync(fd)
+
+    monkeypatch.setattr(os, "replace", replace)
+    monkeypatch.setattr(os, "open", open_)
+    monkeypatch.setattr(os, "fsync", fsync)
+    _write(tmp_path / "t.json")
+    assert calls == ["fsync-file", "replace", "fsync-dir"]
+
+
+def test_write_succeeds_where_a_directory_cannot_be_opened(tmp_path, monkeypatch):
+    real_open = os.open
+
+    def open_(path, flags, *args, **kwargs):
+        if Path(path) == tmp_path:
+            raise PermissionError("cannot open a directory here")
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", open_)
+    _write(tmp_path / "t.json")
+    validate_targets(read_targets(tmp_path / "t.json"))
+
+
+def _fail_replace(monkeypatch):
+    def boom(src, dst):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(os, "replace", boom)
+
+
+def test_failed_write_removes_the_folder_it_created(tmp_path, monkeypatch):
+    _fail_replace(monkeypatch)
+    out = tmp_path / "new" / "deeper" / "t.json"
+    with pytest.raises(OSError, match="disk gone"):
+        _write(out)
+    assert not (tmp_path / "new").exists()
+    assert tmp_path.exists()
+
+
+def test_failed_write_keeps_a_folder_that_existed(tmp_path, monkeypatch):
+    _fail_replace(monkeypatch)
+    (tmp_path / "old").mkdir()
+    with pytest.raises(OSError, match="disk gone"):
+        _write(tmp_path / "old" / "t.json")
+    assert (tmp_path / "old").is_dir()
+    assert list((tmp_path / "old").iterdir()) == []
+
+
+def test_failed_write_keeps_a_created_folder_that_is_not_empty(tmp_path, monkeypatch):
+    _fail_replace(monkeypatch)
+    real_open = os.open
+
+    def open_(path, flags, *args, **kwargs):
+        fd = real_open(path, flags, *args, **kwargs)
+        if str(path).endswith(".tmp"):  # someone else drops a file into the folder
+            (Path(path).parent / "other.txt").write_text("x")
+        return fd
+
+    monkeypatch.setattr(os, "open", open_)
+    with pytest.raises(OSError, match="disk gone"):
+        _write(tmp_path / "new" / "t.json")
+    assert [p.name for p in (tmp_path / "new").iterdir()] == ["other.txt"]

@@ -653,3 +653,27 @@ def test_cli_pst_reconcile_skips_and_names_partial_targets_files(tmp_path):
         "Skipped partial targets files (failed hook runs): "
         "2026-12-05T21:00:00Z_afts3_targets.partial.json"
     ) in text
+
+
+def test_cli_pst_reconcile_only_partial_files_names_them(tmp_path, capsys):
+    _put_positions(tmp_path / "store", "s", "A", [("2026-12-05 09:00", 2)])
+    targets = tmp_path / "targets"
+    names = [
+        "2026-12-05T21:00:00Z_afts3_targets.partial.json",
+        "2026-12-06T21:00:00Z_afts3_targets.partial.json",
+    ]
+    for name in names:
+        _write_doc(targets, name, _doc("2026-12-05T21:00:00Z", A=(7, 8, 9)))
+    assert main(_argv(tmp_path)) == 2
+    err = capsys.readouterr().err
+    assert "holds no targets *.json file" in err
+    assert all(name in err for name in names)
+    assert not (tmp_path / "out").exists()
+
+
+def test_cli_pst_reconcile_empty_folder_message_is_unchanged(tmp_path, capsys):
+    _put_positions(tmp_path / "store", "s", "A", [("2026-12-05 09:00", 2)])
+    (tmp_path / "targets").mkdir()
+    assert main(_argv(tmp_path)) == 2
+    err = capsys.readouterr().err
+    assert err.strip().endswith("holds no targets *.json file")

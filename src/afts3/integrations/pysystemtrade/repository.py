@@ -39,18 +39,19 @@ def _checked(frame: pd.DataFrame, schema: TableSchema, where: str) -> pd.DataFra
 
 @contextmanager
 def _naming(where: str) -> Iterator[None]:
-    """Re-raise a ``ValueError`` raised inside with ``where`` in front of its message.
+    """Re-raise a ``ValueError`` or ``TypeError`` raised inside with ``where`` named.
 
-    The exception keeps its type (a ``SchemaError`` stays one) and is chained with
-    ``from`` to the original; a type that cannot be built from a message alone
-    becomes a ``ValueError``.
+    The exception keeps its type (a ``SchemaError`` stays one; a ``TypeError``, as
+    from ``astype``, stays one) and is chained with ``from`` to the original; a type
+    that cannot be built from a message alone becomes a ``ValueError``. Other
+    exceptions pass unchanged.
     """
     try:
         yield
-    except ValueError as exc:
+    except (ValueError, TypeError) as exc:
         message = f"{where}: {exc}"
         try:
-            named: ValueError = type(exc)(message)
+            named: Exception = type(exc)(message)
         except Exception:
             named = ValueError(message)
         raise named from exc
@@ -115,7 +116,13 @@ class PstParquetRepository:
 
     @staticmethod
     def _valued(frame: pd.DataFrame, name: str, where: str) -> None:
-        """Refuse a price column that has no valid value at all."""
+        """Refuse a price column that has no valid value at all.
+
+        Run on the raw column: the daily rules take each column's last valid value per
+        business day and every stamp (a weekend one included, joined to the Friday
+        before) falls in some bin, so a column with a raw valid value always has a
+        daily one and a daily check could add nothing.
+        """
         if not frame[name].notna().any():
             raise ValueError(f"{where}: column {name!r} has no valid value")
 
@@ -132,7 +139,7 @@ class PstParquetRepository:
             rows = daily_index(adjusted[["price"]])["price"].astype("float64")
         with _naming(where_multiple):
             current = daily_multiple_prices(multiple[["PRICE"]])["PRICE"]
-        current = current.astype("float64")
+            current = current.astype("float64")
         frame = pd.DataFrame(
             {"adjusted": rows, "current": current.reindex(rows.index)},
             index=rows.index,

@@ -463,3 +463,52 @@ def test_pd_na_contract_in_a_store_file_reads_as_na(tmp_path):
     carry = repo.carry("X")
     assert str(carry["carry_contract"].dtype) == "Int64"
     assert carry["carry_contract"].isna().tolist() == [False, True]
+
+
+@pytest.mark.parametrize(
+    ("function", "call", "collection"),
+    [
+        ("daily_index", "daily_prices", "futures_adjusted_prices"),
+        ("daily_multiple_prices", "daily_prices", "futures_multiple_prices"),
+        ("daily_carry", "carry", "futures_multiple_prices"),
+        ("calendar_daily_index", "fx_rate", "spotfx_prices"),
+    ],
+)
+def test_type_error_inside_a_read_names_collection_and_identifier(
+    tmp_path, monkeypatch, function, call, collection
+):
+    from afts3.integrations.pysystemtrade import repository
+
+    idx = pd.to_datetime(["2026-12-02", "2026-12-03"])
+    repo = _x_store(tmp_path)
+    _put(
+        tmp_path,
+        "spotfx_prices",
+        "EURUSD",
+        pd.DataFrame({"price": [1.1, 1.2]}, index=idx),
+    )
+
+    def refuse(*args, **kwargs):
+        raise TypeError("forced")
+
+    monkeypatch.setattr(repository, function, refuse)
+    arg = "EUR" if call == "fx_rate" else "X"
+    with pytest.raises(TypeError, match="forced") as exc:
+        getattr(repo, call)(arg)
+    assert collection in str(exc.value)
+    assert ("EURUSD" if call == "fx_rate" else "'X'") in str(exc.value)
+    assert type(exc.value.__cause__) is TypeError
+
+
+def test_a_column_valid_only_on_a_weekend_stamp_still_has_a_daily_value(tmp_path):
+    # The business-day rule folds a Saturday stamp into the Friday before, so a
+    # column with any valid raw value always has one after the daily rule: the raw
+    # check in _valued cannot miss an all-NaN daily column.
+    stamps = pd.to_datetime(["2026-12-04 10:00", "2026-12-05 12:00"])  # Fri, Sat
+    adjusted = pd.DataFrame({"price": [np.nan, 7.0]}, index=stamps)
+    multiple = _multiple(stamps, [np.nan, 7.0])
+    repo = _x_store(tmp_path, adjusted=adjusted, multiple=multiple)
+    got = repo.daily_prices("X")
+    assert list(got.index) == [pd.Timestamp("2026-12-04")]
+    assert got["adjusted"].tolist() == [7.0] and got["current"].tolist() == [7.0]
+    assert repo.carry("X")["price"].tolist() == [7.0]

@@ -18,6 +18,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from afts3.backtest.targets import TargetPositions
@@ -94,8 +95,13 @@ def _utc_stamp(created_utc: datetime) -> str:
 
 
 def _float(value: object, name: str) -> float:
-    """``value`` as a float; a bool or non-number is a ``ValueError`` naming it."""
-    if isinstance(value, bool) or not isinstance(value, int | float):
+    """``value`` as a float; a bool or non-number is a ``ValueError`` naming it.
+
+    Python and numpy integers and floats are numbers (``numpy.bool_`` is not).
+    """
+    if isinstance(value, bool) or not isinstance(
+        value, int | float | np.integer | np.floating
+    ):
         raise ValueError(f"{name} must be a number, got {value!r}")
     try:
         return float(value)
@@ -104,9 +110,18 @@ def _float(value: object, name: str) -> float:
 
 
 def _day(value: object, name: str) -> str:
-    if not isinstance(value, pd.Timestamp) or pd.isna(value):
-        raise ValueError(f"{name} must be a date, got {value!r}")
-    return value.strftime("%Y-%m-%d")
+    """``value`` as ``YYYY-MM-DD``: a ``pd.Timestamp`` or a plain ``date``.
+
+    A ``datetime.datetime`` that is not a ``pd.Timestamp`` is refused (its time of
+    day would be dropped silently).
+    """
+    if isinstance(value, pd.Timestamp):
+        if pd.isna(value):
+            raise ValueError(f"{name} must be a date, got {value!r}")
+        return value.strftime("%Y-%m-%d")
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d")
+    raise ValueError(f"{name} must be a date, got {value!r}")
 
 
 def _document(
@@ -154,7 +169,10 @@ def write_targets(
     The document is built and validated (``validate_targets``) and serialised with
     ``allow_nan=False`` before any file is created; it goes to a temporary file in
     the same folder (created if missing), is flushed to disk and renamed over
-    ``path``. Any error removes the temporary file and leaves ``path`` as it was.
+    ``path``, and the folder entry is flushed too (where the platform allows). Any
+    error removes the temporary file and leaves ``path`` as it was, and removes the
+    folder it created if that is still empty
+    (a folder that existed before is never removed).
     ``created_utc`` must be timezone-aware; it is written in UTC to the second.
 
     AFTS: new
@@ -170,6 +188,7 @@ def write_targets(
     )
     validate_targets(doc)
     text = json.dumps(doc, indent=2, allow_nan=False) + "\n"
+    created = _missing_folders(path.parent)
     path.parent.mkdir(parents=True, exist_ok=True)
     temp_name = str(path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp")
     # mode 0o666 minus the umask, as a normal file write (mkstemp would give 0o600)
@@ -182,7 +201,37 @@ def write_targets(
         os.replace(temp_name, path)
     except BaseException:
         Path(temp_name).unlink(missing_ok=True)
+        for folder in created:  # deepest first; only an empty one goes
+            try:
+                folder.rmdir()
+            except OSError:
+                break
         raise
+    _fsync_folder(path.parent)
+
+
+def _missing_folders(folder: Path) -> list[Path]:
+    """The folders ``mkdir(parents=True)`` would create, deepest first."""
+    missing = []
+    for candidate in (folder, *folder.parents):
+        if candidate.exists():
+            break
+        missing.append(candidate)
+    return missing
+
+
+def _fsync_folder(folder: Path) -> None:
+    """Flush the folder entry of the renamed file (POSIX); skipped if it cannot open."""
+    try:
+        descriptor = os.open(folder, os.O_RDONLY)
+    except OSError:
+        return  # a platform that cannot open a directory
+    try:
+        os.fsync(descriptor)
+    except OSError:
+        pass  # the rename happened; a failed flush must not fail the write
+    finally:
+        os.close(descriptor)
 
 
 def _refuse_constant(name: str) -> object:

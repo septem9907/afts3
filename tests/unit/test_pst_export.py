@@ -284,3 +284,31 @@ def test_an_unknown_currency_is_refused_before_any_file_is_written(tmp_path):
     with pytest.raises(KeyError, match="XYZ"):
         export_csv(FakeRepository(), ["AAA"], destination, currencies=["XYZ"])
     assert not destination.exists() or list(destination.rglob("*")) == []
+
+
+def test_export_reads_daily_prices_once_per_instrument_with_identical_output(
+    tmp_path, repo
+):
+    class Counting:
+        """The repository, counting each ``daily_prices`` read."""
+
+        def __init__(self, inner):
+            self.inner = inner
+            self.reads: list[str] = []
+
+        def daily_prices(self, code):
+            self.reads.append(code)
+            return self.inner.daily_prices(code)
+
+        def __getattr__(self, name):
+            return getattr(self.inner, name)
+
+    counting = Counting(repo)
+    export_csv(counting, CODES, tmp_path / "counted")
+    export_csv(repo, CODES, tmp_path / "plain")
+    assert sorted(counting.reads) == sorted(CODES)
+    plain = sorted((tmp_path / "plain").rglob("*.csv"))
+    assert len(plain) == 3 * 2 + 2
+    for path in plain:
+        other = tmp_path / "counted" / path.relative_to(tmp_path / "plain")
+        assert other.read_bytes() == path.read_bytes()

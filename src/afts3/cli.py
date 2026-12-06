@@ -239,7 +239,8 @@ def _run_pst_reconcile(args: argparse.Namespace) -> int:
             docs.append(doc)
             files_by_config.setdefault(doc["strategy_config"], []).append(path.name)
         if not docs:
-            raise ValueError(f"{args.targets} holds no targets *.json file")
+            note = f" (skipped partial files: {', '.join(skipped)})" if skipped else ""
+            raise ValueError(f"{args.targets} holds no targets *.json file{note}")
         if len(files_by_config) > 1:
             mixed = "; ".join(
                 f"{config!r}: {', '.join(names)}"

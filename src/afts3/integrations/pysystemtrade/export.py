@@ -73,8 +73,11 @@ def export_csv(
     costs = costs or {}
     catalogue = repo.catalogue()
     instruments: dict[str, Instrument] = {}
+    prices: dict[str, pd.DataFrame] = {}  # each instrument's daily prices, read once
     for code in codes:
-        instruments[code] = _checked_instrument(repo, catalogue.get(code), code, costs)
+        instruments[code], prices[code] = _checked_instrument(
+            repo, catalogue.get(code), code, costs
+        )
     fx_codes = sorted(
         {
             i.currency.upper()
@@ -91,7 +94,7 @@ def export_csv(
     rates = {currency: repo.fx_rate(currency) for currency in fx_codes}  # may raise
     written: list[Path] = []
     for code in instruments:
-        adjusted = repo.daily_prices(code)["adjusted"].rename("price")
+        adjusted = prices[code]["adjusted"].rename("price")
         written.append(_write(adjusted, dest / "adjusted_prices_csv" / f"{code}.csv"))
         written.append(
             _write(multiples[code], dest / "multiple_prices_csv" / f"{code}.csv")
@@ -197,10 +200,11 @@ def _checked_instrument(
     instrument: Instrument,
     code: str,
     costs: Mapping[str, float],
-) -> Instrument:
-    """The catalogue record of ``code``, after the refusals of ``export_csv``."""
+) -> tuple[Instrument, pd.DataFrame]:
+    """The catalogue record and daily prices of ``code``, after the refusals of
+    ``export_csv``; the prices are read once."""
     try:
-        repo.daily_prices(code)
+        prices = repo.daily_prices(code)
     except KeyError:
         series = [f"{code}_C{n}" for n in (1, 2, 3)]
         try:
@@ -215,4 +219,4 @@ def _checked_instrument(
     _multiplier(code, instrument)
     if instrument.currency is None:
         raise ValueError(f"{code}: the catalogue has no currency")
-    return instrument
+    return instrument, prices
