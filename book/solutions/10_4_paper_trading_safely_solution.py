@@ -32,6 +32,7 @@ import contextlib
 import hashlib
 import io
 import json
+import math
 import tempfile
 from datetime import datetime
 from pathlib import Path
@@ -320,7 +321,7 @@ print(tidy(report1.read_text()))
 # %% [markdown]
 # ### Exercise 2: the rows the headline hides
 #
-# A second day-end report, **set 2**, uses the same three targets files and different planted positions; the clean-up of the day has already run, so no order is still expected. It is labelled the same way.
+# A second day-end report, **set 2**, uses the same three targets files and different planted positions; the clean-up of the day has already run, so every `pending` row is a problem (an order was not created or not filled). It is labelled the same way.
 #
 # 1. Set `n_outside` to the number of rows whose recorded position is **outside its band**, whatever the row's status says.
 # 2. Set `worst_row` to the pair `(created_utc, instrument)` of the row that is outside its band by the **most contracts** (the largest gap $g$).
@@ -397,34 +398,52 @@ except ValueError as exc:
     print("latest_targets refuses:", exc)
 
 # %%
-def illustration_hook_problems(file_dates: dict, config_codes: list, pst_latest: dict) -> list:
-    """Problems the hook's file checks would report. An illustration, not the bridge's code."""
+def illustration_hook_problems(file, config_codes, pst_latest, held_by_pst, file_sha, config_sha) -> list:
+    """Problems the hook's checks would report before any write. An illustration, not the bridge's code.
+
+    `file` and `pst_latest` map a code to (date, adjusted price); `held_by_pst` lists the instruments for which
+    pysystemtrade stores an optimal position of this strategy; the two sha values are SHA-256 digests of the config.
+    """
     problems = []
-    missing = sorted(set(config_codes) - set(file_dates))
-    extra = sorted(set(file_dates) - set(config_codes))
+    outside = sorted(set(held_by_pst) - set(config_codes))
+    if outside:
+        problems.append(f"pysystemtrade holds optimal positions for instruments not in the config: {', '.join(outside)}")
+    missing = sorted(set(config_codes) - set(file))
+    extra = sorted(set(file) - set(config_codes))
     if missing:
         problems.append(f"instruments missing from the file: {', '.join(missing)}")
     if extra:
         problems.append(f"instruments not in the strategy config: {', '.join(extra)}")
-    for code in sorted(set(config_codes) & set(file_dates)):
-        if file_dates[code] != pst_latest.get(code):
-            problems.append(f"{code}: price_date {file_dates[code]} is not pysystemtrade's latest {pst_latest.get(code)}")
+    for code in sorted(set(config_codes) & set(file)):
+        (file_date, file_price), (pst_date, pst_price) = file[code], pst_latest[code]
+        if file_date != pst_date:
+            problems.append(f"{code}: price_date {file_date} is not pysystemtrade's latest {pst_date}")
+        elif not math.isclose(file_price, pst_price, rel_tol=1e-9):
+            problems.append(f"{code}: price {file_price} is not pysystemtrade's adjusted price {pst_price} on {file_date}")
+    if file_sha != config_sha:
+        problems.append("config_sha256 of the file is not the SHA-256 of the config file")
     return problems
 
 
-today = {c: "2022-09-09" for c in CODES}
-yesterday = {c: "2022-09-08" for c in CODES}
+prices_end = {c: float(repo.daily_prices(c)["adjusted"].loc["2022-09-09"]) for c in CODES}
+prices_before = {c: float(repo.daily_prices(c)["adjusted"].loc["2022-09-08"]) for c in CODES}
+pst_now = {c: ("2022-09-09", prices_end[c]) for c in CODES}
+pst_yesterday = {c: ("2022-09-08", prices_before[c]) for c in CODES}
 without_gas = [c for c in CODES if c != "GAS_US"]
+sha = CONFIG_SHA
 scenarios = {
-    "everything agrees": (today, CODES, today),
-    "file made before one instrument was updated": ({**today, "US10": "2022-09-08"}, CODES, today),
-    "config dropped GAS_US, file still has it": (today, without_gas, today),
-    "config dropped GAS_US, file made after the change": ({c: today[c] for c in without_gas}, without_gas, today),
-    "nothing updated anywhere": (yesterday, CODES, yesterday),
+    "everything agrees": (pst_now, CODES, pst_now, CODES, sha, sha),
+    "file made before one instrument was updated": ({**pst_now, "US10": pst_yesterday["US10"]}, CODES, pst_now, CODES, sha, sha),
+    "same date, but pysystemtrade's price was revised": (pst_now, CODES, {**pst_now, "US10": ("2022-09-09", prices_end["US10"] + 0.5)}, CODES, sha, sha),
+    "file made from another version of the config": (pst_now, CODES, pst_now, CODES, "0" * 64, sha),
+    "config dropped GAS_US, file still has it": (pst_now, without_gas, pst_now, CODES, sha, sha),
+    "config dropped GAS_US, file made after, band still held": ({c: pst_now[c] for c in without_gas}, without_gas, pst_now, CODES, sha, sha),
+    "config dropped GAS_US, band retired first": ({c: pst_now[c] for c in without_gas}, without_gas, pst_now, without_gas, sha, sha),
+    "nothing updated anywhere": (pst_yesterday, CODES, pst_yesterday, CODES, sha, sha),
 }
 for name, args in scenarios.items():
     problems = illustration_hook_problems(*args)
-    print(f"{name:52s} -> {problems if problems else 'nothing to refuse: the cycle goes on'}")
+    print(f"{name:55s} -> {problems if problems else 'nothing to refuse: the cycle goes on'}")
 
 # %%
 NEW_DAY = pd.Timestamp("2022-09-12")
@@ -558,18 +577,19 @@ se = pd.DataFrame({f"assumed Sharpe ratio {sr}": {label: float(np.sqrt((1 + sr**
 display(se.round(3))
 
 # %% [markdown]
-# ### Exercise 4: what a one-year history changes
+# ### Exercise 4: what an eighteen-month history changes
 #
-# Use `history_pieces` (or your own code from `blended_vol` and `ewmac`) on the three instruments, with **the last one year of rows** (`BUSINESS_DAYS_IN_YEAR` rows, ending on `END`) against the **full** history, on the last date `END`.
+# Use `history_pieces` (or your own code from `blended_vol` and `ewmac`) on the three instruments, with **the last eighteen months of rows** (`EIGHTEEN_MONTHS`, defined below, rows ending on `END`) against the **full** history, on the last date `END`.
 #
-# 1. Set `gas_vol_ratio` to GAS_US's blended volatility (daily price terms) with the one-year history divided by the same with the full history.
-# 2. Set `biggest_gap_code` to the instrument whose slowest forecast (64/256, scaled, capped) differs most, in absolute forecast points, between the one-year and the full history, and `biggest_gap` to that difference.
+# 1. Set `gas_vol_ratio` to GAS_US's blended volatility (daily price terms) with the eighteen-month history divided by the same with the full history.
+# 2. Set `biggest_gap_code` to the instrument whose slowest forecast (64/256, scaled, capped) differs most, in absolute forecast points, between the eighteen-month and the full history, and `biggest_gap` to that difference.
 
 # %%
-one_year = {c: history_pieces(c, YEAR).loc[END] for c in CODES}
+EIGHTEEN_MONTHS = 3 * BUSINESS_DAYS_IN_YEAR // 2  # rows
+eighteen = {c: history_pieces(c, EIGHTEEN_MONTHS).loc[END] for c in CODES}
 full_hist = {c: FULL[c].loc[END] for c in CODES}
-gas_vol_ratio = one_year["GAS_US"]["vol"] / full_hist["GAS_US"]["vol"]
-gaps = {c: abs(one_year[c]["forecast_64"] - full_hist[c]["forecast_64"]) for c in CODES}
+gas_vol_ratio = eighteen["GAS_US"]["vol"] / full_hist["GAS_US"]["vol"]
+gaps = {c: abs(eighteen[c]["forecast_64"] - full_hist[c]["forecast_64"]) for c in CODES}
 biggest_gap_code = max(gaps, key=gaps.get)
 biggest_gap = gaps[biggest_gap_code]
 print("GAS_US vol ratio:", gas_vol_ratio, "| forecast gaps:", gaps)
@@ -585,9 +605,9 @@ def _reference(code, days):
     return float(daily_vol.loc[END]), float((raw / daily_vol * 1.91).clip(-20, 20).loc[END])
 
 
-_gaps = {c: abs(_reference(c, YEAR)[1] - _reference(c, None)[1]) for c in CODES}
+_gaps = {c: abs(_reference(c, EIGHTEEN_MONTHS)[1] - _reference(c, None)[1]) for c in CODES}
 _best = max(_gaps, key=_gaps.get)
-_checks.check_close(gas_vol_ratio, _reference("GAS_US", YEAR)[0] / _reference("GAS_US", None)[0], "gas_vol_ratio")
+_checks.check_close(gas_vol_ratio, _reference("GAS_US", EIGHTEEN_MONTHS)[0] / _reference("GAS_US", None)[0], "gas_vol_ratio")
 _checks.check_true(
     None if biggest_gap_code is None else biggest_gap_code == _best,
     "biggest_gap_code",
@@ -596,7 +616,7 @@ _checks.check_true(
 _checks.check_close(biggest_gap, _gaps[_best], "biggest_gap")
 
 # %% [markdown]
-# **Answer.** With only one year of rows the long-run part of the blend is an average over that year, so the blended vol differs from the full-history one even though the fast part is identical. The instrument with the largest vol change is not the one whose slowest forecast changes most: compute both before naming one.
+# **Answer.** With only eighteen months of rows the long-run part of the blend is an average over those months, so the blended vol differs from the full-history one even though the fast part is identical. The instrument with the largest vol change is not the one whose slowest forecast changes most: compute both before naming one.
 
 # %%
 lengths = [BUSINESS_DAYS_IN_YEAR // 4, BUSINESS_DAYS_IN_YEAR // 2, YEAR, TWO_YEARS, 4 * YEAR, 6 * YEAR, LONG_RUN_DAYS]
