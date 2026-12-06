@@ -27,6 +27,17 @@ Every command was checked against pysystemtrade at the pin
   (`/Users/me/pst.data` becomes `/Users/me/pst/data`, checked at the pin). Use absolute paths with
   no dot in any folder name.
 - `$PARQUET_STORE` below stands for the `parquet_store` path of step 1.3: `export PARQUET_STORE=/Users/you/pst-data/parquet`.
+- **Reading the outputs.** Several scripts log a failure as `critical`, a warning or a quiet return
+  and still exit with status 0 (for example `update_sampled_contracts` printing `YOU NEED TO
+  ROLL`, `update_fx_prices` reporting a spike, `update_historical_prices` warnings). For every
+  non-interactive IB command run it as
+  `<command> 2>&1 | tee "$HOME/pst-scratch/logs/<name>.log"` (`mkdir -p` the folder), then
+  `grep -E "CRITICAL|ERROR|WARNING|Traceback" <log>` and read every line.
+- **Before the first IB step of a session** (steps 3, 7 and 8 only download, but they connect),
+  look at the account: with the Gateway logged in, `.venv/bin/python -m
+  afts3_bridge.check_paper_account --show` prints the account ids it manages even while the rule
+  is unconfirmed (exit 1 then); the ids should have the paper form, `DU…`. If they do not, log
+  the Gateway out and stop.
 - Account ids appear only on the terminal: never copy them into a file, an issue or a commit.
 - pysystemtrade logs to the terminal at DEBUG level. A `critical` line may also try to send an
   email, which fails quietly without email settings.
@@ -55,7 +66,7 @@ uv sync
 uv run afts3 pst check
 ```
 
-Expected: four lines, `root: …/pysystemtrade`, `commit: e70f2c886ed9470f1f076f4021ae2bb7d66b7c31  pinned: yes`,
+Expected: four lines, `root: …/pysystemtrade`, `commit: <40-hex>  pinned: yes` (the commit printed is the checkout's HEAD: the pin `e70f2c886ed9470f1f076f4021ae2bb7d66b7c31`, or, once you have committed the bridge, that bridge-branch commit descending from it),
 `python: …`, `pandas: …`. On failure it prints `error: …` and exits 2: the checkout is off the pin
 (other than the bridge branch), a tracked `*.py`, `*.yaml`, `*.yml` or `*.csv` file is modified, or
 the sibling environment is missing. Fix that before going on. If the sibling is somewhere else, set
@@ -104,25 +115,29 @@ running; check `brew services list` and start it. Do not go on without it.
 
 Log the Gateway in to the **paper** account. In the Gateway's API settings, enable socket clients
 and note the socket port (the settings are named differently across Gateway versions; confirm in the
-Gateway itself). IB's default for the Gateway's paper session is `4002` and for its live session
-`4001`. **pysystemtrade's default `ib_port` is `4001` (`sysdata/config/defaults.yaml:41`), the live
-default**, so the port must be set explicitly in step 1.3. The paper-account guard in the daily
-cycle checks the account itself, but do not rely on the port alone.
+Gateway itself). IB's documentation gives `4002` for the Gateway's paper session and `4001` for
+its live session; **that comes from IB's documentation, not from the pin**, whose code and docs
+only ever say `4001` ("the default for the ib Gateway", `sysdata/config/defaults.yaml:41`,
+`docs/IB.md:79`) without distinguishing paper from live. So the port must be set explicitly in
+step 1.3 and confirmed in the Gateway. Do not rely on the port: the paper-account guard checks the
+account itself.
 
 ### 1.3 Private config
 
 The templates are in the fork: `afts3_bridge/examples/private_config.yaml.example` and
 `afts3_bridge/examples/private_control_config.yaml.example` (placeholders only). Copy their entries
 into `private/private_config.yaml` and `private/private_control_config.yaml` of the pysystemtrade
-checkout (the folder `private/` is git-ignored: `.gitignore:10`), or into the same two files in a
-folder you choose and name in `PYSYS_PRIVATE_CONFIG_DIR`
-(`sysdata/config/private_config.py:11`, absolute path, no dot in any folder name).
+checkout (the folder `private/` is git-ignored: `.gitignore:10`). **Prefer this default folder to
+`PYSYS_PRIVATE_CONFIG_DIR`**: a shell that lacks the variable does not find your config and
+silently falls back to pysystemtrade's defaults, including port 4001 (the live default). If you
+do use the variable (`sysdata/config/private_config.py:11`, absolute path, no dot in any folder
+name), set it in every shell, and check the read-back below in each one before any IB step.
 
 `private_config.yaml` needs, besides the template's entries:
 
 | Key | Value |
 |---|---|
-| `ib_ipaddress` | `127.0.0.1` |
+| `ib_ipaddress` | `127.0.0.1` (pysystemtrade's default, `defaults.yaml:40`: the Gateway runs on this Mac) |
 | `ib_port` | the Gateway's **paper** port (step 1.2) |
 | `ib_idoffset` | leave the default (100) unless another API client uses those ids |
 | `broker_account` | the paper account id, from the Gateway's login window. Never put it anywhere but this file |
@@ -263,7 +278,7 @@ A roll calendar says on which date each instrument moves from one contract to th
 from the prices of step 3 into a folder outside both repositories, then check it by eye.
 
 pysystemtrade's own `rollcalendars_from_db_prices_to_csv.py` cannot be run as a script: its
-`__main__` writes to `/home/rob/` (`sysinit/futures/rollcalendars_from_db_prices_to_csv.py:109-113`).
+`__main__` writes to `/home/rob/` (`sysinit/futures/rollcalendars_from_db_prices_to_csv.py:122-127`).
 Call its function with your folder instead:
 
 ```bash
@@ -296,11 +311,11 @@ cat "$ROLLDIR/SP500_micro.csv"
 ```
 
 The format is `DATE_TIME,current_contract,next_contract,carry_contract`, one row per roll, for example
-(shipped calendar of another period, for the shape only):
+(invented dates, for the shape only):
 
 ```
-2022-03-10 20:00:01,20220300,20220600,20220600
-2022-05-03 19:00:00,20220600,20220900,20220900
+2031-03-10 20:00:00,20310300,20310600,20310600
+2031-05-12 19:00:00,20310600,20310900,20310900
 ```
 
 For each instrument:
@@ -326,7 +341,7 @@ with a calendar you cannot explain.
 Builds each instrument's current, next and carry prices from the contract prices and the roll
 calendar, and writes them to the store (`futures_multiple_prices`). The module's `__main__` reads
 the calendars from pysystemtrade's own `roll_calendars_csv` folder and asks `Will overwrite
-existing prices are you sure?!` (`sysinit/futures/multipleprices_from_db_prices_and_csv_calendars_to_db.py:195-206`),
+existing prices are you sure?!` (`sysinit/futures/multipleprices_from_db_prices_and_csv_calendars_to_db.py:190-202`),
 so call the per-instrument function with your folder:
 
 ```bash
@@ -343,7 +358,9 @@ for code in ('SP500_micro', 'US10', 'GAS_US'):
 resulting multiple-price table for each instrument, with columns `PRICE`, `CARRY`, `FORWARD` and
 their contract ids. It may print `Can't add extra row as data missing`: that is the extra
 bookkeeping row it adds after the last roll, skipped because the next contract has no prices
-(`:145-148`); it is harmless.
+(`:170-174`). **It is not harmless:** the second such row is what makes the table run past the last
+roll date (`:116-119`, `:153-174`), so if the message appears the table may stop at the last roll.
+Check that each table reaches the last business day; if it does not, stop and report it.
 
 **Pass:** each table ends at about today's date with plausible prices and with `PRICE_CONTRACT`
 equal to the contract the calendar says is current. **Fail:** a traceback: report it with the
@@ -382,7 +399,7 @@ contract table in MongoDB, asks IB for each contract's exact expiry date, and ma
 are expired or out of the chain as no longer sampling
 (`sysproduction/update_sampled_contracts.py:112-137`, `:222-265`). The daily price update only
 fetches prices for contracts marked as sampling
-(`sysproduction/update_historical_prices.py:236-260`).
+(`sysproduction/update_historical_prices.py:300-321`).
 
 ```bash
 .venv/bin/python -m sysproduction.update_sampled_contracts
@@ -522,10 +539,13 @@ Failures, each with no file written and exit 2 (`error: …`):
 
 - A message naming an instrument and dates that differ: the three instruments' last prices are on
   different days. Run the price update (daily cycle step 3) and try again.
-- A non-finite value, or "no price on the latest date": the store's last business day has only NaN
-  prices (a day where IB sent no price). The command refuses rather than guess; no file is written
-  and, in the hook, nothing is written to pysystemtrade. Re-run the price updates and check the
-  stamps with `interactive_diagnostics` → "View prices".
+- `Instruments' last finite adjusted price dates differ …` or `Optimal position … is not finite`:
+  one instrument's last business day has only NaN prices (a day where IB sent no price), or a NaN
+  current price. The command refuses rather than guess; no file is written and, in the hook,
+  nothing is written to pysystemtrade. Re-run the price updates and check the stamps with
+  `interactive_diagnostics` → "View prices". **If every instrument has only NaN prices on the last
+  business day nothing refuses:** the command silently uses the previous business day. Run the
+  freshness check of the daily-cycle runbook (after step 4) before trusting any targets.
 - `pysystemtrade checkout …` about the pin: step 0.
 
 The forecasts are weak for months: with one to two years of history, EWMAC with a 64-day fast span

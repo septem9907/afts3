@@ -139,3 +139,48 @@ def test_bootstrap_exit_check_script_refuses_a_gap_and_a_stale_store(tmp_path, l
         script, tmp_path / "ok", "2022-10-31"
     )  # last price 7 weeks old
     assert stale.returncode == 1 and "business days" in stale.stdout
+
+
+DAILY = REPO_ROOT / "docs" / "runbooks" / "pst-daily-cycle.md"
+
+
+def _freshness_script(tmp_path):
+    """The daily runbook's freshness-check script, written to a file."""
+    marker = "<!-- freshness-check-script -->\n```python\n"
+    text = DAILY.read_text()
+    assert marker in text
+    path = tmp_path / "check_fresh.py"
+    path.write_text(text.split(marker, 1)[1].split("\n```", 1)[0] + "\n")
+    return path
+
+
+def test_daily_freshness_check_passes_on_the_expected_day_and_refuses_others(
+    tmp_path, local
+):
+    write_store(Truncated(local, LAST_COMMON_DATE), CODES, tmp_path / "store")
+    script = _freshness_script(tmp_path)
+    ok = _run_exit_check(script, tmp_path / "store", "2022-09-09")
+    assert ok.returncode == 0 and "PASS" in ok.stdout, ok.stdout + ok.stderr
+    late = _run_exit_check(script, tmp_path / "store", "2022-09-12")
+    assert late.returncode == 1 and late.stdout.count("expected 2022-09-12") == 3
+
+
+def test_daily_freshness_check_refuses_one_instrument_a_day_behind(tmp_path, local):
+    class Behind(Truncated):
+        def daily_prices(self, code):
+            frame = super().daily_prices(code)
+            return frame.iloc[:-1] if code == "US10" else frame
+
+        def carry(self, code):
+            frame = super().carry(code)
+            return frame.iloc[:-1] if code == "US10" else frame
+
+    write_store(Behind(local, LAST_COMMON_DATE), CODES, tmp_path / "store")
+    done = _run_exit_check(
+        _freshness_script(tmp_path), tmp_path / "store", "2022-09-09"
+    )
+    assert done.returncode == 1
+    assert (
+        "US10: last price" in done.stdout
+        and "SP500_micro: last price" not in done.stdout
+    )

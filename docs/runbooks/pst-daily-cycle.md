@@ -65,7 +65,10 @@ Until this is done the guard refuses every account (`rule is unconfirmed`), so n
 3. Set `PAPER_ACCOUNT_PREFIXES` in `afts3_bridge/paper_guard.py` to the confirmed form, as a
    tuple with a trailing comma: `("DU",)`. Without the comma, `("DU")` is a string, which the
    guard refuses as malformed. This constant is the only change: the tests read the rule as
-   shipped and check that it is well formed and refuses a live-like id.
+   shipped and check that it is well formed and refuses a live-like id. Once the bridge branch
+   is committed, **commit this edit on the bridge branch too (owner)**: AFTS3's pin check refuses a
+   checkout with a modified tracked `*.py` file, so an uncommitted edit makes `afts3 pst check`
+   and the hook fail, with no hint why.
 4. Run the bridge tests by their explicit path (upstream's plain `pytest` does not collect them):
    `.venv/bin/python -m pytest afts3_bridge/tests -q`. Then run step 1 again: it should pass.
 5. Record the observed id form (never the id itself) in the plan and ADR-001.
@@ -87,7 +90,20 @@ Until this is done the guard refuses every account (`rule is unconfirmed`), so n
 - The cycle is run by hand after the US close. pysystemtrade's daily price bar for a future is
   the exchange session; run step 3 only after the session of the day you want has ended (check
   the hours with `interactive_diagnostics`, "View instrument configuration" → "View trading hours
-  for all instruments"), otherwise the last bar is partial.
+  for all instruments" **(owner, IB: it asks the broker)**), otherwise the last bar is partial.
+- The folder for the hook's audit copies exists: `mkdir -p private/backtests` in `../pysystemtrade`
+  (the default `backtest_store_directory` is `private.backtests`; the hook creates only the
+  strategy's sub-folder, without parents, `sysproduction/data/backtest.py:219-221`). If you use
+  `PYSYS_PRIVATE_CONFIG_DIR`, use the folder `backtest_store_directory` resolves to.
+- In the private control config the hook entry keeps `max_executions: 1`. The hook closes its own
+  data connection (and the IB session its guard opened) at the end of each run, so a second
+  execution in one process is refused by the guard ("the Gateway session reports no accounts").
+- **Reading the outputs.** Several scripts below log a failure as `critical`, a warning or a
+  quiet return and still exit with status 0, so the exit status proves nothing. For every
+  non-interactive command, run it as
+  `<command> 2>&1 | tee "$HOME/pst-scratch/logs/<name>_$(date +%Y%m%d).log"` (`mkdir -p` the folder)
+  and then `grep -E "CRITICAL|ERROR|WARNING|Traceback|Not starting|Can't start" <log>`: read every
+  line it prints. Interactive menus are read on the terminal.
 - Commands run in `../pysystemtrade` with `.venv/bin/python -m …` (not the
   `sysproduction/linux/scripts` wrappers, which need `~/.profile` and `$SCRIPT_PATH`). Every
   command below was checked at the pin (`e70f2c8`); prompts are quoted from the code.
@@ -100,12 +116,14 @@ working directory. Check, in the shell that will run step 7:
 ```bash
 command -v uv                          # must print a path: uv is on this shell's PATH
 cd ../afts3 && git status --short      # must print nothing
-uv sync                                # so the hook does not need the network
-uv run afts3 pst check                 # pinned: yes
+uv sync --locked                       # the lock file is current; the hook then needs no network
+uv run afts3 pst check                 # pinned: yes (the pin, or a bridge-branch commit descending from it)
 ```
 
-- `uv` missing from the PATH of the process running step 7 makes the hook fail (critical, nothing
-  written).
+- `uv` must be on the PATH of **the process that runs step 7** (`update_system_backtests`, and later
+  `run_systems` if it is ever scheduled), not only of an interactive shell. Missing, the hook
+  fails (critical, nothing written). `uv sync --locked` fails when `uv.lock` is out of date: fix
+  that in the AFTS3 checkout (owner) before the cycle.
 - The AFTS3 checkout must be a source checkout (the commit lookup and `tools/pst/` resolve from
   it), not an installed copy.
 - The targets file records `afts3_commit`, with `-dirty` added when the AFTS3 tree has any
@@ -172,10 +190,65 @@ properly` (critical): the multiple prices show a roll that has not been handled.
 that instrument and ask: rolling (`interactive_update_roll_status`) is a separate procedure, not
 covered here. Any other exception: stop, keep the output.
 
-A store whose last business day has only NaN prices for an instrument makes the next steps
-refuse: step 7 writes nothing (`latest_targets` refuses a NaN row, spec §6.4) and a costs-on
-AFTS3 backtest on that store raises (NOTE-030). Re-run step 3 and step 4, check the stamps with the
-menu above, and do not go on until the last row of every instrument has a price.
+### What a NaN last day does (measured), and the freshness check
+
+- NaN prices on the last business day for **one** instrument (or a NaN current price): the AFTS3
+  command refuses, because the instruments' last priced dates then differ. The hook writes
+  nothing (`latest_targets` refuses; a costs-on AFTS3 backtest on such a store also raises,
+  NOTE-030).
+- NaN prices on the last business day for **every** instrument: nothing refuses. `latest_targets`
+  takes the previous business day, the latest date with a finite price common to all, and the
+  hook's own date check uses the last business day with a finite price too, so it agrees. The
+  targets for **yesterday's prices are accepted silently** and the order generator trades on them.
+  Neither the hook nor the report says so; only the `price_date` column shows it.
+
+So, right after steps 3 and 4 and before anything else, check that each instrument's latest
+adjusted-price date is the business day you expect (the day whose session you updated; for a run
+on Tuesday evening after the close, Tuesday). Save the script below as `check_fresh.py` in your
+scratch folder (outside both repositories) and run it in the AFTS3 checkout:
+
+<!-- freshness-check-script -->
+```python
+"""Freshness check: each paper instrument's last finite adjusted price is on one date."""
+
+import sys
+
+import pandas as pd
+
+from afts3.integrations.pysystemtrade.repository import PstParquetRepository
+
+CODES = ["SP500_micro", "US10", "GAS_US"]
+
+store, expected = sys.argv[1], pd.Timestamp(sys.argv[2])
+repo = PstParquetRepository(store)
+problems = []
+for code in CODES:
+    try:
+        last = repo.daily_prices(code)["adjusted"].dropna().index[-1]
+    except Exception as exc:  # a missing instrument, an empty or unreadable file
+        problems.append(f"{code}: cannot read prices ({type(exc).__name__}: {exc})")
+        continue
+    print(f"{code}: last adjusted price {last.date()}")
+    if last != expected:
+        problems.append(f"{code}: last price {last.date()}, expected {expected.date()}")
+if problems:
+    print("FAIL")
+    print("\n".join(problems))
+    sys.exit(1)
+print(f"PASS: all instruments end on {expected.date()}")
+```
+
+```bash
+cd ../afts3
+uv run python /path/to/check_fresh.py "$PARQUET_STORE" 2026-12-08       # the expected business day
+echo "exit status: $?"
+```
+
+**Pass:** `PASS: all instruments end on …`, exit 0. **Fail** (exit 1, `FAIL` and a line per
+instrument): **stop the cycle.** Re-run steps 3 and 4 and check again; a day on which IB sent no
+bar for any instrument (an exchange holiday, a Gateway outage) is not a day to trade on.
+Do not go on to step 5 on a failed check. (A wall-clock freshness check inside the hook is a
+possible later owner decision; today this script is the control.)
 
 ## Step 5: update total capital (owner, IB)
 
@@ -208,8 +281,10 @@ No prompt. Allocates the total to strategies with `strategy_capital_allocation` 
 
 **Check:** `Updated capital for afts3_trend_carry to …` (equal to the capital of step 5, since the
 weight is the only one). **On failure:** it logs `Error […] whilst allocating strategy capital`
-(critical) and exits normally, so read the output: no total capital (run step 5) or a missing
-`strategy_capital_allocation` entry. The hook refuses a missing or non-positive capital in step 7.
+(critical) and exits normally, so read the output: no total capital (run step 5). Without `strategy_weights` under
+`strategy_capital_allocation` the default function splits the capital equally over `strategy_list`
+with a warning (`strategy_allocation.py:50-78`), so a missing entry is not an error but would
+give a wrong share once a second strategy exists. The hook refuses a missing or non-positive capital in step 7.
 
 ## Step 7: the systems run, through the hook (owner, IB for the guard)
 
@@ -238,8 +313,14 @@ What the hook does, in this order (`afts3_bridge/run_system_afts3.py`): the pape
 the strategy capital and base currency (USD only); `uv run --project <afts3_root> afts3 pst
 positions …` writing a temporary targets file; checks of that file against pysystemtrade's data
 (the strategy's three instruments exactly, finite numbers, `lower ≤ upper`, the capital passed, each
-`price_date` equal to pysystemtrade's latest adjusted-price date); a **copy of the file kept** in the
-strategy's backtest folder; and only then one `bufferedOptimalPositions` per instrument.
+`price_date` and `price` equal to pysystemtrade's latest adjusted price, the config's SHA-256);
+a refusal when pysystemtrade holds an optimal position for this strategy for an instrument that
+is not in the AFTS3 config (see "Retiring an instrument" below); a **copy of the file kept** in
+the strategy's backtest folder; and only then one `bufferedOptimalPositions` per instrument.
+`max_executions` stays 1.
+
+**Any `critical` line from the hook stops the cycle.** Do not go on to step 8 or later until you
+have read it, understood it and fixed it (a critical may also send an email).
 
 **Check:**
 
@@ -251,24 +332,30 @@ strategy's backtest folder; and only then one `bufferedOptimalPositions` per ins
   .venv/bin/python -m afts3_bridge.report afts3_trend_carry
   ```
 
-  It lists `afts3_commit` (no `-dirty`), `pysystemtrade_commit` (`e70f2c88…`), the capital, and per
+  It lists `afts3_commit` (no `-dirty`), `pysystemtrade_commit` (the pin `e70f2c88…`, or the bridge-branch commit you are on), the capital, and per
   instrument `price_date`, `price`, `optimal`, `lower`, `upper`. The three `price_date`s equal the
   day you updated. Read the numbers: a position far from what the capital and risk target imply
   (NG is a 10 000 MMBtu contract) is a reason to stop before step 9, not after.
 
 **On failure:** the hook logs a **critical** line `AFTS3 hook for strategy afts3_trend_carry failed
-(<Error>: <message>); optimal positions written before the failure: none` and raises. With
-`none`, nothing was written: fix and rerun. If it names instruments, a write failed partway:
-those instruments have new bands and the others the old ones; do not run step 9 until a rerun
-completes (a rerun rewrites all three). Causes:
+(<Error>: <message>); optimal positions written before the failure: none; targets file: …` and
+raises. With `none`, nothing was written: fix and rerun. If it names instruments, a write failed
+partway: those instruments have new bands and the others the old ones; do not run step 9 until a
+rerun completes (a rerun rewrites all three). A targets file the hook had already kept is
+renamed `…_afts3_targets.partial.json` and the AFTS3 report ignores it: **move every
+`*.partial.json` out of `private/backtests/afts3_trend_carry/` into your evidence folder** before
+step 12, because `afts3 pst reconcile` reads every `*.json` in that folder. Causes:
 
 | Message contains | Do |
 |---|---|
-| `FAIL`/`PaperAccountError` (the guard) | Return to step 1. |
+| `Paper-account guard refused: …` and `PaperAccountError` (the guard logs its own critical and the hook adds none) | Return to step 1. |
 | `[Errno 2] … 'uv'` or `No such file` | `uv` is not on the PATH of this process (step 2). |
 | `timed out` | AFTS3 took longer than `timeout_seconds` (default 120): run the command by hand to see why; set `timeout_seconds` in the control config entry if justified. |
-| `afts3 pst positions … exited` with the AFTS3 stderr | Read it: usually the store (NaN last row, instruments ending on different days, `pysystemtrade checkout …` the pin). Fix the cause in the store (steps 3-4) or the checkout. |
-| a `price_date` that differs from pysystemtrade's | The file is stale or the store changed under it: rerun steps 3-4 and 7. |
+| `AFTS3 exited with code N: uv run … afts3 pst positions …; last lines of stderr` | Read the stderr: usually the store (NaN last row, instruments ending on different days, `pysystemtrade checkout …` the pin). Fix the cause in the store (steps 3-4) or the checkout. |
+| `AFTS3 could not start` | `uv` or the AFTS3 folder is not reachable from this process (step 2). |
+| `targets file refused: …` (a `price_date` or `price` that differs from pysystemtrade's, wrong instruments, non-finite numbers, `lower > upper`) | The file is stale or the store changed under it: rerun steps 3-4 and 7. |
+| `config_sha256 … is not the SHA-256 … of the AFTS3 config` | The config changed while the command ran, or `afts3_config_filename` names another file than the one AFTS3 used: rerun; if it repeats, check the control config. |
+| `pysystemtrade holds optimal positions for strategy … for instruments not in the AFTS3 config` | An instrument was removed from the config without being retired: see "Retiring an instrument", or put it back. |
 | `is not an absolute path` | `afts3_root` in the control config. |
 | `Capital data is missing` / `not a positive number` | Steps 5-6. |
 | an import error or `NOT FOUND: Module afts3_bridge…` | The bridge is not installed in the sibling environment (bootstrap step 0). |
@@ -291,8 +378,26 @@ of step 7. Then `Return` out of the menu.
 
 ## Step 9: create the instrument orders (owner)
 
-First run the guard again (step 1 commands), because the Gateway session may have changed since:
-**Pass** is required, otherwise stop.
+**First, set the brakes you want, then run the guard, then create the orders.** Overrides and
+position limits act **only when the order generator runs** (`strategy_order_handling.py:85-90,
+113-196`): set them *before* this step. They do nothing to orders that are already on the stack;
+the stack handler checks only instrument locks and trade limits
+(`create_broker_orders_from_contract_orders.py:103,137`).
+
+Brakes, in `.venv/bin/python -m sysproduction.interactive_controls` (Return exits each level):
+
+- `2` "Trade control (override)" → `22` "Update / add / remove override for instrument in database":
+  the instrument code, then `Your value?` `-1` for "No trading" (`-2` reduce only, `0` close,
+  `1` no override; `sysobjects/production/override.py:12-17`), then `y` to
+  `Are you sure? (y/other)`;
+- `1` "Position limits" → `11` "Change position limit for instrument": a small limit for the first
+  cycles; `0` "Trade limits" → `1` "Change/add global trade limit for instrument": a trade limit
+  *is* checked by the stack handler when broker orders are created, so it also holds orders
+  already on the stack;
+- a manual instrument lock (`interactive_order_stack` → `3` → `33`) is **not** a brake: the
+  handler clears every lock that has no position break (`checks.py:54-66`).
+
+Run the guard (step 1 commands): **Pass** is required, otherwise stop. Then:
 
 ```bash
 .venv/bin/python -m sysproduction.update_strategy_orders
@@ -301,9 +406,17 @@ First run the guard again (step 1 commands), because the Gateway session may hav
 Same prompt as step 7 (`Which strategy?`, `0: afts3_trend_carry`, `1: ALL`, `Your choice? <RETURN
 for ALL>`): type `0`. The order generator `orderGeneratorForBufferedPositions` compares each
 instrument's actual position with its band and places **instrument-level orders on the stack**
-(MongoDB) to trade into the band, subject to the trade limits, position limits and overrides
-(`sysexecution/strategies/classic_buffered_positions.py:38-140`). **Nothing goes to IB yet**: the
-stack handler (step 10) turns them into contract orders and sends them.
+(MongoDB) to trade into the band, subject to the overrides and position limits above
+(`sysexecution/strategies/classic_buffered_positions.py:37-196`). **Nothing goes to IB yet**: the
+stack handler (step 10) turns them into contract orders and sends them. The generator trades to
+the nearer edge of the band, not to the optimal position: with a band wholly above 0 the order is
+`round(lower)`, with one wholly below 0 it is `round(upper)`, and with 0 inside the band there
+is no trade (a zero order may still appear on the stack; it is harmless).
+
+A second run in the same cycle nets against the unfilled orders already on the stack and adds only
+the residual; a zero residual is refused with `Ignoring new order as either zero size or it
+replicates an existing order on the stack` (`sysexecution/order_stacks/instrument_order_stack.py:71-152`;
+`strategy_order_handling.py:212-226`). Still, look at the stack before rerunning.
 
 **Check before step 10:**
 
@@ -311,45 +424,64 @@ stack handler (step 10) turns them into contract orders and sends them.
 .venv/bin/python -m sysproduction.interactive_order_stack
 ```
 
-Menu `0` (View) → `1` (View instrument order stack): the orders match the difference between the
-bands and the current positions. On the first cycle every position is 0, so you expect one order
-per instrument whose band does not contain 0, of about the band's size. **An order you cannot
-explain is a stop**: leave the menu, do not start step 10, and either delete the stack from the same
-tool (menu `4`, "Delete and clean") or set a brake first (below). (Return exits each menu level.)
+Menu `0` (View) → `1` (View instrument order stack): each order equals the edge described above
+minus the current position. On the first cycle every position is 0. **An order you cannot explain is a
+stop.** The brakes above do not remove it. Do one of these before anything else:
 
-Brakes, in `.venv/bin/python -m sysproduction.interactive_controls`:
+- delete it: `interactive_order_stack` → `4` "Delete and clean" → `41` "Delete specific order ID",
+  or `40` "Delete entire stack" (both say CAREFUL; `42` is the end-of-day process);
+- set a trade limit as above (checked at step 10);
+- do not start step 10 at all, and leave the stack as it is until the cause is found.
 
-- `2` "Trade control (override)" → `22` "Update / add / remove override for instrument in database":
-  the instrument code, then `Your value?` `-1` for "No trading" (`-2` reduce only, `0` close,
-  `1` no override; `sysobjects/production/override.py:12-17`), then `y` to
-  `Are you sure? (y/other)`;
-- `1` "Position limits" and `0` "Trade limits": set a small limit for the first cycles;
-- `4` "Process control" → `41` to STOP or PAUSE the stack handler (step 11).
-
-**On failure:** a `critical` or traceback from the generator: stop, keep the output. The generator
-reads the stack and the positions each time it runs, but this runbook has not checked what a second
-run does to orders already on the stack: after a failure, look at the instrument order stack
-(menu `0` → `1` above) before running it again, and run it once per cycle.
+**On failure:** a `critical` or traceback from the generator: stop, keep the output.
 
 ## Step 10: the stack handler, in market hours (owner, IB; orders are sent here)
 
-Do this only with the paper-account guard just passed (step 9), the stack checked, and you watching.
-The first cycles are supervised by the owner for their whole duration.
+This is the step that sends orders to IB. It has no paper-account guard of its own
+(`sysproduction/run_stack_handler.py:6-28`): it connects with whatever `ib_port` and
+`broker_account` the **shell that starts it** reads from private config. If pysystemtrade does not
+find the private config it prints `Private configuration '…' is missing or misconfigured` and
+silently falls back to `ib_port: 4001` (`sysdata/config/private_config.py:24-29`,
+`defaults.yaml:41`), which is IB's live default. So, in **the shell you will start the handler
+from**, immediately before it:
+
+1. confirm which config this shell loads (the read-back of bootstrap step 1.3: it must print your
+   paper port, your store, `broker_account set`, and not the line `Private configuration …
+   missing`);
+2. run the guard (step 1 commands, same shell, same `PYSYS_PRIVATE_CONFIG_DIR`, Gateway logged in
+   as it is now): **Pass** is required. Run both again whenever the handler is restarted or the
+   Gateway has been restarted or re-logged in, however short the time since step 9;
+3. check the process status and set it to Go. Step 11's STOP persists after the process ends, so
+   the next day's start returns at once. In `interactive_controls`: `4` → `40` (View process
+   controls and status): if `run_stack_handler` is not on Go, `4` → `41` (Change status of process
+   control) → `run_stack_handler` → `1` (Go);
+4. check the window. The process runs only between its start and stop times in the Mac's local
+   time, by default `00:01` and `19:45` (`syscontrol/control_config.yaml:3,15`). Started before
+   `00:01` it waits; started **after `19:45` it returns at once** (`syscontrol/run_process.py:98-101,
+   170-181, 279-298`). If US market hours extend past `19:45` where you are, set
+   `process_configuration_stop_time` for `run_stack_handler` in the private control config first
+   (it merges with the defaults) and confirm it with `interactive_controls` → `4` → `45` (View
+   process configuration).
+
+Then start it, with the stack checked and you watching. The first cycles are supervised for their
+whole duration.
 
 ```bash
 .venv/bin/python -m sysproduction.run_stack_handler
 ```
 
-No prompt. The process waits for its start time and runs between its start and stop times in the
-Mac's local time: by default `00:01` to `19:45` (`syscontrol/control_config.yaml:3,15`, process
-`run_stack_handler`). If US market hours extend past that in your time zone, the handler stops itself
-(`Passed finish time of process`) while orders are working: set `process_configuration_stop_time`
-for `run_stack_handler` in the private control config and confirm it with `interactive_controls`
-→ `4` → `45` (View process configuration). It does not exit by itself earlier: it loops over, every
-half second, `check_external_position_break`, `spawn_children_from_new_instrument_orders` (contract
-orders from the instrument orders), `create_broker_orders_from_contract_orders` (**this sends
-orders to IB**), `process_fills_stack`, `handle_completed_orders`, `generate_force_roll_orders`
-and `refresh_additional_sampling_all_instruments`
+No prompt. **If the prompt comes back within seconds, it did not start: that is a failure, not
+"waiting".** Exit status is 0 either way. Look at the lines it printed: `Passed finish time of
+process` (outside the window), `Process control marked as STOP` or `Can't start process
+run_stack_handler at all since STOPPED by control` (status not Go), `because process NO RUN
+status`, `because already running` (see below). Fix the cause and start again; nothing was sent.
+A started handler stays in the foreground and prints a line every minute or so; it runs the loop
+described next.
+
+It loops, every half second, over `check_external_position_break`,
+`spawn_children_from_new_instrument_orders` (contract orders from the instrument orders),
+`create_broker_orders_from_contract_orders` (**this sends orders to IB**), `process_fills_stack`,
+`handle_completed_orders`, `generate_force_roll_orders` and `refresh_additional_sampling_all_instruments`
 (`sysproduction/run_stack_handler.py:14-28`).
 
 **Watch:**
@@ -363,9 +495,10 @@ and `refresh_additional_sampling_all_instruments`
 
 **On failure:**
 
-- `Can't start process … since already running`/`because already running`: a former run died without
-  closing. In `interactive_controls`: `4` → `43` (Mark process as close) for `run_stack_handler`
-  (or `44` for all dead processes), only after confirming no stack handler is running.
+- `because already running` / `Can't start process … since already running`: a former run died
+  without closing. In `interactive_controls`: `4` → `43` (Mark process as close) for
+  `run_stack_handler` (or `44` for all dead processes), only after confirming no stack handler is
+  running.
 - an order stuck or rejected at IB: leave it to the handler's end-of-day clean-up (below) or
   cancel it in the Gateway, then reconcile (step 12). Never edit the database by hand.
 - anything you do not understand: STOP it (step 11).
@@ -381,13 +514,15 @@ Stop it from process control, not with Control-C:
 On STOP the handler finishes its loop and runs `safe_stack_removal` on exit: it cancels unfilled
 broker orders, processes fills and completions and clears the stack
 (`sysexecution/stack_handler/stack_handler.py:23-52`). Wait for `Process control run_stack_handler
-marked close`, or for the process to exit. Control-C instead leaves the process marked running and
-orders on the stack (see the `already running` fix above). Unfilled orders at the end of the day
-are cancelled by that clean-up: they are not carried over.
+marked close`, or for the process to exit. **STOP stays set after the process has ended: before
+the next cycle's step 10, set it back to Go** (step 10, item 3). Control-C instead skips
+`safe_stack_removal`: broker orders **stay working at IB** (cancel them in the Gateway), orders
+stay on the stack, and the process stays marked running (see the `already running` fix above).
+Unfilled orders at the end of a clean day are cancelled by that clean-up: they are not carried over.
 
-## Step 12: reconcile (agent or owner, no IB)
+## Step 12: reconcile
 
-Two reports, one for each side.
+Two reports, one for each side. The first is **(agent or owner, no IB)**; the second connects to IB and is **(owner, IB)**.
 
 **AFTS3: targets against pysystemtrade's recorded positions** (in the AFTS3 checkout; command
 as in plan Task 15):
@@ -404,7 +539,7 @@ uv run afts3 pst reconcile \
 `--targets` is the folder where the hook keeps its targets files (`backtest_store_directory`
 `private.backtests`, resolved to `private/backtests` in the pysystemtrade checkout, plus the
 strategy name; `sysproduction/data/backtest.py:267-274`, checked at the pin). It reads every
-`*.json` there and refuses an invalid one by name. Add `--timezone <IANA zone>` if the Mac's
+`*.json` there and refuses an invalid one by name. A `…_afts3_targets.partial.json` left by a failed hook run would be read too: move it out first (step 7). Add `--timezone <IANA zone>` if the Mac's
 zone is not the one pysystemtrade's time stamps use (default: this machine's). Exit 0 and
 `wrote …` means the report was produced, **even when it shows breaks**; exit 2 and `error: …` means
 no report. It also exits 2 when no instrument has a recorded position for `--strategy` (nothing
@@ -416,12 +551,13 @@ within `[lower, upper]`), `break` (outside the band, and a position newer than t
 `pending` (outside the band with no fill newer than the targets file, so an order is expected),
 or `missing` (no position recorded for that instrument). Right after step 9 or during step 10 an
 instrument whose order has not filled shows `pending`; after the handler's clean-up of a finished
-day everything should be `inside`. A `pending` that stays after the day's clean-up, or any
+day everything should be `inside`, except an instrument whose band contains 0 and that was never
+traded, which stays `missing` (no position was ever recorded: normal). A `pending` that stays after the day's clean-up, or any
 `break`, means an order was not created or filled, a limit or override held it, or the
 instrument is locked: find the reason (steps 9 and 10) before the next cycle and write it in
 the evidence for ADR-001.
 
-**pysystemtrade against IB:**
+**pysystemtrade against IB (owner, IB):** this report reads IB's positions and trades, so only the owner starts it (guard first, step 1).
 
 ```bash
 cd ../pysystemtrade
@@ -431,6 +567,82 @@ cd ../pysystemtrade
 Menu `6` (Reports) → `64` (Reconcile report) → `1: Print or 2: email or 3: file or 4: email and
 file?` Return (Print). It prints the position breaks, pysystemtrade's and IB's positions, recent
 trades and the optimal positions. Any listed break is a stop for the next cycle.
+
+## Retiring an instrument (owner)
+
+The hook refuses to run while pysystemtrade holds an optimal-position entry for this strategy for
+an instrument that is not in the AFTS3 config, because the order generator trades every instrument
+with an entry, however old (`run_system_afts3.py`, `_check_no_optimal_positions_outside`). At the
+pin there is **no delete for optimal positions**: `optimalPositionData`
+(`sysdata/production/optimal_positions.py`) has no delete method, no menu of `interactive_controls`
+or `interactive_order_stack` offers one, and the Parquet class only reads and writes. Each entry is
+a file in the store, `<parquet_store>/optimal_positions/<strategy> <instrument>.parquet` (one space;
+`sysdata/parquet/parquet_optimal_positions.py:14-62`, key `"%s %s"` in
+`sysobjects/production/tradeable_object.py:98-99`). So retiring an instrument is: close the
+position, then move that file out of the store by hand. No pysystemtrade API is invented here, and
+the file move below has not been run.
+
+1. **Decide the new config first.** Remove the instrument from `instruments` in the AFTS3 config,
+   make the remaining weights sum to 1, and ask for the IDM for the new instrument count from the
+   book's table (never estimate it). The config is a tracked file: commit it, so the audit trail
+   names a clean commit (step 2).
+2. **Close the position.** Before step 9, set the instrument's override to `0` ("Close"):
+   `interactive_controls` → `2` → `22`, the code, `Your value?` `0`, `y`. Run step 9 and check the
+   instrument order stack: it must be a trade to exactly flat (step 9, "Check before step 10").
+   Run step 10 with all its checks, then step 11. Confirm the position is 0 in both
+   `interactive_diagnostics` → `5` → `51` and the Gateway.
+3. **Remove the entry.** With no pysystemtrade process running (every process on STOP or closed),
+   list the files, check the exact name, and **move** (not delete) the file to your evidence
+   folder:
+
+   ```bash
+   ls "$PARQUET_STORE/optimal_positions/"
+   mkdir -p "$HOME/pst-scratch/retired"
+   mv "$PARQUET_STORE/optimal_positions/afts3_trend_carry GAS_US.parquet" "$HOME/pst-scratch/retired/"
+   ```
+
+   (GAS_US stands for the retired instrument.) Then clear the instrument's override back to `1`
+   ("No override") so it does not hold the code if it returns.
+4. **Check.** `.venv/bin/python -m sysproduction.interactive_diagnostics` → `5` → `50`: the
+   instrument is gone from the strategy's optimal positions. Run step 7: the hook runs without the
+   refusal. Run reconcile (step 12); the retired instrument no longer appears in new targets
+   files, and older files still list it (history).
+
+If the instrument is to stay in the strategy, put it back in the AFTS3 config instead.
+
+## First IB run checklist (owner)
+
+Things nobody could check without the Gateway, MongoDB or the paper account. Tick each on the
+first run; write what you saw (never an account id) in the ADR-001 evidence.
+
+1. **Paper port.** The Gateway's API port: IB's documentation gives 4002 for a Gateway paper
+   session and 4001 for live; the pin shows only 4001 (`defaults.yaml:41`) and nothing about
+   paper. Confirm the port in the Gateway's settings and the `ib_port` read-back (bootstrap 1.3).
+2. **Account id form.** Run the rule confirmation (above): expected `DU…`, to be recorded.
+3. **Market-data permissions** on the paper account for MES (CME), ZN (CBOT) and NG (NYMEX):
+   historical bars for active and expired contracts (about two years); the time the seeding takes
+   (IB's pacing); live data for the stack handler's execution.
+4. **Roll calendars** for the three instruments, especially GAS_US (monthly cycle,
+   `RollOffsetDays -35`, `CarryOffset -1`): check by eye (bootstrap step 4).
+5. **Multiple prices reach the last business day**, and the adjusted series' last value equals the
+   multiple prices' `PRICE` (bootstrap steps 5 and 6).
+6. **`update_sampled_contracts`** gets expiries from IB and prints no `YOU NEED TO ROLL` on the
+   seeded chain (bootstrap step 7).
+7. **`update_fx_prices` for all twelve pairs.** Some may fail, and an exception stops the loop
+   (`update_fx_prices.py:38-51`); the three USD instruments need none of them.
+8. **The paper account's value** (often large) and the positions it implies (NG is 10 000 MMBtu):
+   read both after step 7, before step 9.
+9. **`broker_account` not in the session.** How `ib_async` and IB route an order when
+   `broker_account` is not among the session's accounts is not established; the guard is the
+   protection, so never run step 10 without it passing.
+10. **The hook's first run time** against `timeout_seconds` (120): `uv` may sync on first use.
+    Run `uv run afts3 pst check` once beforehand so the first run is not the sync.
+11. **The stack handler across the CME daily break**, outside trading hours and over a Gateway
+    auto-restart: watch it; after any Gateway restart run the guard again (step 10).
+12. **`check_external_position_break`** on a paper account that holds non-futures or other
+    positions: close them first or expect locks.
+13. **`--timezone` for reconcile** against pysystemtrade's time stamps on this Mac: compare one
+    row of the report with the time of a fill you watched.
 
 ## Evidence for ADR-001 (first supervised cycles)
 

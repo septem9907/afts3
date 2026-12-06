@@ -10,7 +10,7 @@ annualised roll, the pin also refuses modified tracked `*.yaml`, `*.yml` and `*.
 amended in Stage C (§6.3: `update_sampled_contracts` runs after the multiple prices exist, the
 scripts are called as functions, `pst-bootstrap.md`; §6.6 and §13 C3: the report entry point is
 `python -m afts3_bridge.report`, `strategy_report` is left out of `run_reports` for this strategy;
-§6.6: the audit copy of the targets file precedes the position writes; §6.7: the rule is the
+§6.6: the audit copy of the targets file precedes the position writes, and the hook's added refusals (extra optimal positions, price, config hash), exclusive audit copy and `max_executions: 1`; §6.7: the rule is the
 constant `PAPER_ACCOUNT_PREFIXES`, empty until the owner confirms the Gateway's id form).
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
@@ -448,24 +448,30 @@ process_configuration_methods:
 1. paper-account guard (§6.7);
 2. strategy capital and base currency, as `runSystemClassic._get_currency_and_capital` does; base
    currency other than USD stops;
-3. run `uv run --project <afts3_root> afts3 pst positions …` with the store path from config, the
+3. refuse, before anything is written, when pysystemtrade holds an optimal position for this
+   strategy for an instrument no longer in the AFTS3 config (the order generator would keep
+   trading its last band);
+4. run `uv run --project <afts3_root> afts3 pst positions …` with the store path from config, the
    capital, a temp output file and a timeout; a non-zero exit logs `critical` and stops;
-4. validate the file: schema, the strategy's instruments exactly, `lower ≤ upper`, and each
+5. validate the file: schema, the strategy's instruments exactly, `lower ≤ upper`, each
    `price_date` equal to the latest date of pysystemtrade's adjusted prices for that instrument
-   (stale → stop);
-5. keep the targets file next to pysystemtrade's backtest files (audit trail), before any
-   write (amended in Stage C);
-6. for each instrument write `bufferedOptimalPositions(date=now, lower_position, upper_position,
+   (stale → stop), each `price` equal to that day's adjusted price (relative tolerance 1e-9), the
+   capital passed, and `config_sha256` equal to the SHA-256 of the configured AFTS3 config file;
+6. keep the targets file next to pysystemtrade's backtest files (audit trail), created exclusively
+   (an existing file is never replaced) and renamed `…_afts3_targets.partial.json` if a later
+   step fails, before any write (amended in Stage C);
+7. for each instrument write `bufferedOptimalPositions(date=now, lower_position, upper_position,
    reference_price=<file price>, reference_contract=<priced contract id>)` through
    `dataOptimalPositions`, as `updated_buffered_positions` does; no pysystemtrade backtest
-   pickle is stored (§13 C3).
+   pickle is stored (§13 C3). The hook closes its own `dataBlob` (and the IB connection the guard
+   opened) after each run, so `max_executions` stays 1.
 
 Strategy list entry (`strategy_list.afts3_trend_carry`) uses `afts3_bridge.report.report_afts3`
 as `reporting_code` and no `load_backtests`. pysystemtrade's own strategy report stops on a
 strategy without a stored backtest (`IndexError` in `get_most_recent_backtest`, uncaught), so
 `strategy_report` is left out of `run_reports` for this strategy and the AFTS3 report is printed
 with `python -m afts3_bridge.report <strategy_name>` (amended in Stage C). Characterisation tests in `afts3_bridge/tests/`
-exercise steps 2–6 with pysystemtrade's objects and fake data (no IB, no MongoDB) and run with
+exercise steps 2–7 with pysystemtrade's objects and fake data (no IB, no MongoDB) and run with
 pysystemtrade's own pytest in the sibling environment.
 
 ### 6.7 Paper-account guard (FR-I12)
