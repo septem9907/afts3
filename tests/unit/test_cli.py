@@ -186,3 +186,9 @@ def test_cli_pst_positions_capital_must_be_a_number(capsys):
     argv = ["pst", "positions", "c.yaml", "--store", "s", "--out", "o"]
     assert main([*argv, "--capital", "lots"]) == 2
     assert "--capital" in capsys.readouterr().err
+
+
+def test_cli_pst_reconcile_needs_store_targets_strategy_and_out(capsys):
+    argv = ["pst", "reconcile", "--store", "s", "--targets", "t", "--out", "o"]
+    assert main(argv) == 2  # no --strategy
+    assert "--strategy" in capsys.readouterr().err

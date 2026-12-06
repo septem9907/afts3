@@ -10,7 +10,9 @@ Sub-commands:
 - ``afts3 pst check``: check the sibling pysystemtrade checkout (pin, environment);
 - ``afts3 pst export``: write AFTS3 data in pysystemtrade's CSV layout;
 - ``afts3 pst positions <config> --store PATH --capital X --out FILE``: write the
-  target-positions file (``afts3.targets/1``) from a pysystemtrade store.
+  target-positions file (``afts3.targets/1``) from a pysystemtrade store;
+- ``afts3 pst reconcile --store PATH --targets DIR --strategy NAME --out FILE.md``:
+  compare the targets files with pysystemtrade's recorded strategy positions.
 
 Configuration and data errors are printed as ``error: ...`` with exit code 2.
 """
@@ -72,6 +74,22 @@ def build_parser() -> argparse.ArgumentParser:
     positions.add_argument("--capital", type=float, required=True)
     positions.add_argument("--out", type=Path, required=True)
     positions.set_defaults(func=_run_pst_positions)
+    reconcile = pst_sub.add_parser(
+        "reconcile",
+        help="compare targets files with pysystemtrade's strategy positions",
+    )
+    reconcile.add_argument("--store", type=Path, required=True)
+    reconcile.add_argument(
+        "--targets", type=Path, required=True, help="folder of targets *.json files"
+    )
+    reconcile.add_argument("--strategy", required=True, help="pysystemtrade strategy")
+    reconcile.add_argument("--out", type=Path, required=True, help="Markdown report")
+    reconcile.add_argument(
+        "--timezone",
+        default=None,
+        help="IANA zone of pysystemtrade's time stamps (default: this machine's)",
+    )
+    reconcile.set_defaults(func=_run_pst_reconcile)
     return parser
 
 
@@ -189,6 +207,44 @@ def _run_pst_positions(args: argparse.Namespace) -> int:
         )
     except Exception as exc:  # any failure: no file, exit 2
         print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(f"wrote {args.out}")
+    return 0
+
+
+def _run_pst_reconcile(args: argparse.Namespace) -> int:
+    from zoneinfo import ZoneInfo
+
+    from afts3.integrations.pysystemtrade import reconcile as pst_reconcile
+    from afts3.integrations.pysystemtrade.targets_file import (
+        read_targets,
+        validate_targets,
+    )
+
+    try:
+        tz = None if args.timezone is None else ZoneInfo(args.timezone)
+        docs = []
+        for path in sorted(Path(args.targets).glob("*.json")):
+            try:
+                doc = read_targets(path)
+                validate_targets(doc)
+            except ValueError as exc:
+                raise ValueError(f"{path}: {exc}") from exc
+            docs.append(doc)
+        if not docs:
+            raise ValueError(f"{args.targets} holds no targets *.json file")
+        codes = sorted({code for doc in docs for code in doc["instruments"]})
+        positions = pst_reconcile.strategy_positions(
+            args.store, args.strategy, codes, missing_ok=True
+        )
+        frame = pst_reconcile.reconcile(docs, positions, tz=tz)
+        text = pst_reconcile.report_markdown(frame, args.strategy)
+        pst_reconcile.write_text_atomic(args.out, text)
+    except Exception as exc:  # any failure: no file, exit 2
+        print(
+            f"error: {exc.args[0] if isinstance(exc, KeyError) else exc}",
+            file=sys.stderr,
+        )
         return 2
     print(f"wrote {args.out}")
     return 0

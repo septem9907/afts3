@@ -35,6 +35,7 @@ pytest -m pysystemtrade`).
 | `write_store`, adjusted prices | `sysdata.parquet.parquet_adjusted_prices.parquetFuturesAdjustedPricesData` | |
 | `write_store`, multiple prices | `sysdata.parquet.parquet_multiple_prices.parquetFuturesMultiplePricesData` | |
 | `write_store`, spot FX | `sysdata.parquet.parquet_spotfx_prices.parquetFxPricesData` | |
+| `afts3.integrations.pysystemtrade.reconcile.strategy_positions` | `sysdata.parquet.parquet_historic_strategy_positions.parquetStrategyPositionData` | reads `strategy_positions/<strategy> <code>.parquet` (identifier `instrumentStrategy.key`, one space), column `position`, naive local-time fill stamps kept as stamps; `reconcile` compares them with the targets files' bands, converting `created_utc` to naive time in a given zone (default the machine's) |
 | `afts3.integrations.pysystemtrade.export.export_csv`, adjusted prices | `sysdata.csv.csv_adjusted_prices.csvFuturesAdjustedPricesData` | |
 | `export_csv`, multiple prices | `sysdata.csv.csv_multiple_prices.csvFuturesMultiplePricesData` | index label `DATETIME` |
 | `export_csv`, spot FX | `sysdata.csv.csv_spot_fx.csvFxPricesData` | |

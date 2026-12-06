@@ -1,0 +1,249 @@
+"""Reconcile the bands AFTS3 sent with the positions pysystemtrade recorded.
+
+``afts3 pst positions`` writes a targets file (``afts3.targets/1``) with an optimal
+position and a buffer band per instrument; pysystemtrade trades it and records the
+strategy position in its Parquet store. ``reconcile`` puts the two side by side, per
+targets file and instrument, and flags a position outside its band as a ``break``.
+
+Time rule. pysystemtrade stamps a position with ``datetime.datetime.now()``: a naive
+timestamp in the local time of the machine that ran it, the time of the fill or the
+update (not a business day). A targets file stamps ``created_utc`` in UTC. Every
+comparison is of instants: ``created_utc`` is converted to naive time in ``tz`` (an
+explicit time zone, default the machine's local zone) and compared with the raw
+stamps. A position stamped at exactly the instant of a file is not newer than that
+file and belongs to the file before the next one. A local clock change (daylight
+saving) can shift an hour; give the zone the trading machine ran in.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import uuid
+from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime, tzinfo
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+
+from afts3.integrations.pysystemtrade.formats import STRATEGY_POSITIONS
+from afts3.integrations.pysystemtrade.targets_file import validate_targets
+
+POSITION_COLUMN = "position"
+STATUSES = ("inside", "break", "missing", "pending")
+COLUMNS = [
+    "created_utc",
+    "instrument",
+    "lower",
+    "upper",
+    "optimal",
+    "position",
+    "status",
+]
+_FORBIDDEN = (" ", "/")  # pysystemtrade's key is "<strategy> <code>" and splits on them
+
+
+def _check_name(value: str, what: str) -> None:
+    if not isinstance(value, str) or not value or value != value.strip():
+        raise ValueError(
+            f"{what} must be a non-empty name without edge spaces: {value!r}"
+        )
+    if any(c in value for c in _FORBIDDEN):
+        raise ValueError(
+            f"{what} {value!r} holds a space or '/', which pysystemtrade's "
+            "strategy-position key '<strategy> <instrument>' cannot carry"
+        )
+
+
+def strategy_positions(
+    store: Path,
+    strategy: str,
+    codes: Sequence[str],
+    *,
+    missing_ok: bool = False,
+) -> dict[str, pd.Series]:
+    """Read ``strategy_positions/<strategy> <code>.parquet`` for each code.
+
+    The identifier is pysystemtrade's ``instrumentStrategy.key`` (one space); the
+    file has one column ``position`` and a naive time index of fill stamps, which
+    are kept as stamps (no business-day binning). Returns each code's positions as a
+    float64 series on ``datetime64[ns]`` stamps. ``KeyError`` names the missing
+    collection or file; with ``missing_ok`` a code without a file is left out of the
+    result (the collection folder must still exist), so ``reconcile`` reports it as
+    ``missing``. ``ValueError`` for a name that breaks the identifier or a file
+    without a ``position`` column or a time index.
+
+    AFTS: new
+    PST: sysdata.parquet.parquet_historic_strategy_positions.parquetStrategyPositionData
+    """
+    _check_name(strategy, "strategy")
+    for code in codes:
+        _check_name(code, "instrument")
+    folder = Path(store) / STRATEGY_POSITIONS
+    if not folder.is_dir():
+        raise KeyError(f"{folder}: the store has no {STRATEGY_POSITIONS} collection")
+    out: dict[str, pd.Series] = {}
+    for code in codes:
+        path = folder / f"{strategy} {code}.parquet"
+        if not path.is_file():
+            if missing_ok:
+                continue
+            raise KeyError(f"{path}: no recorded position for {strategy} {code}")
+        frame = pd.read_parquet(path)
+        if POSITION_COLUMN not in frame.columns:
+            raise ValueError(
+                f"{path}: no {POSITION_COLUMN!r} column "
+                f"(columns: {list(frame.columns)})"
+            )
+        series = frame[POSITION_COLUMN].astype("float64")
+        series.name = POSITION_COLUMN
+        out[code] = _checked_series(series, f"{strategy} {code}")
+    return out
+
+
+def _checked_series(series: pd.Series, name: str) -> pd.Series:
+    """``series`` sorted by naive ``datetime64[ns]`` stamp; ``ValueError`` naming it."""
+    index = series.index
+    if not isinstance(index, pd.DatetimeIndex):
+        raise ValueError(
+            f"{name}: positions need a DatetimeIndex, got {type(index).__name__}"
+        )
+    if index.tz is not None:
+        raise ValueError(
+            f"{name}: positions need naive stamps, got time zone {index.tz}"
+        )
+    if index.isna().any():
+        raise ValueError(f"{name}: a position has a missing time stamp")
+    values = series.astype("float64")
+    if not values.map(math.isfinite).all():
+        raise ValueError(f"{name}: a recorded position is NaN or infinite")
+    out = values.copy()
+    out.index = index.astype("datetime64[ns]")
+    return out.sort_index(kind="stable")
+
+
+def _local_naive(created_utc: str, tz: tzinfo | None) -> pd.Timestamp:
+    """``created_utc`` (``YYYY-MM-DDTHH:MM:SSZ``) as naive time in ``tz``."""
+    instant = datetime.strptime(created_utc, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    return pd.Timestamp(instant.astimezone(tz).replace(tzinfo=None))
+
+
+def reconcile(
+    targets: Sequence[Mapping[str, object]],
+    positions: Mapping[str, pd.Series],
+    *,
+    tz: tzinfo | None = None,
+) -> pd.DataFrame:
+    """One row per targets file and instrument: the band, the position, the status.
+
+    ``targets`` are parsed ``afts3.targets/1`` documents (each is validated; two with
+    the same ``created_utc`` are refused); ``positions`` maps an instrument code to
+    its recorded positions (naive stamps, see the module's time rule; ``tz`` is the
+    zone those stamps are in, default the machine's local zone). Rows are ordered by
+    ``created_utc`` then as the file lists the instruments. ``position`` is the last
+    recorded position stamped before the next file's ``created_utc``; for the
+    newest file, the latest position. Status: ``inside`` when ``lower <= position
+    <= upper`` (exact float comparison), ``break`` when outside, ``missing`` when no
+    position is recorded for the instrument (or none before the next file), and
+    ``pending`` for the newest file when no position is newer than the file (the
+    position shown is then the older one). A NaN or infinite recorded position is a
+    ``ValueError`` naming the instrument, never a status.
+
+    AFTS: new
+    """
+    docs = list(targets)
+    for doc in docs:
+        validate_targets(doc)
+    stamps = [str(doc["created_utc"]) for doc in docs]
+    if len(set(stamps)) != len(stamps):
+        dup = next(s for s in stamps if stamps.count(s) > 1)
+        raise ValueError(f"two targets files share created_utc {dup}")
+    series = {code: _checked_series(s, code) for code, s in positions.items()}
+    order = sorted(range(len(docs)), key=lambda i: stamps[i])
+    created = [_local_naive(stamps[i], tz) for i in order]
+    rows: list[dict[str, Any]] = []
+    for rank, i in enumerate(order):
+        newest = rank == len(order) - 1
+        instruments: Mapping[str, Mapping[str, float]] = docs[i]["instruments"]  # type: ignore[assignment]
+        for code, band in instruments.items():
+            position = float("nan")
+            status = "missing"
+            history = series.get(code)
+            if history is not None:
+                known = (
+                    history if newest else history[history.index < created[rank + 1]]
+                )
+                if len(known):
+                    position = float(known.iloc[-1])
+                    lower, upper = float(band["lower"]), float(band["upper"])
+                    if newest and known.index[-1] <= created[rank]:
+                        status = "pending"
+                    elif lower <= position <= upper:
+                        status = "inside"
+                    else:
+                        status = "break"
+            rows.append(
+                {
+                    "created_utc": stamps[i],
+                    "instrument": code,
+                    "lower": float(band["lower"]),
+                    "upper": float(band["upper"]),
+                    "optimal": float(band["optimal"]),
+                    "position": position,
+                    "status": status,
+                }
+            )
+    return pd.DataFrame(rows, columns=COLUMNS)
+
+
+def _cell(value: object) -> str:
+    if isinstance(value, float):
+        return "" if math.isnan(value) else f"{value:.10g}"
+    return str(value).replace("|", "\\|")
+
+
+def report_markdown(frame: pd.DataFrame, strategy: str) -> str:
+    """The reconciliation as a Markdown table and a one-line count of breaks.
+
+    AFTS: new
+    """
+    counts = frame["status"].value_counts()
+    summary = (
+        f"Breaks: {counts.get('break', 0)} of {len(frame)} rows "
+        f"(inside {counts.get('inside', 0)}, missing {counts.get('missing', 0)}, "
+        f"pending {counts.get('pending', 0)})"
+    )
+    lines = [
+        f"# Reconciliation: {_cell(strategy)}",
+        "",
+        summary,
+        "",
+        "| " + " | ".join(COLUMNS) + " |",
+        "|" + "|".join("---" for _ in COLUMNS) + "|",
+    ]
+    for record in frame.itertuples(index=False):
+        lines.append("| " + " | ".join(_cell(v) for v in record) + " |")
+    return "\n".join(lines) + "\n"
+
+
+def write_text_atomic(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` through a temporary file in the same folder.
+
+    Any error removes the temporary file and leaves ``path`` as it was.
+
+    AFTS: new
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp_name = str(path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp")
+    descriptor = os.open(temp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_name, path)
+    except BaseException:
+        Path(temp_name).unlink(missing_ok=True)
+        raise
