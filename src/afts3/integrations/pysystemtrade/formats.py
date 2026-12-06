@@ -233,10 +233,14 @@ def daily_carry(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def contracts_to_int64(values: pd.Series) -> pd.Series:
-    """Contract ids as ``Int64``: ``""``, ``"nan"``, ``None`` and NaN become ``<NA>``.
+    """Contract ids as ``Int64``: ``""``, ``"nan"``, ``None``, ``pd.NA`` and NaN
+    become ``<NA>``.
 
-    Any other value must be exactly eight digits (``YYYYMM00``), else ``ValueError``
-    naming it.
+    Lenient in three ways: surrounding whitespace is stripped from a string, ``"nan"``
+    is matched without regard to case (``"NaN"``, ``" NAN "``), and an integral float
+    (``20221200.0``) or an int is accepted as its digits. Any other value must be
+    exactly eight digits (``YYYYMM00``), else ``ValueError`` naming it (a non-integral
+    float, a bool or any other type included).
 
     AFTS: new
     """

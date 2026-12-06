@@ -21,6 +21,8 @@ TOOLS_PST: Path = _REPO_ROOT / "tools" / "pst"
 GitFn = Callable[[Path, Sequence[str]], str]
 
 _STDERR_LINES = 20
+GIT_TIMEOUT = 30.0
+"""Seconds a git command may run before ``run_git`` gives up."""
 
 
 class PstError(RuntimeError):
@@ -39,7 +41,8 @@ def run_git(root: Path, args: Sequence[str]) -> str:
     """Run ``git -C root *args`` and return stdout without its trailing newline.
 
     Leading whitespace is kept: ``git status --porcelain`` starts with a space.
-    A non-zero exit raises ``GitError`` carrying the exit code and git's message.
+    A non-zero exit raises ``GitError`` carrying the exit code and git's message; a
+    command that runs longer than ``GIT_TIMEOUT`` seconds raises ``PstError`` naming it.
 
     AFTS: new
     """
@@ -49,7 +52,12 @@ def run_git(root: Path, args: Sequence[str]) -> str:
             capture_output=True,
             text=True,
             check=False,
+            timeout=GIT_TIMEOUT,
         )
+    except subprocess.TimeoutExpired as exc:
+        raise PstError(
+            f"git {' '.join(args)} in {root} timed out after {GIT_TIMEOUT:g} s"
+        ) from exc
     except OSError as exc:
         raise PstError(f"cannot run git: {exc}") from exc
     if done.returncode != 0:
@@ -121,7 +129,7 @@ def _modified_guarded_files(status: str) -> list[str]:
     return paths
 
 
-def check_pin(root: Path, git: GitFn = run_git) -> str:
+def check_pin(root: Path, git: GitFn | None = None) -> str:
     """Return the checkout's HEAD; raise ``PstError`` unless it matches the pin.
 
     HEAD is ``PINNED_COMMIT``, or descends from it by commits that touch only
@@ -130,10 +138,12 @@ def check_pin(root: Path, git: GitFn = run_git) -> str:
     unstaged change (a deletion included) is refused: pysystemtrade's code, its
     defaults and system configs and its ``csvconfig`` files change parity runs and
     production. Other uncommitted files (untracked ones of any kind included) are
-    accepted. Each refusal names HEAD, the pin and the paths.
+    accepted. Each refusal names HEAD, the pin and the paths. ``git`` defaults to
+    ``run_git``, looked up when called.
 
     AFTS: new
     """
+    git = run_git if git is None else git
     if not root.is_dir():
         raise PstError(f"no pysystemtrade checkout at {root}; set AFTS3_PST_ROOT")
     head = git(root, ["rev-parse", "HEAD"])
@@ -189,16 +199,18 @@ def run_driver(
     *,
     root: Path | None = None,
     timeout: float = 1800.0,
-    git: GitFn = run_git,
-    run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+    git: GitFn | None = None,
+    run: Callable[..., subprocess.CompletedProcess] | None = None,
 ) -> str:
     """Run ``tools/pst/<name>`` in the sibling environment and return its stdout.
 
-    Checks the pin first. A non-zero exit or a timeout raises ``PstError``.
+    Checks the pin first. A non-zero exit or a timeout raises ``PstError``. ``git``
+    and ``run`` default to ``run_git`` and ``subprocess.run``, looked up when called.
 
     AFTS: new
     """
     root = pst_root() if root is None else root
+    run = subprocess.run if run is None else run
     check_pin(root, git)
     argv = [sibling_python(root), TOOLS_PST / name, *args]
     try:

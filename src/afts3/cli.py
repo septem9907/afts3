@@ -101,6 +101,11 @@ def _run_pst_check(args: argparse.Namespace) -> int:
     try:
         commit = check_pin(root)
         info = json.loads(run_driver("check_env.py", [], root=root))
+        if not isinstance(info, dict) or not {"python", "pandas"} <= info.keys():
+            raise ValueError(
+                f"driver check_env.py printed {info!r}; "
+                "expected a JSON object with 'python' and 'pandas'"
+            )
     except (PstError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2

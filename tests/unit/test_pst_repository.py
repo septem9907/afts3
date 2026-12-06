@@ -323,3 +323,143 @@ def test_carry_averages_the_annualised_roll_per_business_day(tmp_path):
     assert list(carry.columns) == ["price", "carry", "price_contract", "carry_contract"]
     # daily prices keep the last valid PRICE of the day
     assert repo.daily_prices("X")["current"].tolist() == [98.0, 98.4, 99.4]
+
+
+# ------------------------------------------------------- stage C refresh: R1, R2, r
+
+
+def _x_store(tmp_path, adjusted=None, multiple=None):
+    idx = pd.to_datetime(["2026-12-02", "2026-12-03"])
+    if adjusted is None:
+        adjusted = pd.DataFrame({"price": [1.0, 2.0]}, index=idx)
+    if multiple is None:
+        multiple = _multiple(idx, [1.0, 2.0])
+    _put(tmp_path, "futures_adjusted_prices", "X", adjusted)
+    _put(tmp_path, "futures_multiple_prices", "X", multiple)
+    return PstParquetRepository(tmp_path, local=FakeRepository())
+
+
+def test_adjusted_price_column_without_a_valid_value_is_refused(tmp_path):
+    idx = pd.to_datetime(["2026-12-02", "2026-12-03"])
+    repo = _x_store(
+        tmp_path, adjusted=pd.DataFrame({"price": [np.nan, np.nan]}, index=idx)
+    )
+    with pytest.raises(ValueError, match=r"futures_adjusted_prices.*'X'.*valid"):
+        repo.daily_prices("X")
+
+
+@pytest.mark.parametrize("call", ["daily_prices", "carry"])
+def test_multiple_prices_column_without_a_valid_value_is_refused(tmp_path, call):
+    idx = pd.to_datetime(["2026-12-02", "2026-12-03"])
+    repo = _x_store(tmp_path, multiple=_multiple(idx, [np.nan, np.nan]))
+    with pytest.raises(ValueError, match=r"futures_multiple_prices.*'X'.*valid"):
+        getattr(repo, call)("X")
+
+
+def test_spot_fx_price_column_without_a_valid_value_is_refused(tmp_path):
+    idx = pd.to_datetime(["2026-12-02", "2026-12-03"])
+    nan_fx = pd.DataFrame({"price": [np.nan, np.nan]}, index=idx)
+    _put(tmp_path, "spotfx_prices", "EURUSD", nan_fx)
+    repo = PstParquetRepository(tmp_path, local=FakeRepository())
+    with pytest.raises(ValueError, match=r"spotfx_prices.*'EURUSD'.*valid"):
+        repo.fx_rate("EUR")
+
+
+def test_a_partly_missing_price_column_is_still_read(tmp_path):
+    idx = pd.to_datetime(["2026-12-02", "2026-12-03"])
+    repo = _x_store(
+        tmp_path, adjusted=pd.DataFrame({"price": [np.nan, 2.0]}, index=idx)
+    )
+    assert repo.daily_prices("X")["adjusted"].isna().tolist() == [True, False]
+
+
+def _nat_frame(column="price", values=(1.0, 2.0)):
+    index = pd.DatetimeIndex([pd.Timestamp("2026-12-02"), pd.NaT])
+    return pd.DataFrame({column: list(values)}, index=index)
+
+
+def test_daily_index_error_names_collection_and_identifier(tmp_path):
+    repo = _x_store(tmp_path, adjusted=_nat_frame())
+    with pytest.raises(ValueError, match="missing time stamp") as exc:
+        repo.daily_prices("X")
+    assert "futures_adjusted_prices" in str(exc.value) and "X" in str(exc.value)
+    assert type(exc.value.__cause__) is ValueError
+    assert "missing time stamp" in str(exc.value.__cause__)
+
+
+def test_daily_multiple_prices_error_names_collection_and_identifier(tmp_path):
+    multiple = _multiple([pd.Timestamp("2026-12-02"), pd.NaT], [1.0, 2.0])
+    repo = _x_store(tmp_path, multiple=multiple)
+    for call in (repo.daily_prices, repo.carry):
+        with pytest.raises(ValueError, match="missing time stamp") as exc:
+            call("X")
+        assert "futures_multiple_prices" in str(exc.value) and "X" in str(exc.value)
+        assert type(exc.value.__cause__) is ValueError
+
+
+def test_contract_error_names_collection_and_identifier_and_keeps_message(tmp_path):
+    idx = pd.to_datetime(["2026-12-02", "2026-12-03"])
+    multiple = _multiple(idx, [1.0, 2.0])
+    multiple["CARRY_CONTRACT"] = ["20200600", "2020060"]
+    repo = _x_store(tmp_path, multiple=multiple)
+    with pytest.raises(ValueError, match="2020060") as exc:
+        repo.carry("X")
+    assert "futures_multiple_prices" in str(exc.value) and "X" in str(exc.value)
+    assert "bad contract id" in str(exc.value)
+    assert isinstance(exc.value.__cause__, ValueError)
+
+
+def test_schema_error_names_collection_and_identifier_and_keeps_type(
+    tmp_path, monkeypatch
+):
+    from afts3.data.schemas import SchemaError
+    from afts3.integrations.pysystemtrade import repository
+
+    def refuse(frame, schema):
+        raise SchemaError(f"{schema.name}: forced")
+
+    monkeypatch.setattr(repository, "validate", refuse)
+    repo = _x_store(tmp_path)
+    with pytest.raises(SchemaError, match="forced") as exc:
+        repo.carry("X")
+    assert "futures_multiple_prices" in str(exc.value) and "X" in str(exc.value)
+    assert isinstance(exc.value.__cause__, SchemaError)
+    with pytest.raises(SchemaError) as exc:
+        repo.daily_prices("X")
+    assert "futures_adjusted_prices" in str(exc.value) and "X" in str(exc.value)
+
+
+def test_unknown_identifier_and_empty_folder_stay_key_errors(tmp_path):
+    (tmp_path / "futures_adjusted_prices").mkdir()  # a folder without a file
+    repo = PstParquetRepository(tmp_path, local=FakeRepository())
+    with pytest.raises(KeyError) as err:
+        repo.daily_prices("X")
+    text = str(err.value)
+    assert "futures_adjusted_prices" in text and "'X'" in text and "[]" in text
+
+
+def test_local_defaults_to_afts3_own_data_built_on_first_use(tmp_path, monkeypatch):
+    from afts3.integrations.pysystemtrade import repository
+
+    made = []
+
+    class Stub(FakeRepository):
+        def __init__(self):
+            super().__init__()
+            made.append(self)
+
+    monkeypatch.setattr(repository, "ParquetRepository", Stub)
+    repo = PstParquetRepository(tmp_path)  # local=None
+    assert made == []  # nothing is built at construction
+    assert repo.local is repo.local and len(made) == 1
+    assert repo.catalogue().codes() == FakeRepository().catalogue().codes()
+
+
+def test_pd_na_contract_in_a_store_file_reads_as_na(tmp_path):
+    idx = pd.to_datetime(["2026-12-02", "2026-12-03"])
+    multiple = _multiple(idx, [1.0, 2.0])
+    multiple["CARRY_CONTRACT"] = pd.array(["20200600", pd.NA], dtype="string")
+    repo = _x_store(tmp_path, multiple=multiple)
+    carry = repo.carry("X")
+    assert str(carry["carry_contract"].dtype) == "Int64"
+    assert carry["carry_contract"].isna().tolist() == [False, True]

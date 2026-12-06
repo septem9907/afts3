@@ -78,7 +78,11 @@ def test_runner_reports_missing_venv(tmp_path):
     root = _root(tmp_path, venv=False)
     with pytest.raises(PstError) as exc:
         run_driver("x.py", [], root=root, git=_git(PINNED_COMMIT), run=_Run(_done()))
-    assert "uv venv --python 3.12" in str(exc.value)
+    message = str(exc.value)
+    assert f"no Python environment at {root / '.venv'}" in message
+    assert "`uv venv --python 3.12`" in message
+    assert '`uv pip install -e ".[parquet,dev]"`' in message
+    assert f"inside {root}" in message
 
 
 def test_run_driver_command_line(tmp_path):
@@ -122,16 +126,9 @@ def _patch_runner(monkeypatch, tmp_path, head):
     root = _root(tmp_path)
     info = json.dumps({"python": "3.12.0", "pandas": "2.3.3", "sysdata": "/s"})
     monkeypatch.setenv("AFTS3_PST_ROOT", str(root))
-    # the defaults are bound when the functions are defined, so patch them there
-    monkeypatch.setattr(runner.check_pin, "__defaults__", (_git(head),))
+    monkeypatch.setattr(runner, "run_git", _git(head))
     monkeypatch.setattr(
-        runner.run_driver,
-        "__kwdefaults__",
-        {
-            **runner.run_driver.__kwdefaults__,
-            "git": _git(head),
-            "run": lambda argv, **kw: _done(out=info),
-        },
+        runner.subprocess, "run", lambda argv, **kw: _done(out=info), raising=True
     )
     return root
 
@@ -437,3 +434,62 @@ def test_check_pin_with_real_git_refuses_an_unrelated_head(tmp_path, monkeypatch
     git("commit", "-q", "--allow-empty", "-m", "other")
     with pytest.raises(PstError, match="does not descend"):
         check_pin(root)
+
+
+def _info_patch(monkeypatch, tmp_path, info):
+    from afts3.integrations.pysystemtrade import runner
+
+    root = _root(tmp_path)
+    monkeypatch.setenv("AFTS3_PST_ROOT", str(root))
+    monkeypatch.setattr(runner, "run_git", _git(PINNED_COMMIT))
+    monkeypatch.setattr(
+        runner.subprocess, "run", lambda argv, **kw: _done(out=json.dumps(info))
+    )
+
+
+@pytest.mark.parametrize(
+    "info",
+    [{"pandas": "2.3.3"}, {"python": "3.12.0"}, {}, [], "text", None],
+    ids=["no-python", "no-pandas", "empty", "list", "string", "null"],
+)
+def test_cli_pst_check_driver_output_without_python_or_pandas_exits_2(
+    tmp_path, monkeypatch, capsys, info
+):
+    _info_patch(monkeypatch, tmp_path, info)
+    assert main(["pst", "check"]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error: ") and "Traceback" not in err
+    assert "check_env.py" in err
+
+
+def test_check_pin_with_the_real_git_on_a_directory_that_is_not_a_repository(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    root = tmp_path / "plain"
+    root.mkdir()
+    with pytest.raises(GitError) as exc:
+        check_pin(root)
+    assert exc.value.returncode != 0
+    assert "rev-parse" in str(exc.value) and str(root) in str(exc.value)
+
+
+def test_run_git_returns_stdout_of_the_real_git(tmp_path):
+    assert runner.run_git(tmp_path, ["--version"]).startswith("git version")
+
+
+def test_run_git_timeout_raises_pst_error_naming_the_command(tmp_path, monkeypatch):
+    seen = {}
+
+    def slow(argv, **kwargs):
+        seen.update(kwargs)
+        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+
+    monkeypatch.setattr(runner.subprocess, "run", slow)
+    with pytest.raises(PstError) as exc:
+        runner.run_git(tmp_path, ["status", "--porcelain", "-z"])
+    message = str(exc.value)
+    assert "git status --porcelain -z" in message and "timed out" in message
+    assert f"{runner.GIT_TIMEOUT:g} s" in message
+    assert isinstance(exc.value.__cause__, subprocess.TimeoutExpired)
+    assert seen["timeout"] == runner.GIT_TIMEOUT and 0 < runner.GIT_TIMEOUT <= 60

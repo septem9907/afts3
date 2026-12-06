@@ -493,3 +493,60 @@ def test_daily_carry_refuses_missing_columns():
     frame = _carry_frame([("2026-12-03 15:00", 100.0, U, 99.0, S)])
     with pytest.raises(ValueError, match="CARRY_CONTRACT"):
         daily_carry(frame.drop(columns=["CARRY_CONTRACT"]))
+
+
+# ------------------------------------------------------- stage C refresh: R3, R4
+
+
+def test_daily_multiple_prices_tied_stamps_later_row_wins_with_its_contract():
+    frame = _multiple(
+        ["2026-12-03 23:00", "2026-12-03 23:00", "2026-12-04 23:00"],
+        PRICE=[1.0, 3.0, 5.0],
+        PRICE_CONTRACT=["20260300", "20260600", "20260600"],
+        CARRY=[2.0, 4.0, 6.0],
+        CARRY_CONTRACT=["20260600", "20260900", "20260900"],
+        FORWARD=[7.0, 8.0, 9.0],
+        FORWARD_CONTRACT=["20260900", "20261200", "20261200"],
+    )
+    out = daily_multiple_prices(frame)
+    row = out.loc[pd.Timestamp("2026-12-03")]
+    assert [row["PRICE"], row["CARRY"], row["FORWARD"]] == [3.0, 4.0, 8.0]
+    assert row["PRICE_CONTRACT"] == "20260600"
+    assert row["CARRY_CONTRACT"] == "20260900"
+    assert row["FORWARD_CONTRACT"] == "20261200"
+
+
+def test_daily_multiple_prices_tied_stamps_keep_the_contract_of_the_last_valid_price():
+    frame = _multiple(
+        ["2026-12-03 23:00", "2026-12-03 23:00"],
+        PRICE=[1.0, np.nan],  # the later row has no price: the earlier one's wins
+        PRICE_CONTRACT=["20260300", "20260600"],
+        CARRY=[2.0, 4.0],  # the later row's carry wins, with its contract
+        CARRY_CONTRACT=["20260600", "20260900"],
+    )
+    row = daily_multiple_prices(frame).iloc[0]
+    assert row["PRICE"] == 1.0 and row["PRICE_CONTRACT"] == "20260300"
+    assert row["CARRY"] == 4.0 and row["CARRY_CONTRACT"] == "20260900"
+
+
+@pytest.mark.parametrize("missing", [pd.NA, None, np.nan, "", "nan", "NaN", " NAN "])
+def test_contracts_to_int64_reads_every_missing_spelling_as_na(missing):
+    values = pd.Series(["20221200", missing], dtype=object)
+    out = contracts_to_int64(values)
+    assert str(out.dtype) == "Int64"
+    assert out.iloc[0] == 20221200 and out.isna().tolist() == [False, True]
+
+
+def test_contracts_to_int64_reads_pd_na_in_a_string_series():
+    values = pd.Series(pd.array(["20221200", pd.NA], dtype="string"))
+    out = contracts_to_int64(values)
+    assert out.isna().tolist() == [False, True] and out.iloc[0] == 20221200
+
+
+def test_contracts_to_int64_leniency_whitespace_integral_floats_and_ints():
+    out = contracts_to_int64(
+        pd.Series([" 20221200\n", 20230300.0, 20230600], dtype=object)
+    )
+    assert out.tolist() == [20221200, 20230300, 20230600]
+    assert "whitespace" in (contracts_to_int64.__doc__ or "")
+    assert "case" in (contracts_to_int64.__doc__ or "")

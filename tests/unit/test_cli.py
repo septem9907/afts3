@@ -149,6 +149,13 @@ def test_cli_pst_export_by_instruments_with_fx(tmp_path, capsys):
     assert (tmp_path / "fx_prices_csv" / "EURUSD.csv").is_file()
 
 
+def test_cli_pst_export_refuses_an_unknown_fx_currency_before_writing(tmp_path, capsys):
+    argv = ["pst", "export", "--instruments", "US10", "--to", str(tmp_path)]
+    assert main([*argv, "--fx", "XYZ"]) == 2
+    assert "error:" in capsys.readouterr().err
+    assert not list(tmp_path.iterdir())  # no partial output
+
+
 def test_cli_pst_export_refuses_synthetic(tmp_path, capsys):
     from tests.conftest import REPO_ROOT
 

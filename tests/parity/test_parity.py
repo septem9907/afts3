@@ -665,8 +665,6 @@ def test_parity(case, stage, code):
     ("case", "check", "code"), ISOLATED, ids=[_id(p) for p in ISOLATED]
 )
 def test_stage_isolated(case, check, code):
-    if (case, check) in SKIPPED:
-        pytest.skip(SKIPPED[case, check])
     _assert_parity(case, check, code)
 
 
@@ -823,8 +821,15 @@ def test_tolerance_keys_name_checks():
 
 RANGE_SLACK_ROWS = 1
 # a buffered position holds its value until the band is crossed, so the first date
-# that differs sits a few rows after the start (measured: 2, 3, 10 and 17 rows)
-BUFFERED_START_SLACK_ROWS = 20
+# that differs sits a few rows after the start of its range. Each range has its own
+# measured need, (case, check, index of the tolerance) -> rows (the instrument is the
+# tolerance's own, SP500_micro); the others keep `RANGE_SLACK_ROWS`
+BUFFERED_START_SLACK_ROWS: dict[tuple[str, str, int], int] = {
+    ("p2-ch11", "buffered_position.chain_from_pst_price_vol", 0): 17,
+    ("p2-ch11", "buffered_position.chain_from_pst_price_vol", 1): 3,
+    ("p2-ch11", "buffered_position.from_pst_position_vol", 0): 10,
+    ("p2-ch11", "buffered_position.from_pst_position_vol", 1): 2,
+}
 
 TOLERANCE_IDS = [
     (key, index)
@@ -884,11 +889,7 @@ def test_tolerance_range_is_not_wider_than_needed(key, index):
         gap = dates.searchsorted(failing[0]) - dates.searchsorted(
             pd.Timestamp(tolerance.start)
         )
-        slack = (
-            BUFFERED_START_SLACK_ROWS
-            if key[1].startswith("buffered_position")
-            else RANGE_SLACK_ROWS
-        )
+        slack = BUFFERED_START_SLACK_ROWS.get((*key, index), RANGE_SLACK_ROWS)
         assert gap <= slack, (
             f"{key} {tolerance}: first failing date {failing[0].date()} is {gap} "
             "rows after the start of the range"
@@ -901,6 +902,14 @@ def test_tolerance_range_is_not_wider_than_needed(key, index):
             f"{key} {tolerance}: last failing date {failing[-1].date()} is {gap} "
             "rows before the end of the range"
         )
+
+
+def test_buffered_start_slack_names_existing_ranges_with_a_start():
+    # a per-range slack that names no tolerance, or one without a start, is stale
+    for case, check, index in BUFFERED_START_SLACK_ROWS:
+        assert (case, check) in TOLERANCES, (case, check)
+        assert TOLERANCES[case, check][index].start is not None, (case, check, index)
+    assert all(rows > RANGE_SLACK_ROWS for rows in BUFFERED_START_SLACK_ROWS.values())
 
 
 @pytest.mark.parametrize("key", sorted(SKIPPED), ids="-".join)

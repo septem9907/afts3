@@ -133,8 +133,8 @@ def test_empty_description_and_region_are_empty_fields(exported):
         if row.startswith("SP500_micro,")
     ).split(",")
     assert len(line) == 9
-    if line[1] == "":
-        assert "nan" not in ",".join(line).lower()
+    assert line[1] == "" and line[8] == ""  # Description and Region: empty fields
+    assert "nan" not in ",".join(line).lower() and "none" not in ",".join(line).lower()
 
 
 def test_config_cost_overrides_catalogue(tmp_path, repo):
@@ -221,3 +221,66 @@ def test_skip_rows_without_contracts_refuses_a_priced_row(tmp_path):
     assert not destination.exists() or list(destination.rglob("*")) == []
     export_csv(PricedGap(), ["AAA"], destination)  # the default keeps the row
     assert (destination / "multiple_prices_csv" / "AAA.csv").exists()
+
+
+class _ForwardGap(FakeRepository):
+    """AAA with forward columns; row 5 has no price or carry contract, no price and
+    no carry, and a forward value (or none, when ``forward_value`` is NaN)."""
+
+    forward_value = 99.0
+
+    def carry(self, code):
+        frame = super().carry(code)
+        frame["forward"] = frame["price"] + 1.0
+        frame["forward_contract"] = pd.array([20200900] * len(frame), dtype="Int64")
+        row = 5
+        for name in ("price", "carry", "forward"):
+            frame.iloc[row, frame.columns.get_loc(name)] = np.nan
+        frame.iloc[row, frame.columns.get_loc("forward")] = self.forward_value
+        frame.iloc[row, frame.columns.get_loc("price_contract")] = pd.NA
+        frame.iloc[row, frame.columns.get_loc("carry_contract")] = pd.NA
+        return frame
+
+
+def test_skip_rows_without_contracts_refuses_a_row_with_only_a_forward_value(
+    tmp_path,
+):
+    destination = tmp_path / "export"
+    with pytest.raises(ValueError, match=r"AAA.*2020-01-08.*forward"):
+        export_csv(
+            _ForwardGap(), ["AAA"], destination, skip_rows_without_contracts=True
+        )
+    assert not destination.exists() or list(destination.rglob("*")) == []
+
+
+def test_skip_rows_without_contracts_drops_a_row_with_no_forward_value_either(
+    tmp_path,
+):
+    class NoForward(_ForwardGap):
+        forward_value = float("nan")
+
+    export_csv(NoForward(), ["AAA"], tmp_path, skip_rows_without_contracts=True)
+    text = pd.read_csv(tmp_path / "multiple_prices_csv" / "AAA.csv")
+    assert len(text) == 299 and "2020-01-08 00:00:00" not in set(text["DATETIME"])
+
+
+# ------------------------------------------------ stage C refresh: t, u, w
+
+
+def test_a_lower_case_usd_currency_exports_no_fx_file(tmp_path):
+    class LowerUsd(FakeRepository):
+        def catalogue(self):
+            frame = self._catalogue.copy()
+            frame.loc[frame["instrument_code"] == "AAA", "currency"] = "usd"
+            return type(super().catalogue())(frame)
+
+    written = export_csv(LowerUsd(), ["AAA"], tmp_path, currencies=["usd"])
+    assert not (tmp_path / "fx_prices_csv").exists()
+    assert not [p for p in written if "fx_prices_csv" in str(p)]
+
+
+def test_an_unknown_currency_is_refused_before_any_file_is_written(tmp_path):
+    destination = tmp_path / "export"
+    with pytest.raises(KeyError, match="XYZ"):
+        export_csv(FakeRepository(), ["AAA"], destination, currencies=["XYZ"])
+    assert not destination.exists() or list(destination.rglob("*")) == []
