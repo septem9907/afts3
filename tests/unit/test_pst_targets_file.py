@@ -1,0 +1,523 @@
+"""The target-positions file (afts3.targets/1) and the command that writes it."""
+
+import copy
+import json
+import math
+import os
+import subprocess
+from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
+
+import pandas as pd
+import pytest
+
+from afts3.backtest.targets import InstrumentTarget, TargetPositions
+from afts3.cli import main
+from afts3.integrations.pysystemtrade import targets_file
+from afts3.integrations.pysystemtrade.repository import PstParquetRepository
+from afts3.integrations.pysystemtrade.runner import PstError
+from afts3.integrations.pysystemtrade.store import write_store
+from afts3.integrations.pysystemtrade.targets_file import (
+    TARGETS_SCHEMA,
+    afts3_commit,
+    read_targets,
+    validate_targets,
+    write_targets,
+)
+from tests.fakes import FakeRepository
+
+SHA = "ab" * 32
+PIN = "e70f2c886ed9470f1f076f4021ae2bb7d66b7c31"
+CREATED = datetime(2026, 12, 5, 21, 5, 12, tzinfo=UTC)
+
+
+def _targets() -> TargetPositions:
+    day = pd.Timestamp("2026-12-04")
+    return TargetPositions(
+        capital=1_000_000.0,
+        targets={
+            "SP500_micro": InstrumentTarget(day, 6050.25, 3.4, 3.0, 4.0),
+            "US10": InstrumentTarget(day, 120.5, -1.25, -1.5, -0.5),
+        },
+    )
+
+
+def _write(path: Path, targets: TargetPositions | None = None) -> None:
+    write_targets(
+        path,
+        targets or _targets(),
+        strategy_config="examples/configs/x.yaml",
+        config_sha256=SHA,
+        afts3_commit="c0ffee",
+        pysystemtrade_commit=PIN,
+        created_utc=CREATED,
+    )
+
+
+def test_targets_round_trip(tmp_path):
+    path = tmp_path / "t.json"
+    _write(path)
+    doc = read_targets(path)
+    validate_targets(doc)
+    assert list(doc) == [
+        "schema",
+        "strategy_config",
+        "config_sha256",
+        "afts3_commit",
+        "pysystemtrade_commit",
+        "created_utc",
+        "capital",
+        "base_currency",
+        "instruments",
+    ]
+    assert doc["schema"] == TARGETS_SCHEMA == "afts3.targets/1"
+    assert doc["strategy_config"] == "examples/configs/x.yaml"
+    assert doc["config_sha256"] == SHA
+    assert doc["afts3_commit"] == "c0ffee" and doc["pysystemtrade_commit"] == PIN
+    assert doc["created_utc"] == "2026-12-05T21:05:12Z"
+    assert doc["capital"] == 1_000_000.0 and doc["base_currency"] == "USD"
+    assert doc["instruments"] == {
+        "SP500_micro": {
+            "price_date": "2026-12-04",
+            "price": 6050.25,
+            "optimal": 3.4,
+            "lower": 3.0,
+            "upper": 4.0,
+        },
+        "US10": {
+            "price_date": "2026-12-04",
+            "price": 120.5,
+            "optimal": -1.25,
+            "lower": -1.5,
+            "upper": -0.5,
+        },
+    }
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_created_utc_converts_other_zones_and_refuses_naive(tmp_path):
+    path = tmp_path / "t.json"
+    plus2 = datetime(2026, 12, 5, 23, 5, 12, 999, tzinfo=timezone(timedelta(hours=2)))
+    write_targets(
+        path,
+        _targets(),
+        strategy_config="c",
+        config_sha256=SHA,
+        afts3_commit="c0ffee",
+        pysystemtrade_commit=PIN,
+        created_utc=plus2,
+    )
+    assert read_targets(path)["created_utc"] == "2026-12-05T21:05:12Z"
+    other = tmp_path / "n.json"
+    with pytest.raises(ValueError, match="created_utc"):
+        write_targets(
+            other,
+            _targets(),
+            strategy_config="c",
+            config_sha256=SHA,
+            afts3_commit="c0ffee",
+            pysystemtrade_commit=PIN,
+            created_utc=datetime(2026, 12, 5, 21, 5, 12),
+        )
+    assert not other.exists()
+
+
+def _good() -> dict:
+    return {
+        "schema": TARGETS_SCHEMA,
+        "strategy_config": "c.yaml",
+        "config_sha256": SHA,
+        "afts3_commit": "c0ffee",
+        "pysystemtrade_commit": PIN,
+        "created_utc": "2026-12-05T21:05:12Z",
+        "capital": 1e6,
+        "base_currency": "USD",
+        "instruments": {
+            "A": {
+                "price_date": "2026-12-04",
+                "price": 10.0,
+                "optimal": 1.0,
+                "lower": 0.5,
+                "upper": 1.5,
+            }
+        },
+    }
+
+
+def _edit(path, value):
+    """A function that sets ``doc[path...] = value`` (``DELETE`` removes the key)."""
+
+    def apply(doc):
+        node = doc
+        for key in path[:-1]:
+            node = node[key]
+        if value is _DELETE:
+            del node[path[-1]]
+        else:
+            node[path[-1]] = value
+
+    return apply
+
+
+_DELETE = object()
+_I = "instruments", "A"
+
+
+@pytest.mark.parametrize(
+    ("edit", "field"),
+    [
+        (_edit(("schema",), "afts3.targets/2"), "schema"),
+        (_edit(("schema",), _DELETE), "schema"),
+        (_edit(("strategy_config",), _DELETE), "strategy_config"),
+        (_edit(("config_sha256",), "abc"), "config_sha256"),
+        (_edit(("config_sha256",), _DELETE), "config_sha256"),
+        (_edit(("afts3_commit",), ""), "afts3_commit"),
+        (_edit(("pysystemtrade_commit",), _DELETE), "pysystemtrade_commit"),
+        (_edit(("created_utc",), "2026-12-05 21:05:12"), "created_utc"),
+        (_edit(("created_utc",), "2026-12-05T21:05:12+00:00"), "created_utc"),
+        (_edit(("created_utc",), _DELETE), "created_utc"),
+        (_edit(("capital",), float("nan")), "capital"),
+        (_edit(("capital",), "1e6"), "capital"),
+        (_edit(("capital",), True), "capital"),
+        (_edit(("capital",), _DELETE), "capital"),
+        (_edit(("base_currency",), "EUR"), "base_currency"),
+        (_edit(("base_currency",), _DELETE), "base_currency"),
+        (_edit(("instruments",), {}), "instruments"),
+        (_edit(("instruments",), _DELETE), "instruments"),
+        (_edit((*_I, "lower"), 2.0), "lower"),
+        (_edit((*_I, "optimal"), float("nan")), "optimal"),
+        (_edit((*_I, "price"), math.inf), "price"),
+        (_edit((*_I, "upper"), float("-inf")), "upper"),
+        (_edit((*_I, "price_date"), "2026-13-01"), "price_date"),
+        (_edit((*_I, "price_date"), "20261204"), "price_date"),
+        (_edit((*_I, "price_date"), _DELETE), "price_date"),
+        (_edit((*_I, "upper"), _DELETE), "upper"),
+        (_edit((*_I, "optimal"), _DELETE), "optimal"),
+        (_edit((*_I, "price"), _DELETE), "price"),
+        (_edit((*_I, "lower"), _DELETE), "lower"),
+        (_edit((*_I, "lower"), "0.5"), "lower"),
+        (_edit(("instruments", "A"), [1, 2]), "A"),
+    ],
+)
+def test_validate_targets_rejects(edit, field):
+    doc = copy.deepcopy(_good())
+    validate_targets(doc)  # the unedited document is valid
+    edit(doc)
+    with pytest.raises(ValueError, match=field):
+        validate_targets(doc)
+
+
+def test_validate_targets_rejects_a_non_mapping():
+    with pytest.raises(ValueError, match="mapping"):
+        validate_targets([1, 2])  # type: ignore[arg-type]
+
+
+def test_write_refuses_invalid_targets_before_any_file(tmp_path):
+    bad = TargetPositions(
+        1e6,
+        {"A": InstrumentTarget(pd.Timestamp("2026-12-04"), 1.0, 1.0, 2.0, 1.0)},
+    )
+    path = tmp_path / "t.json"
+    with pytest.raises(ValueError, match="lower"):
+        _write(path, bad)
+    nan = TargetPositions(
+        1e6,
+        {
+            "A": InstrumentTarget(
+                pd.Timestamp("2026-12-04"), float("nan"), 1.0, 1.0, 1.0
+            )
+        },
+    )
+    with pytest.raises(ValueError, match="price"):
+        _write(path, nan)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_write_is_atomic(tmp_path, monkeypatch):
+    path = tmp_path / "t.json"
+
+    def boom(src, dst):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(os, "replace", boom)
+    with pytest.raises(OSError, match="disk gone"):
+        _write(path)
+    assert list(tmp_path.iterdir()) == []  # no target and no temp file
+
+
+def test_failed_write_keeps_the_previous_file(tmp_path, monkeypatch):
+    path = tmp_path / "t.json"
+    _write(path)
+    before = path.read_bytes()
+    monkeypatch.setattr(os, "replace", lambda s, d: (_ for _ in ()).throw(OSError("x")))
+    with pytest.raises(OSError):
+        _write(path, TargetPositions(5.0, _targets().targets))
+    assert path.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_written_json_has_no_nan_token(tmp_path):
+    path = tmp_path / "t.json"
+    _write(path)
+    text = path.read_text()
+    assert "NaN" not in text and "Infinity" not in text
+    json.loads(text, parse_constant=lambda c: pytest.fail(c))
+
+
+def test_read_targets_rejects_nan_constants(tmp_path):
+    path = tmp_path / "t.json"
+    doc = json.dumps(_good()).replace("1000000.0", "NaN")
+    path.write_text(doc)
+    with pytest.raises(ValueError, match="NaN"):
+        read_targets(path)
+
+
+# ---- afts3_commit ----------------------------------------------------------------
+
+
+def _git(cwd, *args):
+    subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+
+@pytest.fixture
+def checkout(tmp_path):
+    root = tmp_path / "repo"
+    root.mkdir()
+    _git(root, "init", "-q")
+    _git(root, "config", "user.email", "a@b.c")
+    _git(root, "config", "user.name", "n")
+    (root / "f.txt").write_text("x")
+    _git(root, "add", "f.txt")
+    _git(root, "commit", "-q", "-m", "m")
+    return root
+
+
+def test_afts3_commit_clean_and_dirty(checkout):
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=checkout, capture_output=True, text=True
+    ).stdout.strip()
+    assert afts3_commit(checkout) == head
+    (checkout / "untracked.txt").write_text("u")  # untracked files count
+    assert afts3_commit(checkout) == head + "-dirty"
+
+
+def test_afts3_commit_tracked_change_is_dirty(checkout):
+    (checkout / "f.txt").write_text("changed")
+    assert afts3_commit(checkout).endswith("-dirty")
+
+
+def test_afts3_commit_refuses_a_directory_that_is_not_a_checkout(tmp_path):
+    with pytest.raises(PstError, match="git checkout"):
+        afts3_commit(tmp_path)
+
+
+def test_afts3_commit_refuses_a_subdirectory_of_another_checkout(checkout):
+    sub = checkout / "sub"
+    sub.mkdir()
+    with pytest.raises(PstError, match="git checkout"):
+        afts3_commit(sub)
+
+
+def test_afts3_commit_of_this_checkout_is_a_hash():
+    value = afts3_commit()
+    assert value.removesuffix("-dirty").isalnum()
+    assert len(value.removesuffix("-dirty")) == 40
+
+
+# ---- the command ----------------------------------------------------------------
+
+
+class SameDates(FakeRepository):
+    """BBB on AAA's dates, so both instruments end on the same day."""
+
+    def daily_prices(self, code):
+        frame = super().daily_prices(code)
+        if code == "BBB":
+            frame.index = super().daily_prices("AAA").index
+        return frame
+
+
+CONFIG = """\
+name: t
+capital: 1_000_000
+risk_target: 0.2
+idm: 1.0
+instruments:
+  AAA: {weight: 0.5}
+  BBB: {weight: 0.5}
+rules:
+  - {rule: ewmac, fast_span: 16}
+  - {rule: ewmac, fast_span: 32}
+position_management: {method: buffering, buffer_fraction: 0.1}
+"""
+
+
+@pytest.fixture
+def setup(tmp_path, monkeypatch):
+    """A config, a store of two instruments on common dates, and a fixed pin."""
+    config = tmp_path / "c.yaml"
+    config.write_text(CONFIG)
+    store = tmp_path / "store"
+    fake = SameDates()
+    write_store(fake, ["AAA", "BBB"], store, ["EUR"])
+    opened: list[Path] = []
+
+    def opener(path, *args, **kwargs):
+        opened.append(path)
+        return PstParquetRepository(path, local=fake)
+
+    monkeypatch.setattr(
+        "afts3.integrations.pysystemtrade.runner.check_pin", lambda root: PIN
+    )
+    monkeypatch.setattr(
+        "afts3.integrations.pysystemtrade.repository.PstParquetRepository", opener
+    )
+    return config, store, tmp_path / "out" / "t.json", opened
+
+
+def _run(config, store, out, capital="2500000"):
+    return main(
+        [
+            "pst",
+            "positions",
+            str(config),
+            "--store",
+            str(store),
+            "--capital",
+            capital,
+            "--out",
+            str(out),
+        ]
+    )
+
+
+def test_positions_writes_a_valid_file_naming_its_sources(setup, capsys):
+    import hashlib
+
+    config, store, out, _ = setup
+    assert _run(config, store, out) == 0
+    doc = read_targets(out)
+    validate_targets(doc)
+    assert doc["strategy_config"] == str(config)
+    assert doc["config_sha256"] == hashlib.sha256(config.read_bytes()).hexdigest()
+    assert doc["pysystemtrade_commit"] == PIN
+    assert doc["afts3_commit"] == afts3_commit()
+    assert doc["created_utc"].endswith("Z")
+    assert set(doc["instruments"]) == {"AAA", "BBB"}
+    assert str(out) in capsys.readouterr().out
+
+
+def test_positions_checks_pin_first(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "c.yaml"
+    config.write_text("not: [valid")  # would fail to load: the pin must refuse first
+    opened = []
+    monkeypatch.setattr(
+        "afts3.integrations.pysystemtrade.repository.PstParquetRepository",
+        lambda *a, **k: opened.append(a),
+    )
+    monkeypatch.setattr(
+        "afts3.config.models.load_config",
+        lambda *a, **k: pytest.fail("the config was loaded before the pin check"),
+    )
+    root = tmp_path / "no-sibling"
+    monkeypatch.setenv("AFTS3_PST_ROOT", str(root))
+    out = tmp_path / "t.json"
+    assert _run(config, tmp_path / "store", out) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error:") and "pysystemtrade checkout" in err
+    assert not out.exists() and opened == []
+
+
+def test_positions_wrong_commit_is_refused(tmp_path, monkeypatch, capsys):
+    def refuse(root):
+        raise PstError(f"HEAD abc is not the pin {PIN}")
+
+    monkeypatch.setattr("afts3.integrations.pysystemtrade.runner.check_pin", refuse)
+    opened = []
+    monkeypatch.setattr(
+        "afts3.integrations.pysystemtrade.repository.PstParquetRepository",
+        lambda *a, **k: opened.append(a),
+    )
+    out = tmp_path / "t.json"
+    assert _run(tmp_path / "c.yaml", tmp_path / "s", out) == 2
+    assert "is not the pin" in capsys.readouterr().err
+    assert not out.exists() and opened == []
+
+
+def test_positions_capital_override(setup):
+    config, store, out, _ = setup
+    assert _run(config, store, out, capital="2500000") == 0
+    doc = read_targets(out)
+    assert doc["capital"] == 2_500_000.0  # the config says 1_000_000
+    first = {k: v["optimal"] for k, v in doc["instruments"].items()}
+    out2 = out.with_name("t2.json")
+    assert _run(config, store, out2, capital="5000000") == 0
+    for code, value in read_targets(out2)["instruments"].items():
+        assert value["optimal"] == pytest.approx(2 * first[code], rel=1e-9)
+
+
+@pytest.mark.parametrize("capital", ["0", "-5", "nan", "inf", "abc"])
+def test_positions_refuses_a_bad_capital(setup, capital, capsys):
+    config, store, out, _ = setup
+    assert _run(config, store, out, capital=capital) == 2
+    assert not out.exists() and not out.parent.exists()
+
+
+def test_positions_no_file_on_error(tmp_path, monkeypatch, capsys):
+    config = tmp_path / "c.yaml"
+    config.write_text(CONFIG)
+    store = tmp_path / "store"
+    fake = FakeRepository()  # AAA and BBB end on different days
+    write_store(fake, ["AAA", "BBB"], store, ["EUR"])
+    monkeypatch.setattr(
+        "afts3.integrations.pysystemtrade.runner.check_pin", lambda root: PIN
+    )
+    monkeypatch.setattr(
+        "afts3.integrations.pysystemtrade.repository.PstParquetRepository",
+        lambda path, *a, **k: PstParquetRepository(path, local=fake),
+    )
+    out = tmp_path / "out" / "t.json"
+    assert _run(config, store, out) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("error:") and "differ" in err
+    assert not out.exists() and not out.parent.exists()
+
+
+def test_positions_error_leaves_no_temp_file_and_keeps_directory(setup, monkeypatch):
+    config, store, out, _ = setup
+    out.parent.mkdir()
+
+    def boom(src, dst):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(os, "replace", boom)
+    assert _run(config, store, out) == 2
+    assert list(out.parent.iterdir()) == []
+
+
+def test_positions_missing_config_and_store(setup, capsys):
+    config, store, out, _ = setup
+    assert _run(config.with_name("missing.yaml"), store, out) == 2
+    assert _run(config, store.with_name("nostore"), out) == 2
+    assert not out.exists()
+
+
+def test_positions_refuses_when_afts3_is_not_a_git_checkout(setup, monkeypatch, capsys):
+    config, store, out, _ = setup
+    monkeypatch.setattr(targets_file, "_REPO_ROOT", config.parent)
+    assert _run(config, store, out) == 2
+    assert "git checkout" in capsys.readouterr().err
+    assert not out.exists()
+
+
+def test_positions_refuses_dynamic_optimisation(setup, capsys):
+    config, store, out, _ = setup
+    config.write_text(
+        CONFIG.replace(
+            "{method: buffering, buffer_fraction: 0.1}",
+            "{method: dynamic_optimisation}",
+        )
+    )
+    code = _run(config, store, out)
+    assert code == 2 and "dynamic_optimisation" in capsys.readouterr().err
+    assert not out.exists()

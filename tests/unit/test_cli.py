@@ -167,3 +167,15 @@ def test_cli_pst_export_refuses_an_empty_instrument_list(tmp_path, capsys):
 def test_cli_pst_export_needs_instruments_or_config(tmp_path, capsys):
     assert main(["pst", "export", "--to", str(tmp_path)]) == 2
     assert "--instruments" in capsys.readouterr().err
+
+
+def test_cli_pst_positions_needs_store_capital_and_out(capsys):
+    assert main(["pst", "positions", "c.yaml"]) == 2
+    err = capsys.readouterr().err
+    assert "--store" in err and "--capital" in err and "--out" in err
+
+
+def test_cli_pst_positions_capital_must_be_a_number(capsys):
+    argv = ["pst", "positions", "c.yaml", "--store", "s", "--out", "o"]
+    assert main([*argv, "--capital", "lots"]) == 2
+    assert "--capital" in capsys.readouterr().err

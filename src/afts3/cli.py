@@ -8,7 +8,9 @@ Sub-commands:
   ``examples/configs/``) and write a report;
 - ``afts3 data convert --source DIR --dest DIR``: convert the original CSVs to Parquet;
 - ``afts3 pst check``: check the sibling pysystemtrade checkout (pin, environment);
-- ``afts3 pst export``: write AFTS3 data in pysystemtrade's CSV layout.
+- ``afts3 pst export``: write AFTS3 data in pysystemtrade's CSV layout;
+- ``afts3 pst positions <config> --store PATH --capital X --out FILE``: write the
+  target-positions file (``afts3.targets/1``) from a pysystemtrade store.
 
 Configuration and data errors are printed as ``error: ...`` with exit code 2.
 """
@@ -62,6 +64,14 @@ def build_parser() -> argparse.ArgumentParser:
     export.add_argument("--to", type=Path, required=True, help="output directory")
     export.add_argument("--fx", default="", help="extra currencies, e.g. EUR,GBP")
     export.set_defaults(func=_run_pst_export)
+    positions = pst_sub.add_parser(
+        "positions", help="write the target-positions file from a pysystemtrade store"
+    )
+    positions.add_argument("config", type=Path, help="YAML strategy config")
+    positions.add_argument("--store", type=Path, required=True)
+    positions.add_argument("--capital", type=float, required=True)
+    positions.add_argument("--out", type=Path, required=True)
+    positions.set_defaults(func=_run_pst_positions)
     return parser
 
 
@@ -136,6 +146,46 @@ def _run_pst_export(args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     print(f"wrote {len(written)} files to {args.to}")
+    return 0
+
+
+def _run_pst_positions(args: argparse.Namespace) -> int:
+    import datetime
+    import hashlib
+    import math
+
+    from afts3.backtest.targets import latest_targets
+    from afts3.config.models import load_config
+    from afts3.integrations.pysystemtrade import pst_root
+    from afts3.integrations.pysystemtrade import repository as pst_repository
+    from afts3.integrations.pysystemtrade import runner
+    from afts3.integrations.pysystemtrade.targets_file import (
+        afts3_commit,
+        write_targets,
+    )
+
+    try:
+        pysystemtrade_commit = runner.check_pin(pst_root())  # before anything else
+        if not (math.isfinite(args.capital) and args.capital > 0):
+            raise ValueError(f"--capital must be a positive number, got {args.capital}")
+        source_commit = afts3_commit()
+        digest = hashlib.sha256(args.config.read_bytes()).hexdigest()
+        config = load_config(args.config).with_updates(capital=args.capital)
+        repo = pst_repository.PstParquetRepository(args.store)
+        targets = latest_targets(config, repo)
+        write_targets(
+            args.out,
+            targets,
+            strategy_config=str(args.config),
+            config_sha256=digest,
+            afts3_commit=source_commit,
+            pysystemtrade_commit=pysystemtrade_commit,
+            created_utc=datetime.datetime.now(datetime.UTC),
+        )
+    except Exception as exc:  # any failure: no file, exit 2
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(f"wrote {args.out}")
     return 0
 
 
