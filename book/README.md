@@ -111,3 +111,4 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | **Part X** | **From backtest to broker** | | |
 | 10.1 | [One instrument, many contracts; how pysystemtrade stores prices](10_1_one_instrument_many_contracts.ipynb) | — | — (the bridge `afts3.integrations.pysystemtrade` is new in `afts3`; data model of pysystemtrade, parity entries PST-001 to PST-004) |
 | 10.2 | [Two systems, one strategy; how to read the parity log](10_2_two_systems_one_strategy.ipynb) | — | — (the comparison of `afts3` with pysystemtrade is new; parity entries PST-005 onwards, fixtures in `tests/fixtures/parity/`) |
+| 10.3 | [The production loop; how the hook asks AFTS3 for targets](10_3_the_production_loop.ipynb) | — | — (the P3 production slice is new in `afts3`: `afts3.backtest.targets`, `afts3.integrations.pysystemtrade.targets_file`, `afts3 pst positions`; the paper config `examples/configs/pst_paper_trend_carry.yaml`) |

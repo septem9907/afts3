@@ -1119,4 +1119,4 @@ if HAVE:
 # - `docs/parity-log.md` (the entries PST-005 onwards, with their causes, the line numbers in pysystemtrade at the pin and the scratch measurements), `tests/parity/test_parity.py` and `tests/parity/tolerances.py` (how each difference is measured and bounded) and `docs/pysystemtrade-map.md` (how each AFTS3 piece corresponds to a pysystemtrade module and config key).
 # - The [pysystemtrade](https://github.com/pst-group/pysystemtrade) documentation for its stages (raw data, forecasts, scaling, combination, position sizing, buffering, accounts).
 # - Previous: [10.1](10_1_one_instrument_many_contracts.ipynb), *One instrument, many contracts; how pysystemtrade stores prices*.
-# - Next: the next notebook of Part X (not written yet).
+# - Next: [10.3](10_3_the_production_loop.ipynb), *The production loop; how the hook asks AFTS3 for targets*.
