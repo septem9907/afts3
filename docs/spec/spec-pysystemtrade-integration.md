@@ -6,7 +6,12 @@ Date: 2026-12-04. Status: **accepted (2026-12-04); amended 2026-12-04 at plan ap
 at the Stage A gate (§4.2, §4.3, §7) to the implemented daily rule; amended at the M8 gate
 (§4.2, §4.4, §7: pysystemtrade's business-day rule for prices, the pin accepts the bridge branch);
 amended at the M9 gate (§4.2, §4.4, §7: carry follows pysystemtrade's per-business-day mean of the
-annualised roll, the pin also refuses modified tracked `*.yaml`, `*.yml` and `*.csv` files).
+annualised roll, the pin also refuses modified tracked `*.yaml`, `*.yml` and `*.csv` files);
+amended in Stage C (§6.3: `update_sampled_contracts` runs after the multiple prices exist, the
+scripts are called as functions, `pst-bootstrap.md`; §6.6 and §13 C3: the report entry point is
+`python -m afts3_bridge.report`, `strategy_report` is left out of `run_reports` for this strategy;
+§6.6: the audit copy of the targets file precedes the position writes; §6.7: the rule is the
+constant `PAPER_ACCOUNT_PREFIXES`, empty until the owner confirms the Gateway's id form).
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
@@ -360,13 +365,15 @@ A runbook, `docs/runbooks/pst-bootstrap.md`, with pysystemtrade's own scripts, p
 
 1. instrument and roll configuration: pysystemtrade's `instrumentconfig.csv`, `rollconfig.csv`
    and spread costs from its repository (configuration, not market data; §13 C11);
-2. sample the contracts into MongoDB (`update_sampled_contracts`);
-3. seed contract prices from IB (`sysinit/futures/seed_price_data_from_IB.py`: active contracts
+2. seed contract prices from IB (`sysinit/futures/seed_price_data_from_IB.py`: active contracts
    and those expired in the last two years);
-4. build a roll calendar from those prices (`rollcalendars_from_db_prices_to_csv`, written to a
+3. build a roll calendar from those prices (`rollcalendars_from_db_prices_to_csv`, written to a
    local folder outside both repositories) and check it by eye;
-5. build multiple prices (`multipleprices_from_db_prices_and_csv_calendars_to_db`) and adjusted
+4. build multiple prices (`multipleprices_from_db_prices_and_csv_calendars_to_db`) and adjusted
    prices (`adjustedprices_from_db_multiple_to_db`);
+5. sample the contracts into MongoDB (`update_sampled_contracts`), which at the pin takes its
+   instruments and furthest-out contract from the multiple prices and so cannot run first
+   (amended in Stage C);
 6. spot FX from IB (`update_fx_prices`) — EUR is not needed by the three paper instruments but is
    loaded for later use.
 
@@ -446,15 +453,19 @@ process_configuration_methods:
 4. validate the file: schema, the strategy's instruments exactly, `lower ≤ upper`, and each
    `price_date` equal to the latest date of pysystemtrade's adjusted prices for that instrument
    (stale → stop);
-5. for each instrument write `bufferedOptimalPositions(date=now, lower_position, upper_position,
+5. keep the targets file next to pysystemtrade's backtest files (audit trail), before any
+   write (amended in Stage C);
+6. for each instrument write `bufferedOptimalPositions(date=now, lower_position, upper_position,
    reference_price=<file price>, reference_contract=<priced contract id>)` through
-   `dataOptimalPositions`, as `updated_buffered_positions` does;
-6. keep the targets file next to pysystemtrade's backtest files (audit trail); no pysystemtrade
-   backtest pickle is stored (§13 C3).
+   `dataOptimalPositions`, as `updated_buffered_positions` does; no pysystemtrade backtest
+   pickle is stored (§13 C3).
 
 Strategy list entry (`strategy_list.afts3_trend_carry`) uses `afts3_bridge.report.report_afts3`
-as `reporting_code` and no `load_backtests`. Characterisation tests in `afts3_bridge/tests/`
-exercise steps 2–5 with pysystemtrade's objects and fake data (no IB, no MongoDB) and run with
+as `reporting_code` and no `load_backtests`. pysystemtrade's own strategy report stops on a
+strategy without a stored backtest (`IndexError` in `get_most_recent_backtest`, uncaught), so
+`strategy_report` is left out of `run_reports` for this strategy and the AFTS3 report is printed
+with `python -m afts3_bridge.report <strategy_name>` (amended in Stage C). Characterisation tests in `afts3_bridge/tests/`
+exercise steps 2–6 with pysystemtrade's objects and fake data (no IB, no MongoDB) and run with
 pysystemtrade's own pytest in the sibling environment.
 
 ### 6.7 Paper-account guard (FR-I12)
@@ -464,7 +475,8 @@ pysystemtrade takes the account id from its private config (`broker_account`) an
 and as the first step of the daily-cycle runbook before the order generator or stack handler, the
 bridge asks the **Gateway session itself** which accounts it manages (`ib_async`
 `IB.managedAccounts()`) and refuses unless the configured `broker_account` is among them and every
-managed account is a paper account. How IB marks a paper account is verified in the first Stage C
+managed account is a paper account. The rule is the constant `PAPER_ACCOUNT_PREFIXES` in `afts3_bridge/paper_guard.py`, empty (every id
+refused) until the owner confirms the Gateway's id form (amended in Stage C). How IB marks a paper account is verified in the first Stage C
 task (IB paper account ids start with `DU` for individual accounts — to confirm with the Gateway;
 §13 C4). The check also refuses when no account can be read. The first daily cycle is run by hand,
 watched by me (I§5.9).
@@ -559,7 +571,7 @@ v3.0 unchanged (NFR-I10); docs and the map updated; its notebooks executing; a p
 |---|---|---|
 | C1 | **Short history (D13).** IB gives about one to two years per instrument. Slow rules and the long-run volatility average are weak for months; paper results are not comparable with the 40-year backtests. | Accept for Stage C (its goal is the plumbing); Part X 10.4 explains it; a data vendor remains an option for a later intent. |
 | C2 | **Committing parity fixtures.** They are pysystemtrade outputs, but computed on AFTS3's own data that is already public, like golden masters. | Commit them (§7); market data itself is never committed. Confirm this reading of D6. |
-| C3 | **No pysystemtrade backtest for the AFTS3 strategy.** pysystemtrade's strategy report and interactive backtest tools need a stored `System`; the hook has none. | Minimal `report_afts3` (targets file and band per instrument); the full pysystemtrade strategy report is unavailable for this strategy. |
+| C3 | **No pysystemtrade backtest for the AFTS3 strategy.** pysystemtrade's strategy report and interactive backtest tools need a stored `System`; the hook has none. | Minimal `report_afts3` (targets file and band per instrument), printed with `python -m afts3_bridge.report <strategy_name>`; the full pysystemtrade strategy report is unavailable for this strategy and `strategy_report` is left out of `run_reports` (amended in Stage C). |
 | C4 | **Recognising a paper account.** The `DU` prefix is IB's convention for paper accounts as far as I know; unverified here. | First Stage C task: confirm with the Gateway and record it; the guard refuses when unsure. |
 | C5 | **Upstream syncs can break the hook.** It uses `dataCapital`, `dataCurrency`, `dataContracts`, `dataOptimalPositions`, `bufferedOptimalPositions`. | Characterisation tests in `afts3_bridge/tests/`; run them before moving the pin. |
 | C6 | **macOS.** pysystemtrade's scripts and crontab assume Linux. | Stage C runs the one-shot `update_*` scripts by hand; scheduling (launchd or cron) is Stage D. |

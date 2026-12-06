@@ -196,3 +196,27 @@ One row per key of `afts3.integrations.pysystemtrade.pst_config.pst_system_confi
 | `tests/parity/test_parity.py`, `pst_kept_rolls` | `sysobjects.carry_data.rawCarryData` | the carry rows whose roll pysystemtrade uses (no zero roll, `raw_futures_roll`; no missing annualised roll), rebuilt for the exact carry check (PST-013) |
 | `tests/parity/test_parity.py`, `pst_cost_deflator` | `syscore.pandas.strategy_functions.calculate_cost_deflator` | pysystemtrade's cost deflator, rebuilt to isolate the cost difference (PST-010, PST-011) |
 | `tools/pst/run_case.py`, `check_forecast_weights` | `systems.forecast_combine.ForecastCombine` | `get_forecast_weights` must hold every configured rule with a positive weight: a rule above `forecast_post_ceiling_cost_SR` or with a NaN SR cost is dropped |
+
+## Production processes
+
+The scripts the runbooks (`docs/runbooks/pst-bootstrap.md`, `pst-daily-cycle.md`) run in the pysystemtrade checkout, and the classes the hook replaces or feeds. The AFTS3 column names the runbook step or the bridge object; the bridge package `afts3_bridge/` is in the owner's fork, not in AFTS3.
+
+| AFTS3 | pysystemtrade | Notes |
+|---|---|---|
+| bootstrap, contract prices from IB | `sysinit/futures/seed_price_data_from_IB.py` | asks `Instrument code? <return to abort>`; one year of daily and one month of hourly bars per contract |
+| bootstrap, roll calendars | `sysinit/futures/rollcalendars_from_db_prices_to_csv.py` | called as `build_and_write_roll_calendar(code, output_datapath=...)`: the script's own `__main__` writes to `/home/rob/` |
+| bootstrap, multiple prices | `sysinit/futures/multipleprices_from_db_prices_and_csv_calendars_to_db.py` | called as `process_multiple_prices_single_instrument(code, csv_roll_data_path=...)` |
+| bootstrap, adjusted prices | `sysinit/futures/adjustedprices_from_db_multiple_to_db.py` | called with `ADD_TO_CSV=False`: the `__main__` also writes a tracked CSV folder |
+| bootstrap, spread costs | `sysinit/futures/repocsv_spread_costs.py` | CSV to MongoDB, one prompt (`Check when adding new instruments?`) |
+| bootstrap and daily, sampled contracts | `sysproduction/update_sampled_contracts.py` | takes its instruments from the multiple prices, so it runs after them |
+| daily step 3, prices | `sysproduction/update_historical_prices.py` | only contracts marked as sampling |
+| daily step 4, multiple and adjusted prices | `sysproduction/update_multiple_adjusted_prices.py` | logs a failure as `critical` and exits normally |
+| bootstrap step 8, FX | `sysproduction/update_fx_prices.py` | every pair in `sysbrokers/IB/config/ib_config_spot_FX.csv` |
+| daily step 5, total capital | `sysproduction/update_total_capital.py` | the first run creates the capital record (critical log, expected) |
+| daily step 6, strategy capital | `sysproduction/update_strategy_capital.py` | `strategy_capital_allocation` of the private config |
+| daily step 7, `update_system_backtests` | `sysproduction/update_system_backtests.py` | menu `Which strategy?`; calls `run_backtest` of the object configured under `run_systems` |
+| `afts3_bridge.run_system_afts3.runSystemAFTS3` | `sysproduction.strategy_code.run_system_classic.runSystemClassic` | the hook takes its place in private control config: same `run_backtest` entry point and the same capital and base-currency inputs; AFTS3 supplies the bands (`afts3 pst positions`) and the hook writes `bufferedOptimalPositions` as `updated_buffered_positions` does; no backtest is stored (spec §13 C3) |
+| daily step 9, `update_strategy_orders` | `sysproduction/update_strategy_orders.py` | menu `Which strategy?`; instrument orders on the stack, nothing sent to IB |
+| strategy order generator | `sysexecution.strategies.classic_buffered_positions.orderGeneratorForBufferedPositions` | unchanged: trades the actual position into the band the hook wrote |
+| daily step 10, stack handler | `sysproduction/run_stack_handler.py` | sends orders to IB; runs `00:01` to `19:45` local time by default (`syscontrol/control_config.yaml`) |
+| stack handler class | `sysexecution.stack_handler.stack_handler.stackHandler` | the timer methods run by `run_stack_handler` |
