@@ -143,12 +143,14 @@ def reconcile(
     zone those stamps are in, default the machine's local zone). Rows are ordered by
     ``created_utc`` then as the file lists the instruments. ``position`` is the last
     recorded position stamped before the next file's ``created_utc``; for the
-    newest file, the latest position. Status: ``inside`` when ``lower <= position
-    <= upper`` (exact float comparison), ``break`` when outside, ``missing`` when no
-    position is recorded for the instrument (or none before the next file), and
-    ``pending`` for the newest file when no position is newer than the file (the
-    position shown is then the older one). A NaN or infinite recorded position is a
-    ``ValueError`` naming the instrument, never a status.
+    newest file, the latest position, whatever its stamp (pysystemtrade stamps a
+    position only when a fill changes it, so a day without a trade leaves none
+    newer than the file). Every row is tested against its band (exact float
+    comparison): ``inside`` when ``lower <= position <= upper``; ``missing`` when no
+    position is recorded for the instrument (or none before the next file);
+    outside the band, ``break``, except for the newest file when no position is
+    newer than the file: that is ``pending``, an order is expected. A NaN or infinite recorded
+    position is a ``ValueError`` naming the instrument, never a status.
 
     AFTS: new
     """
@@ -177,10 +179,10 @@ def reconcile(
                 if len(known):
                     position = float(known.iloc[-1])
                     lower, upper = float(band["lower"]), float(band["upper"])
-                    if newest and known.index[-1] <= created[rank]:
-                        status = "pending"
-                    elif lower <= position <= upper:
+                    if lower <= position <= upper:
                         status = "inside"
+                    elif newest and known.index[-1] <= created[rank]:
+                        status = "pending"  # an order is expected
                     else:
                         status = "break"
             rows.append(
@@ -199,31 +201,66 @@ def reconcile(
 
 def _cell(value: object) -> str:
     if isinstance(value, float):
-        return "" if math.isnan(value) else f"{value:.10g}"
+        return "none" if math.isnan(value) else f"{value:.10g}"
     return str(value).replace("|", "\\|")
 
 
-def report_markdown(frame: pd.DataFrame, strategy: str) -> str:
-    """The reconciliation as a Markdown table and a one-line count of breaks.
+def store_strategies(store: Path) -> dict[str, list[str]]:
+    """Each strategy with a position file in the store and its instrument codes.
+
+    Read from the identifiers ``<strategy> <code>`` in ``strategy_positions/``;
+    ``KeyError`` when the store has no such collection.
+
+    AFTS: new
+    PST: sysdata.parquet.parquet_historic_strategy_positions.parquetStrategyPositionData
+    """
+    folder = Path(store) / STRATEGY_POSITIONS
+    if not folder.is_dir():
+        raise KeyError(f"{folder}: the store has no {STRATEGY_POSITIONS} collection")
+    found: dict[str, list[str]] = {}
+    for path in sorted(folder.glob("*.parquet")):
+        strategy, _, code = path.stem.partition(" ")
+        if code:
+            found.setdefault(strategy, []).append(code)
+    return found
+
+
+def report_markdown(
+    frame: pd.DataFrame,
+    strategy: str,
+    *,
+    time_zone: str,
+    held_unlisted: Mapping[str, float] | None = None,
+) -> str:
+    """The reconciliation as a Markdown table, the zone used and a one-line count.
+
+    The count line gives breaks first, then pending, missing and inside. A footer
+    ``Held with no targets file:`` lists ``held_unlisted`` (instrument and its
+    latest non-zero position) when given.
 
     AFTS: new
     """
     counts = frame["status"].value_counts()
     summary = (
-        f"Breaks: {counts.get('break', 0)} of {len(frame)} rows "
-        f"(inside {counts.get('inside', 0)}, missing {counts.get('missing', 0)}, "
-        f"pending {counts.get('pending', 0)})"
+        f"Breaks: {counts.get('break', 0)} | pending: {counts.get('pending', 0)} | "
+        f"missing: {counts.get('missing', 0)} | inside: {counts.get('inside', 0)} "
+        f"(of {len(frame)} rows)"
     )
     lines = [
         f"# Reconciliation: {_cell(strategy)}",
         "",
         summary,
         "",
+        f"Time zone of pysystemtrade's time stamps: {_cell(time_zone)}",
+        "",
         "| " + " | ".join(COLUMNS) + " |",
         "|" + "|".join("---" for _ in COLUMNS) + "|",
     ]
     for record in frame.itertuples(index=False):
         lines.append("| " + " | ".join(_cell(v) for v in record) + " |")
+    if held_unlisted:
+        held = ", ".join(f"{_cell(c)} {_cell(v)}" for c, v in held_unlisted.items())
+        lines += ["", f"Held with no targets file: {held}"]
     return "\n".join(lines) + "\n"
 
 

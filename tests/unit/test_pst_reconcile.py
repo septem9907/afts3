@@ -154,33 +154,48 @@ def test_reconcile_an_unsorted_series_is_read_by_time_not_by_position():
 def test_reconcile_pending_for_newest():
     old = _doc("2026-12-04T21:00:00Z", A=(1.0, 2.0, 3.0))
     new = _doc("2026-12-05T21:00:00Z", A=(1.0, 2.0, 3.0))
-    positions = {"A": _series(("2026-12-05 08:00", 2.0))}
+    # outside the new band and nothing newer than the file: an order is expected
+    positions = {"A": _series(("2026-12-05 08:00", 9.0))}
     out = reconcile([old, new], positions, tz=UTC)
-    assert _row(out, "2026-12-04T21:00:00Z", "A")["status"] == "inside"
+    assert _row(out, "2026-12-04T21:00:00Z", "A")["status"] == "break"
     pending = _row(out, "2026-12-05T21:00:00Z", "A")
     assert pending["status"] == "pending"
     # the position shown is the latest one, recorded before the file
-    assert pending["position"] == 2.0
+    assert pending["position"] == 9.0
+
+
+def test_reconcile_newest_file_in_band_without_a_newer_fill_is_inside():
+    # pysystemtrade stamps a position only when a fill changes it: a day without a
+    # trade leaves no stamp newer than the file, and the band is still tested
+    doc = _doc("2026-12-05T21:00:00Z", A=(1.0, 2.0, 3.0))
+    out = reconcile([doc], {"A": _series(("2026-12-01 08:00", 2.0))}, tz=UTC)
+    assert out["status"].tolist() == ["inside"]
+
+
+def test_reconcile_newest_file_outside_band_with_a_newer_fill_is_a_break():
+    doc = _doc("2026-12-05T21:00:00Z", A=(1.0, 2.0, 3.0))
+    out = reconcile([doc], {"A": _series(("2026-12-05 21:00:01", 9.0))}, tz=UTC)
+    assert out["status"].tolist() == ["break"]
 
 
 def test_reconcile_an_older_file_is_never_pending():
     first = _doc("2026-12-04T21:00:00Z", A=(1.0, 2.0, 3.0), B=(1.0, 2.0, 3.0))
-    second = _doc("2026-12-05T21:00:00Z", A=(1.0, 2.0, 3.0))
+    second = _doc("2026-12-05T21:00:00Z", A=(1.0, 2.0, 3.0), B=(1.0, 2.0, 3.0))
     # both positions predate the first file: they stand until a newer one is recorded
     positions = {
         "A": _series(("2026-12-01", 2.0)),
         "B": _series(("2026-12-01", 7.0)),
     }
     out = reconcile([first, second], positions, tz=UTC)
-    assert out["status"].tolist() == ["inside", "break", "pending"]
+    assert out["status"].tolist() == ["inside", "break", "inside", "pending"]
 
 
 def test_reconcile_a_position_at_the_instant_of_the_file_is_not_newer():
     doc = _doc(A=(1.0, 2.0, 3.0))
-    out = reconcile([doc], {"A": _series(("2026-12-04 21:00:00", 2.0))}, tz=UTC)
+    out = reconcile([doc], {"A": _series(("2026-12-04 21:00:00", 9.0))}, tz=UTC)
     assert out["status"].tolist() == ["pending"]
-    later = reconcile([doc], {"A": _series(("2026-12-04 21:00:01", 2.0))}, tz=UTC)
-    assert later["status"].tolist() == ["inside"]
+    later = reconcile([doc], {"A": _series(("2026-12-04 21:00:01", 9.0))}, tz=UTC)
+    assert later["status"].tolist() == ["break"]
 
 
 def test_reconcile_a_position_at_the_next_file_instant_belongs_to_the_next_file():
@@ -195,16 +210,16 @@ def test_reconcile_compares_in_the_given_time_zone():
     # pysystemtrade stamps naive local time; Hong Kong is UTC+8, no daylight saving
     doc = _doc("2026-12-05T21:05:12Z", A=(1.0, 2.0, 3.0))  # 2026-12-06 05:05:12 local
     hk = ZoneInfo("Asia/Hong_Kong")
-    before = {"A": _series(("2026-12-05 21:10", 2.0))}  # earlier than the file locally
-    after = {"A": _series(("2026-12-06 05:10", 2.0))}
+    # outside the band: pending (older than the file) or break (newer)
+    before = {"A": _series(("2026-12-05 21:10", 9.0))}  # earlier than the file locally
+    after = {"A": _series(("2026-12-06 05:10", 9.0))}
     assert reconcile([doc], before, tz=hk)["status"].tolist() == ["pending"]
-    assert reconcile([doc], after, tz=hk)["status"].tolist() == ["inside"]
-    # and the same stamps read as UTC give the opposite answer
-    assert reconcile([doc], before, tz=UTC)["status"].tolist() == ["inside"]
-    assert reconcile([doc], after, tz=UTC)["status"].tolist() == ["inside"]
-    assert reconcile([doc], {"A": _series(("2026-12-05 21:05:11", 2.0))}, tz=UTC)[
-        "status"
-    ].tolist() == ["pending"]
+    assert reconcile([doc], after, tz=hk)["status"].tolist() == ["break"]
+    # the same stamps read as UTC are both newer than the file
+    assert reconcile([doc], before, tz=UTC)["status"].tolist() == ["break"]
+    assert reconcile([doc], after, tz=UTC)["status"].tolist() == ["break"]
+    edge = {"A": _series(("2026-12-05 21:05:11", 9.0))}
+    assert reconcile([doc], edge, tz=UTC)["status"].tolist() == ["pending"]
     # a fixed-offset zone works as well
     plus8 = timezone(timedelta(hours=8))
     assert reconcile([doc], before, tz=plus8)["status"].tolist() == ["pending"]
@@ -212,7 +227,7 @@ def test_reconcile_compares_in_the_given_time_zone():
 
 def test_reconcile_default_zone_is_the_machine_local_zone(monkeypatch):
     doc = _doc("2026-12-05T21:05:12Z", A=(1.0, 2.0, 3.0))
-    before = {"A": _series(("2026-12-05 21:10", 2.0))}
+    before = {"A": _series(("2026-12-05 21:10", 9.0))}
     saved = os.environ.get("TZ")
     monkeypatch.setenv("TZ", "Asia/Hong_Kong")
     time.tzset()
@@ -220,7 +235,7 @@ def test_reconcile_default_zone_is_the_machine_local_zone(monkeypatch):
         assert reconcile([doc], before)["status"].tolist() == ["pending"]
         monkeypatch.setenv("TZ", "UTC")
         time.tzset()
-        assert reconcile([doc], before)["status"].tolist() == ["inside"]
+        assert reconcile([doc], before)["status"].tolist() == ["break"]
     finally:
         if saved is None:
             monkeypatch.delenv("TZ")
@@ -279,13 +294,12 @@ def _put_positions(store, strategy, code, pairs, unit="us"):
     folder = store / "strategy_positions"
     folder.mkdir(parents=True, exist_ok=True)
     frame = pd.DataFrame(
-        {"position": [float(v) for _, v in pairs]},
+        {"position": [int(v) for _, v in pairs]},  # int64, as pysystemtrade writes
         index=pd.DatetimeIndex([pd.Timestamp(s) for s, _ in pairs]).astype(
             f"datetime64[{unit}]"
         ),
     )
-    frame.index.name = "index"
-    frame.to_parquet(folder / f"{strategy} {code}.parquet")
+    frame.to_parquet(folder / f"{strategy} {code}.parquet")  # unnamed index
 
 
 def test_strategy_positions_reads_the_identifier_with_one_space(tmp_path):
@@ -375,7 +389,7 @@ def test_cli_pst_reconcile(tmp_path, capsys):
     _write_doc(
         tmp_path / "targets",
         "b.json",
-        _doc("2026-12-05T21:00:00Z", A=(1, 2, 3), B=(0, 1, 2)),
+        _doc("2026-12-05T21:00:00Z", A=(1, 2, 3), B=(3, 3.5, 4)),
     )
     _write_doc(
         tmp_path / "targets",
@@ -385,7 +399,8 @@ def test_cli_pst_reconcile(tmp_path, capsys):
     (tmp_path / "targets" / "notes.txt").write_text("not a targets file")
     assert main(_argv(tmp_path)) == 0  # breaks do not fail the run
     text = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
-    assert "Breaks: 1 " in text
+    assert "Breaks: 1 | pending: 2 | missing: 1 | inside: 1 " in text
+    assert "time stamps: UTC" in text
     lines = [line for line in text.splitlines() if line.startswith("|")]
     assert lines[0].split("|")[1:-1] == [f" {c} " for c in COLUMNS]
     cells = [[c.strip() for c in line.split("|")[1:-1]] for line in lines[2:]]
@@ -393,10 +408,11 @@ def test_cli_pst_reconcile(tmp_path, capsys):
         ("2026-12-04T21:00:00Z", "A", "break"),
         ("2026-12-04T21:00:00Z", "B", "inside"),
         ("2026-12-04T21:00:00Z", "C", "missing"),
-        ("2026-12-05T21:00:00Z", "A", "pending"),
-        ("2026-12-05T21:00:00Z", "B", "pending"),
+        ("2026-12-05T21:00:00Z", "A", "pending"),  # 9 outside 1..3, no newer fill
+        ("2026-12-05T21:00:00Z", "B", "pending"),  # 1 outside 3..4, no newer fill
     ]
     assert cells[0][5] == "9"
+    assert cells[2][5] == "none"  # a missing position is not a blank
     assert list((tmp_path / "out").iterdir()) == [tmp_path / "out" / "report.md"]
     assert "report.md" in capsys.readouterr().out
 
@@ -451,3 +467,50 @@ def test_cli_pst_reconcile_refuses_an_unknown_timezone(tmp_path, capsys):
 
 def test_cli_pst_reconcile_needs_all_options(capsys):
     assert main(["pst", "reconcile"]) == 2
+
+
+def test_cli_pst_reconcile_names_the_strategies_when_none_has_a_position(
+    tmp_path, capsys
+):
+    store = tmp_path / "store"
+    _put_positions(store, "real", "A", [("2026-12-05 09:00", 9)])
+    _put_positions(store, "other", "B", [("2026-12-05 09:00", 1)])
+    _write_doc(tmp_path / "targets", "a.json", _doc(A=(1, 2, 3)))
+    assert main(_argv(tmp_path, "--strategy", "typo")) == 2  # last --strategy wins
+    err = capsys.readouterr().err
+    assert "typo" in err and "other" in err and "real" in err
+    assert not (tmp_path / "out").exists()
+
+
+def test_cli_pst_reconcile_one_missing_instrument_stays_a_row(tmp_path):
+    _put_positions(tmp_path / "store", "s", "A", [("2026-12-05 09:00", 2)])
+    _write_doc(tmp_path / "targets", "a.json", _doc(A=(1, 2, 3), B=(0, 1, 2)))
+    assert main(_argv(tmp_path)) == 0
+    assert "missing: 1" in (tmp_path / "out" / "report.md").read_text()
+
+
+def test_cli_pst_reconcile_lists_held_instruments_no_targets_file_names(tmp_path):
+    store = tmp_path / "store"
+    _put_positions(store, "s", "A", [("2026-12-05 09:00", 2)])
+    _put_positions(store, "s", "OLD", [("2026-12-01 09:00", 4), ("2026-12-02", -3)])
+    _put_positions(store, "s", "FLAT", [("2026-12-01 09:00", 4), ("2026-12-02", 0)])
+    _put_positions(store, "other", "ELSE", [("2026-12-01 09:00", 5)])
+    _write_doc(tmp_path / "targets", "a.json", _doc(A=(1, 2, 3)))
+    assert main(_argv(tmp_path)) == 0
+    text = (tmp_path / "out" / "report.md").read_text()
+    footer = [line for line in text.splitlines() if line.startswith("Held")]
+    assert footer == ["Held with no targets file: OLD -3"]
+
+
+def test_cli_pst_reconcile_refuses_mixed_strategy_configs(tmp_path, capsys):
+    _put_positions(tmp_path / "store", "s", "A", [("2026-12-05 09:00", 2)])
+    _write_doc(
+        tmp_path / "targets", "a.json", _doc("2026-12-04T21:00:00Z", A=(1, 2, 3))
+    )
+    other = _doc("2026-12-05T21:00:00Z", A=(1, 2, 3))
+    other["strategy_config"] = "y.yaml"
+    _write_doc(tmp_path / "targets", "b.json", other)
+    assert main(_argv(tmp_path)) == 2
+    err = capsys.readouterr().err
+    assert "a.json" in err and "b.json" in err and "x.yaml" in err
+    assert not (tmp_path / "out").exists()

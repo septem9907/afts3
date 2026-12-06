@@ -213,6 +213,7 @@ def _run_pst_positions(args: argparse.Namespace) -> int:
 
 
 def _run_pst_reconcile(args: argparse.Namespace) -> int:
+    from datetime import datetime
     from zoneinfo import ZoneInfo
 
     from afts3.integrations.pysystemtrade import reconcile as pst_reconcile
@@ -224,6 +225,7 @@ def _run_pst_reconcile(args: argparse.Namespace) -> int:
     try:
         tz = None if args.timezone is None else ZoneInfo(args.timezone)
         docs = []
+        files_by_config: dict[str, list[str]] = {}
         for path in sorted(Path(args.targets).glob("*.json")):
             try:
                 doc = read_targets(path)
@@ -231,14 +233,48 @@ def _run_pst_reconcile(args: argparse.Namespace) -> int:
             except ValueError as exc:
                 raise ValueError(f"{path}: {exc}") from exc
             docs.append(doc)
+            files_by_config.setdefault(doc["strategy_config"], []).append(path.name)
         if not docs:
             raise ValueError(f"{args.targets} holds no targets *.json file")
+        if len(files_by_config) > 1:
+            mixed = "; ".join(
+                f"{config!r}: {', '.join(names)}"
+                for config, names in sorted(files_by_config.items())
+            )
+            raise ValueError(
+                f"{args.targets} mixes strategy configs ({mixed}); "
+                "use one folder per config"
+            )
         codes = sorted({code for doc in docs for code in doc["instruments"]})
         positions = pst_reconcile.strategy_positions(
             args.store, args.strategy, codes, missing_ok=True
         )
+        if not positions:  # a mistyped strategy must not read as "no breaks"
+            present = sorted(pst_reconcile.store_strategies(args.store))
+            raise ValueError(
+                f"no instrument of the targets has a position file for strategy "
+                f"{args.strategy!r}; the store holds strategies: "
+                f"{', '.join(present) if present else '(none)'}"
+            )
         frame = pst_reconcile.reconcile(docs, positions, tz=tz)
-        text = pst_reconcile.report_markdown(frame, args.strategy)
+        listed = set(codes)
+        held_codes = [
+            c
+            for c in pst_reconcile.store_strategies(args.store).get(args.strategy, [])
+            if c not in listed
+        ]
+        latest = pst_reconcile.strategy_positions(args.store, args.strategy, held_codes)
+        held = {
+            code: float(series.iloc[-1])
+            for code, series in latest.items()
+            if len(series) and series.iloc[-1] != 0
+        }
+        zone = (
+            args.timezone or f"machine local ({datetime.now().astimezone().tzname()})"
+        )
+        text = pst_reconcile.report_markdown(
+            frame, args.strategy, time_zone=zone, held_unlisted=held
+        )
         pst_reconcile.write_text_atomic(args.out, text)
     except Exception as exc:  # any failure: no file, exit 2
         print(
