@@ -12,11 +12,13 @@ import math
 import os
 import re
 import subprocess
-import tempfile
+import uuid
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+
+import pandas as pd
 
 from afts3.backtest.targets import TargetPositions
 from afts3.integrations.pysystemtrade import _REPO_ROOT
@@ -38,6 +40,7 @@ _TOP_KEYS = (
 )
 _STRING_KEYS = ("strategy_config", "afts3_commit", "pysystemtrade_commit")
 _INSTRUMENT_NUMBERS = ("price", "optimal", "lower", "upper")
+_GIT_LOCATION_VARIABLES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _STAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
@@ -54,10 +57,18 @@ def afts3_commit(root: Path | None = None) -> str:
     """
     root = Path(_REPO_ROOT if root is None else root).resolve()
 
+    # a caller's GIT_DIR, GIT_WORK_TREE or GIT_INDEX_FILE would point git elsewhere
+    env = {k: v for k, v in os.environ.items() if k not in _GIT_LOCATION_VARIABLES}
+
     def git(*args: str) -> str:
         try:
             done = subprocess.run(
-                ["git", *args], cwd=root, capture_output=True, text=True, check=True
+                ["git", "--no-optional-locks", *args],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                check=True,
+                env=env,
             )
         except (OSError, subprocess.CalledProcessError) as exc:
             raise PstError(
@@ -82,6 +93,22 @@ def _utc_stamp(created_utc: datetime) -> str:
     return created_utc.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def _float(value: object, name: str) -> float:
+    """``value`` as a float; a bool or non-number is a ``ValueError`` naming it."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(f"{name} must be a number, got {value!r}")
+    try:
+        return float(value)
+    except OverflowError:
+        raise ValueError(f"{name} is too large for a float: {value!r}") from None
+
+
+def _day(value: object, name: str) -> str:
+    if not isinstance(value, pd.Timestamp) or pd.isna(value):
+        raise ValueError(f"{name} must be a date, got {value!r}")
+    return value.strftime("%Y-%m-%d")
+
+
 def _document(
     targets: TargetPositions,
     strategy_config: str,
@@ -97,15 +124,15 @@ def _document(
         "afts3_commit": afts3_commit,
         "pysystemtrade_commit": pysystemtrade_commit,
         "created_utc": _utc_stamp(created_utc),
-        "capital": float(targets.capital),
+        "capital": _float(targets.capital, "capital"),
         "base_currency": BASE_CURRENCY,
         "instruments": {
             code: {
-                "price_date": target.price_date.strftime("%Y-%m-%d"),
-                "price": float(target.price),
-                "optimal": float(target.optimal),
-                "lower": float(target.lower),
-                "upper": float(target.upper),
+                "price_date": _day(target.price_date, f"{code}: price_date"),
+                "price": _float(target.price, f"{code}: price"),
+                "optimal": _float(target.optimal, f"{code}: optimal"),
+                "lower": _float(target.lower, f"{code}: lower"),
+                "upper": _float(target.upper, f"{code}: upper"),
             }
             for code, target in targets.targets.items()
         },
@@ -144,9 +171,9 @@ def write_targets(
     validate_targets(doc)
     text = json.dumps(doc, indent=2, allow_nan=False) + "\n"
     path.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temp_name = tempfile.mkstemp(
-        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
-    )
+    temp_name = str(path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp")
+    # mode 0o666 minus the umask, as a normal file write (mkstemp would give 0o600)
+    descriptor = os.open(temp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             handle.write(text)
@@ -183,9 +210,14 @@ def read_targets(path: Path) -> dict[str, Any]:
 def _number(value: object, name: str) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise ValueError(f"{name} must be a number, got {value!r}")
-    if not math.isfinite(value):
+    try:
+        finite = math.isfinite(value)
+        number = float(value)
+    except OverflowError:
+        raise ValueError(f"{name} is too large for a float") from None
+    if not finite:
         raise ValueError(f"{name} must be finite, got {value!r}")
-    return float(value)
+    return number
 
 
 def _text(value: object, name: str) -> str:

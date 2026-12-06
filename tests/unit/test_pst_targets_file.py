@@ -521,3 +521,76 @@ def test_positions_refuses_dynamic_optimisation(setup, capsys):
     code = _run(config, store, out)
     assert code == 2 and "dynamic_optimisation" in capsys.readouterr().err
     assert not out.exists()
+
+
+def test_validate_targets_huge_integer_is_a_value_error_naming_the_field():
+    doc = _good()
+    doc["capital"] = 10**400
+    with pytest.raises(ValueError, match="capital"):
+        validate_targets(doc)
+    doc = _good()
+    doc["instruments"]["A"]["price"] = 10**400
+    with pytest.raises(ValueError, match="price"):
+        validate_targets(doc)
+
+
+@pytest.mark.parametrize("field", ["price", "optimal", "lower", "upper", "price_date"])
+@pytest.mark.parametrize("bad", [True, pd.NaT])
+def test_write_refuses_bool_and_nat_instrument_fields(tmp_path, field, bad):
+    values = dict(
+        price_date=pd.Timestamp("2026-12-04"),
+        price=1.0,
+        optimal=1.0,
+        lower=1.0,
+        upper=1.0,
+    )
+    values[field] = bad
+    targets = TargetPositions(1e6, {"A": InstrumentTarget(**values)})
+    path = tmp_path / "t.json"
+    with pytest.raises(ValueError, match=field):
+        _write(path, targets)
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("bad", [True, False])
+def test_write_refuses_a_bool_capital(tmp_path, bad):
+    path = tmp_path / "t.json"
+    with pytest.raises(ValueError, match="capital"):
+        _write(path, TargetPositions(bad, _targets().targets))
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_written_file_has_the_mode_of_a_normal_write(tmp_path):
+    old = os.umask(0o022)
+    try:
+        plain = tmp_path / "plain.txt"
+        plain.write_text("x")
+        path = tmp_path / "t.json"
+        _write(path)
+    finally:
+        os.umask(old)
+    assert path.stat().st_mode & 0o777 == plain.stat().st_mode & 0o777 == 0o644
+
+
+def test_afts3_commit_ignores_inherited_git_location_variables(checkout, monkeypatch):
+    clean = afts3_commit(checkout)
+    other = checkout.parent / "other"
+    other.mkdir()
+    _git(other, "init", "-q")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(other))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(other / "no-index"))
+    assert afts3_commit(checkout) == clean
+
+
+def test_afts3_commit_takes_no_optional_locks(checkout, monkeypatch):
+    calls = []
+    real = subprocess.run
+
+    def spy(cmd, *a, **k):
+        calls.append(cmd)
+        return real(cmd, *a, **k)
+
+    monkeypatch.setattr(subprocess, "run", spy)
+    afts3_commit(checkout)
+    assert calls and all(c[:2] == ["git", "--no-optional-locks"] for c in calls)

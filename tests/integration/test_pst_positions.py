@@ -3,9 +3,13 @@
 import time
 
 import pandas as pd
+import pytest
 
+from afts3.backtest.targets import latest_targets
 from afts3.cli import main
+from afts3.config.models import load_config
 from afts3.data.parquet import ParquetRepository
+from afts3.integrations.pysystemtrade.repository import PstParquetRepository
 from afts3.integrations.pysystemtrade.store import write_store
 from afts3.integrations.pysystemtrade.targets_file import read_targets, validate_targets
 
@@ -89,9 +93,23 @@ def test_positions_end_to_end_under_60s(tmp_path, monkeypatch):
     validate_targets(doc)
     assert doc["capital"] == 1_000_000.0 and doc["pysystemtrade_commit"] == PIN
     assert set(doc["instruments"]) == set(CODES)
-    for entry in doc["instruments"].values():
-        assert entry["price_date"] == "2022-09-09"
-        assert entry["lower"] <= entry["upper"]
+
+    # independent computation from the same store with the capital applied
+    expected = latest_targets(
+        load_config(config).with_updates(capital=1_000_000.0),
+        PstParquetRepository(store),
+    )
+    assert expected.capital == 1_000_000.0 and set(expected.targets) == set(CODES)
+    local = ParquetRepository()
+    for code, want in expected.targets.items():
+        got = doc["instruments"][code]
+        assert got["price_date"] == want.price_date.strftime("%Y-%m-%d")
+        assert got["price_date"] == "2022-09-09"
+        for key in ("price", "optimal", "lower", "upper"):
+            assert got[key] == pytest.approx(getattr(want, key), rel=1e-12, abs=1e-12)
+        assert got["lower"] <= got["upper"]
+        afts3_price = local.daily_prices(code)["adjusted"].loc[LAST_DATE]
+        assert got["price"] == pytest.approx(afts3_price, rel=1e-12)
     assert any(entry["optimal"] != 0 for entry in doc["instruments"].values())
 
 
