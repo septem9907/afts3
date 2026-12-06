@@ -249,7 +249,7 @@ print("processes in the loop:", len(LOOP), "| of which never connect to the brok
 print("the one that sends orders:", LOOP.index[LOOP["connects to the broker"].str.startswith("sends")].tolist(), LOOP.loc[LOOP["connects to the broker"].str.startswith("sends"), "process"].tolist())
 
 # %% [markdown]
-# **Read the table.** Each row writes what the next row reads, so the order cannot be changed. Look at the last column: the **order generator** ("orders") touches only pysystemtrade's own records, and it is the stack handler, further down, that sends anything out; the price and capital processes that connect to the broker only read. The guard is not a row of its own: the runbook runs it before the loop, as the hook's first step, before the orders and again right before the stack handler. The runbook also adds a **freshness check** after the two price steps (every instrument's last finite adjusted price must be on one date), which is the cheap version of what `latest_targets` refuses later. That is why the runbook checks the instrument order stack before it lets the handler start: it is the last place to stop.
+# **Read the table.** Each row writes what the next row reads, so the order cannot be changed. Look at the last column: the **order generator** ("orders") touches only pysystemtrade's own records, and it is the stack handler, further down, that sends anything out; the price and capital processes that connect to the broker only read. The guard is not a row of its own: the runbook runs it before the loop, as the hook's first step, before the orders and again right before the stack handler. The runbook also adds a **freshness check** after the two price steps: a short script compares each instrument's last finite adjusted-price date with the business day the owner types, the day whose session should be in the store. No other check can do that. `latest_targets` compares the instruments with one another, and the hook compares the targets file with the store, which AFTS3 read too; a store that is stale for every instrument passes both (10.4 shows such a day). Nothing downstream re-checks the bands either, which is why the runbook checks the instrument order stack before it lets the handler start: it is the last place to stop.
 #
 # **Where the data live.** pysystemtrade keeps its data in three kinds of place. The table below is copied from `sysproduction/data/production_data_objects.py` in the sibling checkout (which this notebook cannot import), the dictionary that says which class stores each kind of data.
 
@@ -280,7 +280,7 @@ print("collections in the store we wrote:", sorted(p.name for p in STORE.iterdir
 # %% [markdown]
 # **What is measured.** The printed counts say how many of the listed kinds sit in each backend. The prices **and the positions** (the bands the hook writes, and the fills pysystemtrade records) are Parquet files in the store; the **state of the running machinery**, the order stacks and the process control, is in MongoDB. AFTS3 reads the first and never touches the second: this is why a Parquet store written by `write_store` is enough for AFTS3's side of the work, and why no notebook of this book needs a database.
 #
-# One practical consequence: in the store we wrote above (the last line of the cell) there is no collection of strategy positions. They appear only once the stack handler has recorded a fill. 10.4 writes such files by hand for the reconciliation.
+# One practical consequence: in the store we wrote above (the last line of the cell) there is no collection of strategy positions. pysystemtrade creates the folder the first time one of its processes reads it (the order generator does) and a file per instrument only when the stack handler records a fill; until then it reads every position as 0, and so does `afts3 pst reconcile`. 10.4 writes such files by hand for the reconciliation.
 
 # %% [markdown]
 # ### 3. The hook asks: `afts3 pst positions`
@@ -727,7 +727,7 @@ print("distinct values of optimal / capital per instrument (rounded to 9 places)
 # %% [markdown]
 # ## Pitfalls
 #
-# - **Running the processes out of order.** Each one reads what the previous one wrote. A systems run before the price update computes bands on yesterday's market; the hook refuses it only if the date test catches it.
+# - **Running the processes out of order.** Each one reads what the previous one wrote. A systems run before the price update computes bands on yesterday's market, and the hook does not refuse it: AFTS3 and the hook read the same store, so the file's dates agree with pysystemtrade's. Only the runbook's freshness check, which compares the dates with the day you expect, catches it.
 # - **Thinking "older" is the only stale.** The hook's rule is equality of dates. A file *newer* than the store is refused too.
 # - **Counting calendar days when a weekend is in between.** The distance in the exercise is in weekdays; a Friday file checked on Monday is one weekday old, not three days.
 # - **Trusting a record as a check.** `strategy_config`, `afts3_commit` and `pysystemtrade_commit` say what produced the file, and nothing compares them. `config_sha256` is compared, but it only proves which config the file came from, not that the config is right.

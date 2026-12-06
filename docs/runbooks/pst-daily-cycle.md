@@ -65,13 +65,25 @@ Until this is done the guard refuses every account (`rule is unconfirmed`), so n
 3. Set `PAPER_ACCOUNT_PREFIXES` in `afts3_bridge/paper_guard.py` to the confirmed form, as a
    tuple with a trailing comma: `("DU",)`. Without the comma, `("DU")` is a string, which the
    guard refuses as malformed. This constant is the only change: the tests read the rule as
-   shipped and check that it is well formed and refuses a live-like id. Once the bridge branch
-   is committed, **commit this edit on the bridge branch too (owner)**: AFTS3's pin check refuses a
-   checkout with a modified tracked `*.py` file, so an uncommitted edit makes `afts3 pst check`
-   and the hook fail, with no hint why.
+   shipped and check that it is well formed and refuses a live-like id.
 4. Run the bridge tests by their explicit path (upstream's plain `pytest` does not collect them):
-   `.venv/bin/python -m pytest afts3_bridge/tests -q`. Then run step 1 again: it should pass.
-5. Record the observed id form (never the id itself) in the plan and ADR-001.
+   `.venv/bin/python -m pytest afts3_bridge/tests -q`.
+5. Once the bridge branch is committed (bootstrap step 0), **commit this edit on the bridge branch
+   too (owner)**, with the paths named after `--`:
+
+   ```bash
+   git add afts3_bridge AFTS3-PATCHES.md && git commit -m "afts3_bridge: confirm the paper-account rule" -- afts3_bridge AFTS3-PATCHES.md
+   git show --stat HEAD                    # only afts3_bridge/… (and AFTS3-PATCHES.md)
+   ```
+
+   Left uncommitted, the edit makes `afts3 pst check` and the hook fail: AFTS3's pin check refuses
+   a checkout with a modified tracked `*.py` file and names it. The pin check also refuses any
+   commit since the pin that changes a file outside `afts3_bridge/` and `AFTS3-PATCHES.md`, which
+   a plain `git commit` (it takes everything already staged, such as the owner's staged deletion
+   of `CLAUDE.md`) or `git commit -a` (every modified tracked file, such as `.gitignore`) would
+   make: bootstrap step 0 explains the pathspec form. Then run `uv run afts3 pst check` in the
+   AFTS3 checkout (`pinned: yes`) and step 1 again: it should pass.
+6. Record the observed id form (never the id itself) in the plan and ADR-001.
 
 ## Before the first cycle
 
@@ -202,6 +214,12 @@ covered here. Any other exception: stop, keep the output.
   targets for **yesterday's prices are accepted silently** and the order generator trades on them.
   Neither the hook nor the report says so; only the `price_date` column shows it.
 
+The same holds for a store that was not updated at all (steps 3 and 4 skipped, or IB sent no
+bar): AFTS3 and the hook read the same store, so the hook's date and price checks agree with it.
+Those checks catch a store that changed between AFTS3's read and the hook's; **no check in AFTS3
+or the hook can see a store that is stale everywhere.** The script below is the control: it
+compares each instrument's last date with the business day **you** type.
+
 So, right after steps 3 and 4 and before anything else, check that each instrument's latest
 adjusted-price date is the business day you expect (the day whose session you updated; for a run
 on Tuesday evening after the close, Tuesday). Save the script below as `check_fresh.py` in your
@@ -209,7 +227,9 @@ scratch folder (outside both repositories) and run it in the AFTS3 checkout:
 
 <!-- freshness-check-script -->
 ```python
-"""Freshness check: each paper instrument's last finite adjusted price is on one date."""
+"""Freshness check: each paper instrument's last finite adjusted price is on the
+business day given on the command line (the day you expect, not a date read from
+the store), so a store stale for every instrument fails here."""
 
 import sys
 
@@ -309,15 +329,18 @@ strategy configured for `run_systems`; with the template that is the same strate
 the list prints `Not a valid option` and asks again.) Needs `uv` on this process's PATH
 (step 2).
 
-What the hook does, in this order (`afts3_bridge/run_system_afts3.py`): the paper-account guard;
-the strategy capital and base currency (USD only); `uv run --project <afts3_root> afts3 pst
+What the hook does, in this order (`afts3_bridge/run_system_afts3.py`, `_run_backtest`): the
+paper-account guard; the strategy capital and base currency (USD only); the timeout and the AFTS3
+config (`afts3_root` absolute; the config's instruments and its SHA-256); a refusal when
+pysystemtrade holds an optimal position for this strategy for an instrument that is not in the
+AFTS3 config (see "Retiring an instrument" below); `uv run --project <afts3_root> afts3 pst
 positions …` writing a temporary targets file; checks of that file against pysystemtrade's data
-(the strategy's three instruments exactly, finite numbers, `lower ≤ upper`, the capital passed, each
-`price_date` and `price` equal to pysystemtrade's latest adjusted price, the config's SHA-256);
-a refusal when pysystemtrade holds an optimal position for this strategy for an instrument that
-is not in the AFTS3 config (see "Retiring an instrument" below); a **copy of the file kept** in
-the strategy's backtest folder; and only then one `bufferedOptimalPositions` per instrument.
-`max_executions` stays 1.
+(the strategy's three instruments exactly, finite numbers, `lower ≤ upper`, each `price_date`
+equal to pysystemtrade's latest adjusted-price date and each `price` to that day's adjusted
+price, the capital passed, the config's SHA-256); each instrument's priced contract; a **copy of
+the file kept** in the strategy's backtest folder; and only then one `bufferedOptimalPositions`
+per instrument. `max_executions` stays 1. The checks compare the file with the store AFTS3 read,
+so they cannot see a store that is stale everywhere: that is step 4's freshness check.
 
 **Any `critical` line from the hook stops the cycle.** Do not go on to step 8 or later until you
 have read it, understood it and fixed it (a critical may also send an email).
@@ -342,18 +365,21 @@ have read it, understood it and fixed it (a critical may also send an email).
 raises. With `none`, nothing was written: fix and rerun. If it names instruments, a write failed
 partway: those instruments have new bands and the others the old ones; do not run step 9 until a
 rerun completes (a rerun rewrites all three). A targets file the hook had already kept is
-renamed `…_afts3_targets.partial.json` and the AFTS3 report ignores it: **move every
-`*.partial.json` out of `private/backtests/afts3_trend_carry/` into your evidence folder** before
-step 12, because `afts3 pst reconcile` reads every `*.json` in that folder. Causes:
+renamed `…_afts3_targets.partial.json`: the AFTS3 report ignores it, and `afts3 pst reconcile`
+(step 12) skips it and names it under its table (`Skipped partial targets files (failed hook
+runs): …`), because pysystemtrade never held that band. Copy it to your evidence folder with the
+critical line. Causes:
 
 | Message contains | Do |
 |---|---|
 | `Paper-account guard refused: …` and `PaperAccountError` (the guard logs its own critical and the hook adds none) | Return to step 1. |
 | `[Errno 2] … 'uv'` or `No such file` | `uv` is not on the PATH of this process (step 2). |
 | `timed out` | AFTS3 took longer than `timeout_seconds` (default 120): run the command by hand to see why; set `timeout_seconds` in the control config entry if justified. |
+| `timeout_seconds … is not a positive number of seconds` | The `timeout_seconds` of the control config entry is not a finite positive number (`inf`, `0`, text): correct it. Nothing was run. |
 | `AFTS3 exited with code N: uv run … afts3 pst positions …; last lines of stderr` | Read the stderr: usually the store (NaN last row, instruments ending on different days, `pysystemtrade checkout …` the pin). Fix the cause in the store (steps 3-4) or the checkout. |
 | `AFTS3 could not start` | `uv` or the AFTS3 folder is not reachable from this process (step 2). |
 | `targets file refused: …` (a `price_date` or `price` that differs from pysystemtrade's, wrong instruments, non-finite numbers, `lower > upper`) | The file is stale or the store changed under it: rerun steps 3-4 and 7. |
+| `targets file capital … is not the strategy capital …` | AFTS3 wrote a capital other than the one the hook passed on its command line, which the AFTS3 command does not do: keep the log and the AFTS3 version (`afts3_commit`) and stop; never edit a targets file. |
 | `config_sha256 … is not the SHA-256 … of the AFTS3 config` | The config changed while the command ran, or `afts3_config_filename` names another file than the one AFTS3 used: rerun; if it repeats, check the control config. |
 | `pysystemtrade holds optimal positions for strategy … for instruments not in the AFTS3 config` | An instrument was removed from the config without being retired: see "Retiring an instrument", or put it back. |
 | `is not an absolute path` | `afts3_root` in the control config. |
@@ -539,23 +565,34 @@ uv run afts3 pst reconcile \
 `--targets` is the folder where the hook keeps its targets files (`backtest_store_directory`
 `private.backtests`, resolved to `private/backtests` in the pysystemtrade checkout, plus the
 strategy name; `sysproduction/data/backtest.py:267-274`, checked at the pin). It reads every
-`*.json` there and refuses an invalid one by name. A `…_afts3_targets.partial.json` left by a failed hook run would be read too: move it out first (step 7). Add `--timezone <IANA zone>` if the Mac's
-zone is not the one pysystemtrade's time stamps use (default: this machine's). Exit 0 and
-`wrote …` means the report was produced, **even when it shows breaks**; exit 2 and `error: …` means
-no report. It also exits 2 when no instrument has a recorded position for `--strategy` (nothing
-has been traded yet, or the strategy name is wrong).
+`*.json` there and refuses an invalid one by name, except the `…_afts3_targets.partial.json`
+files of failed hook runs (step 7): it skips those and names them under the table. Add
+`--timezone <IANA zone>` if the Mac's zone is not the one pysystemtrade's time stamps use
+(default: this machine's). Exit 0 and `wrote …` means the report was produced, **even when it
+shows breaks**; exit 2 and `error: …` means no report. It also exits 2 when the store holds
+strategy positions for other strategies but none for `--strategy` (a mistyped name), naming the
+strategies it holds. A store with no strategy position at all (the first cycle, before any fill)
+is not refused: every row is then unrecorded. (pysystemtrade creates the `strategy_positions`
+folder the first time it reads it, which step 9 does; a store without that folder is refused as
+the wrong store.)
 
-Open the Markdown file. It ends with a count line `Breaks: N | pending: P | missing: M | inside: I
-(of T rows)`. Per instrument and targets file, the status is `inside` (the recorded position is
-within `[lower, upper]`), `break` (outside the band, and a position newer than the file exists),
-`pending` (outside the band with no fill newer than the targets file, so an order is expected),
-or `missing` (no position recorded for that instrument). Right after step 9 or during step 10 an
+Open the Markdown file. Under the title is a count line `Breaks: N | pending: P | inside: I (of T
+rows) | no record: R`. Per instrument and targets file, `position` is the position pysystemtrade
+recorded (for an older file, the last one before the next file), or **0 when it recorded none**
+(no file for the instrument, or nothing before the next file): pysystemtrade itself reads no
+record as 0 and its order generator trades from that 0. Those rows show `recorded` `False`, and
+`no record` counts them. Every row is tested against its band: `inside` (the position is within
+`[lower, upper]`), `break` (outside the band, for an older file, or for the newest file when a
+position newer than the file exists), `pending` (newest file, outside the band, no position
+newer than the file, so an order is expected). Right after step 9 or during step 10 an
 instrument whose order has not filled shows `pending`; after the handler's clean-up of a finished
-day everything should be `inside`, except an instrument whose band contains 0 and that was never
-traded, which stays `missing` (no position was ever recorded: normal). A `pending` that stays after the day's clean-up, or any
+day everything should be `inside`. A `pending` that stays after the day's clean-up, or any
 `break`, means an order was not created or filled, a limit or override held it, or the
 instrument is locked: find the reason (steps 9 and 10) before the next cycle and write it in
-the evidence for ADR-001.
+the evidence for ADR-001. An unrecorded row that is `inside` is normal for an instrument whose
+band contains 0 and that has never traded. An unrecorded row for an instrument you know has
+traded means the names do not match: compare `--strategy` and the codes with
+`ls "$PARQUET_STORE/strategy_positions/"` (files `<strategy> <instrument>.parquet`).
 
 **pysystemtrade against IB (owner, IB):** this report reads IB's positions and trades, so only the owner starts it (guard first, step 1).
 
@@ -579,34 +616,47 @@ or `interactive_order_stack` offers one, and the Parquet class only reads and wr
 a file in the store, `<parquet_store>/optimal_positions/<strategy> <instrument>.parquet` (one space;
 `sysdata/parquet/parquet_optimal_positions.py:14-62`, key `"%s %s"` in
 `sysobjects/production/tradeable_object.py:98-99`). So retiring an instrument is: close the
-position, then move that file out of the store by hand. No pysystemtrade API is invented here, and
-the file move below has not been run.
+position while the instrument is still in the config, then take it out of the config and move
+that file out of the store in one sitting. No pysystemtrade API is invented here, and the file
+move below has not been run.
 
-1. **Decide the new config first.** Remove the instrument from `instruments` in the AFTS3 config,
-   make the remaining weights sum to 1, and ask for the IDM for the new instrument count from the
-   book's table (never estimate it). The config is a tracked file: commit it, so the audit trail
-   names a clean commit (step 2).
-2. **Close the position.** Before step 9, set the instrument's override to `0` ("Close"):
-   `interactive_controls` → `2` → `22`, the code, `Your value?` `0`, `y`. Run step 9 and check the
-   instrument order stack: it must be a trade to exactly flat (step 9, "Check before step 10").
-   Run step 10 with all its checks, then step 11. Confirm the position is 0 in both
-   `interactive_diagnostics` → `5` → `51` and the Gateway.
-3. **Remove the entry.** With no pysystemtrade process running (every process on STOP or closed),
-   list the files, check the exact name, and **move** (not delete) the file to your evidence
-   folder:
+The order matters. Once the instrument has left the config, step 7 refuses (the dropped-instrument
+check) until its file is moved, and a refused step 7 writes no band for **any** instrument. Step 9
+would then trade every instrument on the last bands the hook wrote, not today's, and the retired
+instrument on its old band. So **between taking the instrument out of the config and moving its
+file, run neither step 7 nor step 9**, and on any day step 7 refuses, stop the cycle there (as for
+any hook critical).
 
-   ```bash
-   ls "$PARQUET_STORE/optimal_positions/"
-   mkdir -p "$HOME/pst-scratch/retired"
-   mv "$PARQUET_STORE/optimal_positions/afts3_trend_carry GAS_US.parquet" "$HOME/pst-scratch/retired/"
-   ```
+1. **Close the position, with the instrument still in the config.** Before step 9, set the
+   instrument's override to `0` ("Close"): `interactive_controls` → `2` → `22`, the code,
+   `Your value?` `0`, `y`. Run the cycle as usual: step 7 (the hook still writes every band, this
+   instrument's included), then step 9, and check the instrument order stack: the retired
+   instrument's order must be a trade to exactly flat (step 9, "Check before step 10"). Run step 10
+   with all its checks, then step 11. Confirm the position is 0 in both
+   `interactive_diagnostics` → `5` → `51` and the Gateway. If it is not flat yet, repeat on the next
+   cycle; change nothing else.
+2. **Take it out of the config and remove the entry, in one sitting**, with no pysystemtrade
+   process running (every process on STOP or closed) and before the next step 7:
+   - in the AFTS3 checkout, remove the instrument from `instruments` in the AFTS3 config, make the
+     remaining weights sum to 1, and ask for the IDM for the new instrument count from the book's
+     table (never estimate it); the config is a tracked file: commit it, so the audit trail names a
+     clean commit (step 2);
+   - list the optimal-position files, check the exact name, and **move** (not delete) the file to
+     your evidence folder:
 
-   (GAS_US stands for the retired instrument.) Then clear the instrument's override back to `1`
-   ("No override") so it does not hold the code if it returns.
-4. **Check.** `.venv/bin/python -m sysproduction.interactive_diagnostics` → `5` → `50`: the
-   instrument is gone from the strategy's optimal positions. Run step 7: the hook runs without the
-   refusal. Run reconcile (step 12); the retired instrument no longer appears in new targets
-   files, and older files still list it (history).
+     ```bash
+     ls "$PARQUET_STORE/optimal_positions/"
+     mkdir -p "$HOME/pst-scratch/retired"
+     mv "$PARQUET_STORE/optimal_positions/afts3_trend_carry GAS_US.parquet" "$HOME/pst-scratch/retired/"
+     ```
+
+     (GAS_US stands for the retired instrument.)
+   - clear the instrument's override back to `1` ("No override") so it does not hold the code if
+     it returns.
+3. **Check, then run step 7.** `.venv/bin/python -m sysproduction.interactive_diagnostics` → `5` →
+   `50`: the instrument is gone from the strategy's optimal positions. Then the next cycle from
+   step 1: step 7 runs without the refusal. Reconcile (step 12): the retired instrument no longer
+   appears in new targets files, and older files still list it (history).
 
 If the instrument is to stay in the strategy, put it back in the AFTS3 config instead.
 

@@ -5,6 +5,14 @@ position and a buffer band per instrument; pysystemtrade trades it and records t
 strategy position in its Parquet store. ``reconcile`` puts the two side by side, per
 targets file and instrument, and flags a position outside its band as a ``break``.
 
+No record. pysystemtrade reads an instrument with no strategy-position record (no
+file, or an empty one) as position 0, and its order generator trades from that 0
+(``strategyPositionData.get_current_position_for_instrument_strategy_object`` and
+``actual_positions.get(instrument_code, 0.0)`` in
+``sysexecution/strategies/classic_buffered_positions.py``, at the pin). ``reconcile``
+does the same: such a row has position 0, is tested against its band like any other
+and is marked ``recorded`` False, so that a mistyped identifier stays visible.
+
 Time rule. pysystemtrade stamps a position with ``datetime.datetime.now()``: a naive
 timestamp in the local time of the machine that ran it, the time of the fill or the
 update (not a business day). A targets file stamps ``created_utc`` in UTC. Every
@@ -31,7 +39,7 @@ from afts3.integrations.pysystemtrade.formats import STRATEGY_POSITIONS
 from afts3.integrations.pysystemtrade.targets_file import validate_targets
 
 POSITION_COLUMN = "position"
-STATUSES = ("inside", "break", "missing", "pending")
+STATUSES = ("inside", "break", "pending")
 COLUMNS = [
     "created_utc",
     "instrument",
@@ -39,6 +47,7 @@ COLUMNS = [
     "upper",
     "optimal",
     "position",
+    "recorded",
     "status",
 ]
 _FORBIDDEN = (" ", "/")  # pysystemtrade's key is "<strategy> <code>" and splits on them
@@ -70,9 +79,9 @@ def strategy_positions(
     are kept as stamps (no business-day binning). Returns each code's positions as a
     float64 series on ``datetime64[ns]`` stamps. ``KeyError`` names the missing
     collection or file; with ``missing_ok`` a code without a file is left out of the
-    result (the collection folder must still exist), so ``reconcile`` reports it as
-    ``missing``. ``ValueError`` for a name that breaks the identifier or a file
-    without a ``position`` column or a time index.
+    result (the collection folder must still exist), so ``reconcile`` reads it as
+    position 0 with no record, as pysystemtrade does. ``ValueError`` for a name that
+    breaks the identifier or a file without a ``position`` column or a time index.
 
     AFTS: new
     PST: sysdata.parquet.parquet_historic_strategy_positions.parquetStrategyPositionData
@@ -123,6 +132,9 @@ def _checked_series(series: pd.Series, name: str) -> pd.Series:
     return out.sort_index(kind="stable")
 
 
+_NO_RECORD = pd.Series([], index=pd.DatetimeIndex([]), dtype="float64")
+
+
 def _local_naive(created_utc: str, tz: tzinfo | None) -> pd.Timestamp:
     """``created_utc`` (``YYYY-MM-DDTHH:MM:SSZ``) as naive time in ``tz``."""
     instant = datetime.strptime(created_utc, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
@@ -145,11 +157,13 @@ def reconcile(
     recorded position stamped before the next file's ``created_utc``; for the
     newest file, the latest position, whatever its stamp (pysystemtrade stamps a
     position only when a fill changes it, so a day without a trade leaves none
-    newer than the file). Every row is tested against its band (exact float
-    comparison): ``inside`` when ``lower <= position <= upper``; ``missing`` when no
-    position is recorded for the instrument (or none before the next file);
-    outside the band, ``break``, except for the newest file when no position is
-    newer than the file: that is ``pending``, an order is expected. A NaN or infinite
+    newer than the file). With no such record (no series, an empty one, or nothing
+    before the next file) ``position`` is 0, as pysystemtrade reads it, and
+    ``recorded`` is False; otherwise ``recorded`` is True. Every row is tested
+    against its band (exact float comparison): ``inside`` when
+    ``lower <= position <= upper``; outside the band, ``break``, except for the
+    newest file when no position is newer than the file (none recorded counts as
+    none newer): that is ``pending``, an order is expected. A NaN or infinite
     recorded position is a ``ValueError`` naming the instrument, never a status.
 
     AFTS: new
@@ -169,30 +183,27 @@ def reconcile(
         newest = rank == len(order) - 1
         instruments: Mapping[str, Mapping[str, float]] = docs[i]["instruments"]  # type: ignore[assignment]
         for code, band in instruments.items():
-            position = float("nan")
-            status = "missing"
-            history = series.get(code)
-            if history is not None:
-                known = (
-                    history if newest else history[history.index < created[rank + 1]]
-                )
-                if len(known):
-                    position = float(known.iloc[-1])
-                    lower, upper = float(band["lower"]), float(band["upper"])
-                    if lower <= position <= upper:
-                        status = "inside"
-                    elif newest and known.index[-1] <= created[rank]:
-                        status = "pending"  # an order is expected
-                    else:
-                        status = "break"
+            history = series.get(code, _NO_RECORD)
+            known = history if newest else history[history.index < created[rank + 1]]
+            recorded = len(known) > 0
+            # no record is position 0, as pysystemtrade reads it
+            position = float(known.iloc[-1]) if recorded else 0.0
+            lower, upper = float(band["lower"]), float(band["upper"])
+            if lower <= position <= upper:
+                status = "inside"
+            elif newest and (not recorded or known.index[-1] <= created[rank]):
+                status = "pending"  # an order is expected
+            else:
+                status = "break"
             rows.append(
                 {
                     "created_utc": stamps[i],
                     "instrument": code,
-                    "lower": float(band["lower"]),
-                    "upper": float(band["upper"]),
+                    "lower": lower,
+                    "upper": upper,
                     "optimal": float(band["optimal"]),
                     "position": position,
+                    "recorded": recorded,
                     "status": status,
                 }
             )
@@ -235,7 +246,9 @@ def report_markdown(
 ) -> str:
     """The reconciliation as a Markdown table, the zone used and a one-line count.
 
-    The count line gives breaks first, then pending, missing and inside. A footer
+    The count line gives breaks first, then pending and inside out of all rows, then
+    ``no record``: the rows whose position 0 is pysystemtrade's reading of no
+    record (``recorded`` False), which also flags a mistyped identifier. A footer
     ``Held with no targets file:`` lists ``held_unlisted`` (instrument and its
     latest non-zero position) when given; ``skipped_partial`` names the
     ``*.partial.json`` files (failed hook runs) left out of the table.
@@ -243,10 +256,11 @@ def report_markdown(
     AFTS: new
     """
     counts = frame["status"].value_counts()
+    unrecorded = int((~frame["recorded"].astype(bool)).sum())
     summary = (
         f"Breaks: {counts.get('break', 0)} | pending: {counts.get('pending', 0)} | "
-        f"missing: {counts.get('missing', 0)} | inside: {counts.get('inside', 0)} "
-        f"(of {len(frame)} rows)"
+        f"inside: {counts.get('inside', 0)} (of {len(frame)} rows) | "
+        f"no record: {unrecorded}"
     )
     lines = [
         f"# Reconciliation: {_cell(strategy)}",

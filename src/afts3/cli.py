@@ -250,23 +250,20 @@ def _run_pst_reconcile(args: argparse.Namespace) -> int:
                 "use one folder per config"
             )
         codes = sorted({code for doc in docs for code in doc["instruments"]})
+        present = pst_reconcile.store_strategies(args.store)
+        if present and args.strategy not in present:
+            # a mistyped strategy must not read as every position 0; a store with
+            # no strategy position at all (the first cycle) is not refused
+            raise ValueError(
+                f"the store holds strategy positions for {', '.join(sorted(present))} "
+                f"but none for strategy {args.strategy!r}; check --strategy"
+            )
         positions = pst_reconcile.strategy_positions(
             args.store, args.strategy, codes, missing_ok=True
         )
-        if not positions:  # a mistyped strategy must not read as "no breaks"
-            present = sorted(pst_reconcile.store_strategies(args.store))
-            raise ValueError(
-                f"no instrument of the targets has a position file for strategy "
-                f"{args.strategy!r}; the store holds strategies: "
-                f"{', '.join(present) if present else '(none)'}"
-            )
         frame = pst_reconcile.reconcile(docs, positions, tz=tz)
         listed = set(codes)
-        held_codes = [
-            c
-            for c in pst_reconcile.store_strategies(args.store).get(args.strategy, [])
-            if c not in listed
-        ]
+        held_codes = [c for c in present.get(args.strategy, []) if c not in listed]
         latest = pst_reconcile.strategy_positions(args.store, args.strategy, held_codes)
         held = {
             code: float(series.iloc[-1])

@@ -26,6 +26,7 @@ COLUMNS = [
     "upper",
     "optimal",
     "position",
+    "recorded",
     "status",
 ]
 
@@ -85,6 +86,7 @@ def test_reconcile_inside_band():
     assert out["lower"].tolist() == [1.0, -2.0, 1.0]
     assert out["upper"].tolist() == [3.0, 0.0, 2.0]
     assert out["optimal"].tolist() == [2.0, -1.0, 1.5]
+    assert out["recorded"].tolist() == [True] * 3
 
 
 def test_reconcile_break_above_and_below():
@@ -102,28 +104,68 @@ def test_reconcile_break_above_and_below():
     assert near["status"].tolist() == ["break", "break"]
 
 
-def test_reconcile_missing_position():
-    doc = _doc(A=(1.0, 2.0, 3.0), B=(1.0, 2.0, 3.0))
+def test_reconcile_reads_no_record_as_position_zero():
+    # pysystemtrade reads an instrument with no strategy-position record as 0
+    # (strategyPositionData.get_current_position_for_instrument_strategy_object)
+    doc = _doc(A=(1.0, 2.0, 3.0), B=(1.0, 2.0, 3.0), Z=(-1.0, 0.0, 1.0))
     out = reconcile([doc], {"A": _series(("2026-12-05", 2.0))}, tz=UTC)
-    row = _row(out, "2026-12-04T21:00:00Z", "B")
-    assert row["status"] == "missing"
-    assert pd.isna(row["position"])
-    assert _row(out, "2026-12-04T21:00:00Z", "A")["status"] == "inside"
-    # an empty series is a missing position too
-    empty = reconcile([doc], {"A": _series(), "B": _series()}, tz=UTC)
-    assert empty["status"].tolist() == ["missing", "missing"]
-    # no positions at all: every row missing, never inside or pending
+    a, b, z = (_row(out, "2026-12-04T21:00:00Z", code) for code in "ABZ")
+    assert (a["position"], a["recorded"], a["status"]) == (2.0, True, "inside")
+    # 0 is outside 1..3 and nothing is newer than the file: an order is expected
+    assert (b["position"], b["recorded"], b["status"]) == (0.0, False, "pending")
+    # a band that holds 0 is met by no position at all
+    assert (z["position"], z["recorded"], z["status"]) == (0.0, False, "inside")
+    # an empty series is no record too, as pysystemtrade reads an empty file
+    empty = reconcile([doc], {"A": _series(), "B": _series(), "Z": _series()}, tz=UTC)
+    assert empty["position"].tolist() == [0.0, 0.0, 0.0]
+    assert empty["recorded"].tolist() == [False, False, False]
+    assert empty["status"].tolist() == ["pending", "pending", "inside"]
+    # no positions at all: every row unrecorded and band-tested, never skipped
     none = reconcile([doc], {}, tz=UTC)
-    assert none["status"].tolist() == ["missing", "missing"]
+    assert none["recorded"].tolist() == [False, False, False]
+    assert none["status"].tolist() == ["pending", "pending", "inside"]
 
 
-def test_reconcile_missing_when_no_position_before_the_next_targets_file():
-    first = _doc("2026-12-04T21:00:00Z", A=(1.0, 2.0, 3.0))
-    second = _doc("2026-12-05T21:00:00Z", A=(1.0, 2.0, 3.0))
-    # the only position was recorded after the second file: nothing before it
-    out = reconcile([first, second], {"A": _series(("2026-12-06 08:00", 2.0))}, tz=UTC)
-    assert _row(out, "2026-12-04T21:00:00Z", "A")["status"] == "missing"
-    assert _row(out, "2026-12-05T21:00:00Z", "A")["status"] == "inside"
+def test_reconcile_no_position_before_the_next_file_reads_zero():
+    first = _doc("2026-12-04T21:00:00Z", A=(1.0, 2.0, 3.0), Z=(0.0, 1.0, 2.0))
+    second = _doc("2026-12-05T21:00:00Z", A=(1.0, 2.0, 3.0), Z=(0.0, 1.0, 2.0))
+    # the only positions were recorded after the second file: none before it
+    positions = {
+        "A": _series(("2026-12-06 08:00", 2.0)),
+        "Z": _series(("2026-12-06 08:00", 1.0)),
+    }
+    out = reconcile([first, second], positions, tz=UTC)
+    a1 = _row(out, "2026-12-04T21:00:00Z", "A")
+    # the older file's day is over at 0, outside 1..3: a break, never pending
+    assert (a1["position"], a1["recorded"], a1["status"]) == (0.0, False, "break")
+    z1 = _row(out, "2026-12-04T21:00:00Z", "Z")
+    assert (z1["position"], z1["recorded"], z1["status"]) == (0.0, False, "inside")
+    a2 = _row(out, "2026-12-05T21:00:00Z", "A")
+    assert (a2["position"], a2["recorded"], a2["status"]) == (2.0, True, "inside")
+
+
+def test_reconcile_a_never_filled_order_is_pending_then_a_break():
+    # The first cycle: SP500_micro and US10 fill, the GAS_US order never does
+    day1 = _doc(
+        "2026-12-04T21:00:00Z",
+        SP500_micro=(19.0, 21.0, 23.0),
+        US10=(14.0, 15.0, 16.0),
+        GAS_US=(5.0, 6.0, 7.0),
+    )
+    fills = {
+        "SP500_micro": _series(("2026-12-05 15:00", 20.0)),
+        "US10": _series(("2026-12-05 15:00", 15.0)),
+    }
+    one = reconcile([day1], fills, tz=UTC)
+    assert one["status"].tolist() == ["inside", "inside", "pending"]
+    assert one["recorded"].tolist() == [True, True, False]
+    # the next day's file: the older row is a break, the newest pending again
+    day2 = copy.deepcopy(day1)
+    day2["created_utc"] = "2026-12-05T21:00:00Z"
+    two = reconcile([day1, day2], fills, tz=UTC)
+    assert _row(two, "2026-12-04T21:00:00Z", "GAS_US")["status"] == "break"
+    assert _row(two, "2026-12-05T21:00:00Z", "GAS_US")["status"] == "pending"
+    assert (two["position"][two["instrument"] == "GAS_US"] == 0.0).all()
 
 
 def test_reconcile_uses_last_position_before_next_targets():
@@ -389,7 +431,7 @@ def test_cli_pst_reconcile(tmp_path, capsys):
     store = tmp_path / "store"
     _put_positions(store, "s", "A", [("2026-12-05 09:00", 9)])  # above 3: a break
     _put_positions(store, "s", "B", [("2026-12-05 09:00", 1)])  # inside
-    # C has no file at all: missing
+    # C has no file at all: position 0, inside its band 0..2, not recorded
     _write_doc(
         tmp_path / "targets",
         "b.json",
@@ -403,20 +445,20 @@ def test_cli_pst_reconcile(tmp_path, capsys):
     (tmp_path / "targets" / "notes.txt").write_text("not a targets file")
     assert main(_argv(tmp_path)) == 0  # breaks do not fail the run
     text = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
-    assert "Breaks: 1 | pending: 2 | missing: 1 | inside: 1 " in text
+    assert "Breaks: 1 | pending: 2 | inside: 2 (of 5 rows) | no record: 1\n" in text
     assert "time stamps: UTC" in text
     lines = [line for line in text.splitlines() if line.startswith("|")]
     assert lines[0].split("|")[1:-1] == [f" {c} " for c in COLUMNS]
     cells = [[c.strip() for c in line.split("|")[1:-1]] for line in lines[2:]]
-    assert [(r[0], r[1], r[6]) for r in cells] == [
-        ("2026-12-04T21:00:00Z", "A", "break"),
-        ("2026-12-04T21:00:00Z", "B", "inside"),
-        ("2026-12-04T21:00:00Z", "C", "missing"),
-        ("2026-12-05T21:00:00Z", "A", "pending"),  # 9 outside 1..3, no newer fill
-        ("2026-12-05T21:00:00Z", "B", "pending"),  # 1 outside 3..4, no newer fill
+    assert [(r[0], r[1], r[5], r[6], r[7]) for r in cells] == [
+        ("2026-12-04T21:00:00Z", "A", "9", "True", "break"),
+        ("2026-12-04T21:00:00Z", "B", "1", "True", "inside"),
+        ("2026-12-04T21:00:00Z", "C", "0", "False", "inside"),
+        # 9 outside 1..3, no newer fill
+        ("2026-12-05T21:00:00Z", "A", "9", "True", "pending"),
+        # 1 outside 3..4, no newer fill
+        ("2026-12-05T21:00:00Z", "B", "1", "True", "pending"),
     ]
-    assert cells[0][5] == "9"
-    assert cells[2][5] == "none"  # a missing position is not a blank
     assert list((tmp_path / "out").iterdir()) == [tmp_path / "out" / "report.md"]
     assert "report.md" in capsys.readouterr().out
 
@@ -486,11 +528,74 @@ def test_cli_pst_reconcile_names_the_strategies_when_none_has_a_position(
     assert not (tmp_path / "out").exists()
 
 
-def test_cli_pst_reconcile_one_missing_instrument_stays_a_row(tmp_path):
-    _put_positions(tmp_path / "store", "s", "A", [("2026-12-05 09:00", 2)])
-    _write_doc(tmp_path / "targets", "a.json", _doc(A=(1, 2, 3), B=(0, 1, 2)))
+def _report_rows(tmp_path):
+    text = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
+    lines = [line for line in text.splitlines() if line.startswith("|")]
+    return [[c.strip() for c in line.split("|")[1:-1]] for line in lines[2:]]
+
+
+def test_cli_pst_reconcile_a_never_filled_order_is_not_hidden(tmp_path):
+    # The review's case: the first cycle's GAS_US order (band 5..7) never fills
+    store = tmp_path / "store"
+    _put_positions(store, "s", "SP500_micro", [("2026-12-05 15:00", 20)])
+    _put_positions(store, "s", "US10", [("2026-12-05 15:00", 15)])
+    bands = dict(SP500_micro=(19, 21, 23), US10=(14, 15, 16), GAS_US=(5, 6, 7))
+    _write_doc(tmp_path / "targets", "a.json", _doc("2026-12-04T21:00:00Z", **bands))
     assert main(_argv(tmp_path)) == 0
-    assert "missing: 1" in (tmp_path / "out" / "report.md").read_text()
+    text = (tmp_path / "out" / "report.md").read_text()
+    assert "Breaks: 0 | pending: 1 | inside: 2 (of 3 rows) | no record: 1\n" in text
+    gas_row = ["2026-12-04T21:00:00Z", "GAS_US", "5", "7", "6", "0", "False", "pending"]
+    assert gas_row in _report_rows(tmp_path)
+    # a day later the first file's row is a break, not a quiet "Breaks: 0"
+    _write_doc(tmp_path / "targets", "b.json", _doc("2026-12-05T21:00:00Z", **bands))
+    assert main(_argv(tmp_path)) == 0
+    text = (tmp_path / "out" / "report.md").read_text()
+    assert "Breaks: 1 | pending: 1 | inside: 4 (of 6 rows) | no record: 2\n" in text
+    gas = [(r[0], r[7]) for r in _report_rows(tmp_path) if r[1] == "GAS_US"]
+    assert gas == [
+        ("2026-12-04T21:00:00Z", "break"),
+        ("2026-12-05T21:00:00Z", "pending"),
+    ]
+
+
+def test_cli_pst_reconcile_an_unrecorded_instrument_inside_its_band(tmp_path):
+    _put_positions(tmp_path / "store", "s", "A", [("2026-12-05 09:00", 2)])
+    _write_doc(tmp_path / "targets", "a.json", _doc(A=(1, 2, 3), B=(-1, 0, 1)))
+    assert main(_argv(tmp_path)) == 0
+    text = (tmp_path / "out" / "report.md").read_text()
+    assert "Breaks: 0 | pending: 0 | inside: 2 (of 2 rows) | no record: 1\n" in text
+    assert [(r[1], r[5], r[6], r[7]) for r in _report_rows(tmp_path)] == [
+        ("A", "2", "True", "inside"),
+        ("B", "0", "False", "inside"),
+    ]
+
+
+def test_cli_pst_reconcile_first_cycle_store_without_positions(tmp_path):
+    # Before the first fill pysystemtrade's collection exists (its reader creates
+    # the folder) but holds no file: every row is unrecorded, read as 0
+    (tmp_path / "store" / "strategy_positions").mkdir(parents=True)
+    _write_doc(tmp_path / "targets", "a.json", _doc(A=(1, 2, 3), B=(-1, 0, 1)))
+    assert main(_argv(tmp_path)) == 0
+    text = (tmp_path / "out" / "report.md").read_text()
+    assert "Breaks: 0 | pending: 1 | inside: 1 (of 2 rows) | no record: 2\n" in text
+    assert [(r[1], r[5], r[6], r[7]) for r in _report_rows(tmp_path)] == [
+        ("A", "0", "False", "pending"),
+        ("B", "0", "False", "inside"),
+    ]
+
+
+def test_cli_pst_reconcile_a_strategy_holding_only_other_instruments_proceeds(
+    tmp_path,
+):
+    # --strategy is in the store, for an instrument no targets file names: no typo
+    store = tmp_path / "store"
+    _put_positions(store, "s", "OLD", [("2026-12-01 09:00", 4)])
+    _put_positions(store, "other", "A", [("2026-12-05 09:00", 2)])
+    _write_doc(tmp_path / "targets", "a.json", _doc(A=(1, 2, 3)))
+    assert main(_argv(tmp_path)) == 0
+    text = (tmp_path / "out" / "report.md").read_text()
+    assert "Breaks: 0 | pending: 1 | inside: 0 (of 1 rows) | no record: 1\n" in text
+    assert "Held with no targets file: OLD 4" in text
 
 
 def test_cli_pst_reconcile_lists_held_instruments_no_targets_file_names(tmp_path):

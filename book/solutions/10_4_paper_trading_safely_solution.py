@@ -284,13 +284,15 @@ print("statuses:", frame1["status"].value_counts().to_dict())
 
 # the planted truth, written down before looking: a mismatch here would mean the plan is wrong, not the library
 PLANTED1 = {
-    ("2022-09-07", "SP500_micro"): "inside", ("2022-09-07", "US10"): "inside", ("2022-09-07", "GAS_US"): "missing",
+    ("2022-09-07", "SP500_micro"): "inside", ("2022-09-07", "US10"): "inside", ("2022-09-07", "GAS_US"): "inside",
     ("2022-09-08", "SP500_micro"): "inside", ("2022-09-08", "US10"): "inside", ("2022-09-08", "GAS_US"): "break",
     ("2022-09-09", "SP500_micro"): "break", ("2022-09-09", "US10"): "pending", ("2022-09-09", "GAS_US"): "inside",
 }
+UNRECORDED1 = {("2022-09-07", "GAS_US")}  # no GAS_US position is stamped before the second file
 labelled = {(r.created_utc[:10], r.instrument): r.status for r in frame1.itertuples()}
 assert labelled == PLANTED1, "the labels differ from the planted plan"
-print("every row carries the status it was planted with")
+assert {(r.created_utc[:10], r.instrument) for r in frame1.itertuples() if not r.recorded} == UNRECORDED1
+print("every row carries the status it was planted with; rows with no record:", sorted(UNRECORDED1))
 
 # %%
 fig, axes = plt.subplots(len(CODES), 1, figsize=(9, 7), sharex=True)
@@ -323,21 +325,22 @@ print(tidy(report1.read_text()))
 #
 # A second day-end report, **set 2**, uses the same three targets files and different planted positions; the clean-up of the day has already run, so every `pending` row is a problem (an order was not created or not filled). It is labelled the same way.
 #
-# 1. Set `n_outside` to the number of rows whose recorded position is **outside its band**, whatever the row's status says.
+# 1. Set `n_outside` to the number of rows whose position (as `reconcile` reads it) is **outside its band**, whatever the row's status says.
 # 2. Set `worst_row` to the pair `(created_utc, instrument)` of the row that is outside its band by the **most contracts** (the largest gap $g$).
 # 3. Set `worst_gap` to that gap.
 
 # %%
 SET2 = {
     "SP500_micro": [(local("2022-09-07", "17:30"), -9), (local("2022-09-08", "17:30"), -14)],
-    "US10": [(local("2022-09-07", "17:30"), -9), (local("2022-09-08", "17:30"), -10)],
-}
+    "GAS_US": [(local("2022-09-08", "17:30"), 1)],
+}  # US10's orders never filled: pysystemtrade has no record of it at all
 store2 = WORK / "store_set2"
 write_positions(store2, STRATEGY, SET2)
 raw2 = strategy_positions(store2, STRATEGY, CODES, missing_ok=True)
 frame2 = reconcile(docs, raw2, tz=NY)
 display(frame2)
-print("headline of the report:", {s: int((frame2["status"] == s).sum()) for s in ("break", "pending", "missing", "inside")})
+headline2 = {s: int((frame2["status"] == s).sum()) for s in ("break", "pending", "inside")}
+print("headline of the report:", headline2, "| no record:", int((~frame2["recorded"]).sum()))
 
 # %%
 gap2 = np.maximum(frame2["lower"] - frame2["position"], frame2["position"] - frame2["upper"]).clip(lower=0)
@@ -350,20 +353,21 @@ print("rows outside their band:", n_outside, "| headline breaks:", int((frame2["
 # %%
 # hidden reference by another route: gaps from the band edges and positions, then the largest
 _g = np.maximum(frame2["lower"] - frame2["position"], frame2["position"] - frame2["upper"]).clip(lower=0)
-_outside = int((_g[frame2["position"].notna()] > 0).sum())
+_outside = int((_g > 0).sum())
 _idx = _g.idxmax()
 _expected_row = (frame2.loc[_idx, "created_utc"], frame2.loc[_idx, "instrument"])
-assert _outside == 3 and _expected_row == ("2022-09-09T21:05:00Z", "SP500_micro") and _g.max() == 2  # the planted plan
+assert _outside == 5 and _expected_row == ("2022-09-09T21:05:00Z", "US10") and _g.max() == 11  # the planted plan
+assert not frame2.loc[_idx, "recorded"] and int((~frame2["recorded"]).sum()) == 4  # the worst row has no record
 _checks.check_close(n_outside, _outside, "n_outside")
 _checks.check_true(
     None if worst_row is None else tuple(worst_row) == _expected_row,
     "worst_row",
-    "a row can be outside its band without being labelled a break; compute every gap before choosing",
+    "a row can be outside its band without being labelled a break, and a row with no record has a position too; compute every gap before choosing",
 )
 _checks.check_close(worst_gap, float(_g.max()), "worst_gap")
 
 # %% [markdown]
-# **Answer.** Every row with a position is outside or inside by the gap $g$. The headline counts only the `break` rows, but more rows are outside their band (the printout counts them); the largest gap is on a `pending` row of the newest file, which a count of breaks never shows.
+# **Answer.** Every row has a position: the recorded one, or 0 where pysystemtrade recorded none (`recorded` False), and every row is inside or outside by the gap $g$. The headline's breaks are only part of the rows outside their band (the printout counts them). The largest gap is on US10's row for the newest file: its orders never filled, so it has no record, its position is 0 and it reads `pending`. A count of breaks never shows that row, and neither does a reading that skips the rows with no record.
 
 # %% [markdown]
 # ### Exercise 3: the same stamps, another zone
@@ -492,6 +496,15 @@ print("last row of the store, by instrument:", {c: str(PstParquetRepository(vers
 # %%
 code_, out_, err_ = afts3_run("pst", "reconcile", "--store", store1, "--targets", targets_dir, "--strategy", "afts3_trend_carrry", "--out", WORK / "typo.md")
 print("wrong strategy name -> exit code", code_, "|", tidy(err_), "| report written:", (WORK / "typo.md").exists())
+
+# the first cycle: the first targets file, and a store in which pysystemtrade has recorded no fill yet
+first_dir, first_store = WORK / "targets_first", WORK / "store_first"
+first_dir.mkdir()
+(first_dir / files[0].name).write_text(files[0].read_text())
+(first_store / STRATEGY_POSITIONS).mkdir(parents=True)  # pysystemtrade creates the folder when it first reads it
+code_, out_, err_ = afts3_run("pst", "reconcile", "--store", first_store, "--targets", first_dir, "--strategy", STRATEGY, "--out", WORK / "first.md", "--timezone", "America/New_York")
+print("no fill recorded yet -> exit code", code_, "(a report is written); its count line and rows:")
+print("\n".join(line for line in (WORK / "first.md").read_text().splitlines() if line.startswith(("Breaks", "| 2022"))))
 
 # a folder in which one file comes from another strategy config
 mixed_dir = WORK / "targets_mixed"

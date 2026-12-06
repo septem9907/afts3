@@ -86,6 +86,27 @@ Replace `/path/to/pysystemtrade` with the absolute path. Expected: `ok`, then th
 (they use no IB and no MongoDB). Use the explicit test path: upstream's plain `pytest` does not
 collect `afts3_bridge/tests`.
 
+Then review the bridge files and commit them on `feature-afts3-bridge` **(owner)**, naming the
+paths after `--`, and check the commit:
+
+```bash
+git add afts3_bridge AFTS3-PATCHES.md && git commit -m "…" -- afts3_bridge AFTS3-PATCHES.md
+git show --stat HEAD                    # only afts3_bridge/… and AFTS3-PATCHES.md
+cd ../afts3 && uv run afts3 pst check   # pinned: yes
+```
+
+Why the pathspec: a plain `git commit` records everything already staged, not only what `git add`
+just added, and `git commit -a` also records every modified tracked file. The fork checkout carries
+changes of its own that are not the bridge (when this was written, a staged deletion of
+`CLAUDE.md` and a modified `.gitignore`). AFTS3's pin check, which `afts3 pst check`,
+`afts3 pst positions` (so the hook) and the parity drivers run, refuses a HEAD whose commits since
+the pin change any file outside `afts3_bridge/` and `AFTS3-PATCHES.md`, and names it (`HEAD changes
+files outside afts3_bridge/ and AFTS3-PATCHES.md: CLAUDE.md`). `git commit -- <paths>` records only
+those paths and leaves every other staged or modified file as it was. If `git show --stat HEAD`
+lists any other file, run no cycle: AFTS3 refuses the checkout until a new commit restores that
+file as it is at the pin. Record the commit in the `Committed` table of `AFTS3-PATCHES.md` (in a
+later commit of the same form).
+
 ## Step 1: environment (owner)
 
 ### 1.1 MongoDB, local, as a Homebrew service

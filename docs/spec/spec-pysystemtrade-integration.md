@@ -455,8 +455,13 @@ process_configuration_methods:
    capital, a temp output file and a timeout; a non-zero exit logs `critical` and stops;
 5. validate the file: schema, the strategy's instruments exactly, `lower ≤ upper`, each
    `price_date` equal to the latest date of pysystemtrade's adjusted prices for that instrument
-   (stale → stop), each `price` equal to that day's adjusted price (relative tolerance 1e-9), the
-   capital passed, and `config_sha256` equal to the SHA-256 of the configured AFTS3 config file;
+   (a file older or newer than the store → stop), each `price` equal to that day's adjusted price
+   (relative tolerance 1e-9), the capital passed, and `config_sha256` equal to the SHA-256 of the
+   configured AFTS3 config file. These checks compare the file with the store, which AFTS3 read
+   too: they catch a store that changed between AFTS3's read and the hook's, not a store that is
+   stale everywhere (prices not updated, or a NaN-only last day for every instrument). The daily
+   runbook's freshness check, each instrument's last adjusted-price date against the business day
+   the owner expects, is the control for that (amended in Stage C);
 6. keep the targets file next to pysystemtrade's backtest files (audit trail), created exclusively
    (an existing file is never replaced) and renamed `…_afts3_targets.partial.json` if a later
    step fails, before any write (amended in Stage C);
@@ -493,10 +498,12 @@ watched by me (I§5.9).
 prices (`update_historical_prices`), multiple and adjusted prices
 (`update_multiple_adjusted_prices`), capital (`update_total_capital`, `update_strategy_capital`),
 systems (`update_system_backtests` → the hook), orders (`update_strategy_orders`), then the stack
-handler during market hours. `afts3 pst reconcile --store <path> --targets <dir>` reads the targets
-files and pysystemtrade's recorded strategy positions from the store and writes a report: per
-instrument and day, the band, the position, and whether the position is outside the band
-(a *break*). pysystemtrade's own reconcile report covers pysystemtrade against IB.
+handler during market hours. `afts3 pst reconcile --store <path> --targets <dir> --strategy <name>`
+reads the targets files and pysystemtrade's recorded strategy positions from the store and writes
+a report: per instrument and day, the band, the position, and whether the position is outside the
+band (a *break*). An instrument with no recorded position is position 0, as pysystemtrade itself
+reads it, and is tested against its band like any other; the report marks such rows and counts
+them (amended in Stage C). pysystemtrade's own reconcile report covers pysystemtrade against IB.
 
 ### 6.9 ADR-001 (FR-I14)
 
@@ -583,7 +590,7 @@ v3.0 unchanged (NFR-I10); docs and the map updated; its notebooks executing; a p
 | C6 | **macOS.** pysystemtrade's scripts and crontab assume Linux. | Stage C runs the one-shot `update_*` scripts by hand; scheduling (launchd or cron) is Stage D. |
 | C7 | **Dynamic optimisation (ch25) cannot run in this slice.** It needs actual broker positions as an input. | Refused by `latest_targets`; a later intent can pass current positions to AFTS3. |
 | C8 | **Capital.** pysystemtrade's strategy capital comes from the paper account's value and strategy weights, not from the AFTS3 config. | The hook passes it with `--capital`; the config's `capital` is a placeholder for production. |
-| C9 | **Orders reach IB.** Even on paper, a wrong position is a real order. | Guard (§6.7), stale-price stop (§6.6), first cycles supervised, reconciliation every day. |
+| C9 | **Orders reach IB.** Even on paper, a wrong position is a real order. | Guard (§6.7); the hook's checks of the targets file against the store (§6.6), which catch a store that changed under the file but not one stale everywhere; the runbook's freshness check against the expected business day, the only control for a store stale everywhere (amended in Stage C); first cycles supervised; reconciliation every day. |
 | C10 | **Natural gas is a large contract** (NG, 10 000 MMBtu). | Fine with a paper account's capital; for real money it would be replaced by a smaller contract. Owner may swap it. |
 | C11 | **pysystemtrade's configuration files** (instrument, roll and spread-cost config) come from its repository. | Treated as configuration, not market data, so allowed under D6. Confirm. |
 
