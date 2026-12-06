@@ -226,7 +226,11 @@ def _run_pst_reconcile(args: argparse.Namespace) -> int:
         tz = None if args.timezone is None else ZoneInfo(args.timezone)
         docs = []
         files_by_config: dict[str, list[str]] = {}
+        skipped = []
         for path in sorted(Path(args.targets).glob("*.json")):
+            if path.name.endswith(".partial.json"):  # a failed hook run's copy
+                skipped.append(path.name)
+                continue
             try:
                 doc = read_targets(path)
                 validate_targets(doc)
@@ -273,7 +277,11 @@ def _run_pst_reconcile(args: argparse.Namespace) -> int:
             args.timezone or f"machine local ({datetime.now().astimezone().tzname()})"
         )
         text = pst_reconcile.report_markdown(
-            frame, args.strategy, time_zone=zone, held_unlisted=held
+            frame,
+            args.strategy,
+            time_zone=zone,
+            held_unlisted=held,
+            skipped_partial=skipped,
         )
         pst_reconcile.write_text_atomic(args.out, text)
     except Exception as exc:  # any failure: no file, exit 2

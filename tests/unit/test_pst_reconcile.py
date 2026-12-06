@@ -528,3 +528,23 @@ def test_store_strategies_splits_the_identifier_on_the_last_space(tmp_path):
         "my strat": ["SP500_micro", "US10"],
         "plain": ["US10"],
     }
+
+
+def test_cli_pst_reconcile_skips_and_names_partial_targets_files(tmp_path):
+    _put_positions(tmp_path / "store", "s", "A", [("2026-12-05 09:00", 2)])
+    targets = tmp_path / "targets"
+    _write_doc(targets, "live.json", _doc("2026-12-04T21:00:00Z", A=(1, 2, 3)))
+    # a failed hook run's copy: pysystemtrade does not hold this band
+    _write_doc(
+        targets,
+        "2026-12-05T21:00:00Z_afts3_targets.partial.json",
+        _doc("2026-12-05T21:00:00Z", A=(7, 8, 9)),
+    )
+    assert main(_argv(tmp_path)) == 0
+    text = (tmp_path / "out" / "report.md").read_text()
+    assert "(of 1 rows)" in text
+    assert "2026-12-05T21:00:00Z" not in text.split("Skipped")[0].split("|---")[-1]
+    assert (
+        "Skipped partial targets files (failed hook runs): "
+        "2026-12-05T21:00:00Z_afts3_targets.partial.json"
+    ) in text

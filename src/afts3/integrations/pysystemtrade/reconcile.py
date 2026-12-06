@@ -231,12 +231,14 @@ def report_markdown(
     *,
     time_zone: str,
     held_unlisted: Mapping[str, float] | None = None,
+    skipped_partial: Sequence[str] = (),
 ) -> str:
     """The reconciliation as a Markdown table, the zone used and a one-line count.
 
     The count line gives breaks first, then pending, missing and inside. A footer
     ``Held with no targets file:`` lists ``held_unlisted`` (instrument and its
-    latest non-zero position) when given.
+    latest non-zero position) when given; ``skipped_partial`` names the
+    ``*.partial.json`` files (failed hook runs) left out of the table.
 
     AFTS: new
     """
@@ -261,6 +263,9 @@ def report_markdown(
     if held_unlisted:
         held = ", ".join(f"{_cell(c)} {_cell(v)}" for c, v in held_unlisted.items())
         lines += ["", f"Held with no targets file: {held}"]
+    if skipped_partial:
+        names = ", ".join(_cell(n) for n in skipped_partial)
+        lines += ["", f"Skipped partial targets files (failed hook runs): {names}"]
     return "\n".join(lines) + "\n"
 
 
