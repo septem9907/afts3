@@ -501,9 +501,9 @@ def test_type_error_inside_a_read_names_collection_and_identifier(
 
 
 def test_a_column_valid_only_on_a_weekend_stamp_still_has_a_daily_value(tmp_path):
-    # The business-day rule folds a Saturday stamp into the Friday before, so a
-    # column with any valid raw value always has one after the daily rule: the raw
-    # check in _valued cannot miss an all-NaN daily column.
+    # The business-day rule folds a Saturday stamp into the Friday before, so one
+    # table's column with a valid raw value keeps a daily value; only the two tables
+    # on disjoint dates can leave ``current`` empty (tested separately).
     stamps = pd.to_datetime(["2026-12-04 10:00", "2026-12-05 12:00"])  # Fri, Sat
     adjusted = pd.DataFrame({"price": [np.nan, 7.0]}, index=stamps)
     multiple = _multiple(stamps, [np.nan, 7.0])
@@ -512,3 +512,59 @@ def test_a_column_valid_only_on_a_weekend_stamp_still_has_a_daily_value(tmp_path
     assert list(got.index) == [pd.Timestamp("2026-12-04")]
     assert got["adjusted"].tolist() == [7.0] and got["current"].tolist() == [7.0]
     assert repo.carry("X")["price"].tolist() == [7.0]
+
+
+def test_current_without_a_valid_value_on_the_adjusted_dates_is_refused(tmp_path):
+    # both tables have valid prices, but on disjoint dates: the daily frame would
+    # hold an all-NaN ``current``
+    adjusted = pd.DataFrame(
+        {"price": [1.0, 2.0]}, index=pd.to_datetime(["2026-12-02", "2026-12-03"])
+    )
+    other = pd.to_datetime(["2026-11-02", "2026-11-03"])
+    repo = _x_store(tmp_path, adjusted=adjusted, multiple=_multiple(other, [1.0, 2.0]))
+    with pytest.raises(
+        ValueError,
+        match=r"futures_adjusted_prices.*futures_multiple_prices.*'X'.*current",
+    ):
+        repo.daily_prices("X")
+
+
+def test_astype_type_error_inside_a_read_names_collection_and_identifier(
+    tmp_path, monkeypatch
+):
+    from afts3.integrations.pysystemtrade import repository
+
+    repo = _x_store(tmp_path)
+
+    def stamps(frame):  # datetime values: astype("float64") raises TypeError
+        return pd.DataFrame(
+            {"PRICE": pd.to_datetime(["2026-12-02", "2026-12-03"])}, index=frame.index
+        )
+        return pd.DataFrame({"PRICE": [[1.0], [2.0]]}, index=frame.index)
+
+    monkeypatch.setattr(repository, "daily_multiple_prices", stamps)
+    with pytest.raises(TypeError) as exc:
+        repo.daily_prices("X")
+    assert "futures_multiple_prices" in str(exc.value) and "'X'" in str(exc.value)
+    assert type(exc.value.__cause__) is TypeError
+
+
+def test_a_type_error_subclass_that_needs_more_than_a_message_stays_a_type_error(
+    tmp_path, monkeypatch
+):
+    from afts3.integrations.pysystemtrade import repository
+
+    class Picky(TypeError):
+        def __init__(self, a, b):
+            super().__init__(f"{a} {b}")
+
+    def refuse(*args, **kwargs):
+        raise Picky("forced", "twice")
+
+    monkeypatch.setattr(repository, "daily_index", refuse)
+    repo = _x_store(tmp_path)
+    with pytest.raises(TypeError, match="forced twice") as exc:
+        repo.daily_prices("X")
+    assert "futures_adjusted_prices" in str(exc.value) and "'X'" in str(exc.value)
+    assert not isinstance(exc.value, ValueError)
+    assert type(exc.value.__cause__) is Picky

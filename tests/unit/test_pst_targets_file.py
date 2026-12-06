@@ -731,3 +731,40 @@ def test_failed_write_keeps_a_created_folder_that_is_not_empty(tmp_path, monkeyp
     with pytest.raises(OSError, match="disk gone"):
         _write(tmp_path / "new" / "t.json")
     assert [p.name for p in (tmp_path / "new").iterdir()] == ["other.txt"]
+
+
+def test_write_succeeds_when_the_directory_fsync_fails(tmp_path, monkeypatch):
+    real_fsync, real_open = os.fsync, os.open
+    directories: set[int] = set()
+
+    def open_(path, flags, *args, **kwargs):
+        fd = real_open(path, flags, *args, **kwargs)
+        if Path(path) == tmp_path:
+            directories.add(fd)
+        return fd
+
+    def fsync(fd):
+        if fd in directories:
+            raise OSError("cannot flush a directory here")
+        real_fsync(fd)
+
+    monkeypatch.setattr(os, "open", open_)
+    monkeypatch.setattr(os, "fsync", fsync)
+    _write(tmp_path / "t.json")
+    assert directories  # the flush was attempted
+    validate_targets(read_targets(tmp_path / "t.json"))
+    assert [p.name for p in tmp_path.iterdir()] == ["t.json"]
+
+
+def test_failed_temp_file_open_removes_the_folder_it_created(tmp_path, monkeypatch):
+    real_open = os.open
+
+    def open_(path, flags, *args, **kwargs):
+        if str(path).endswith(".tmp"):
+            raise OSError("read-only file system")
+        return real_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", open_)
+    with pytest.raises(OSError, match="read-only"):
+        _write(tmp_path / "new" / "t.json")
+    assert not (tmp_path / "new").exists()

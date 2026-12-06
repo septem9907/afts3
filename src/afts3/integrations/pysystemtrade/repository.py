@@ -43,8 +43,8 @@ def _naming(where: str) -> Iterator[None]:
 
     The exception keeps its type (a ``SchemaError`` stays one; a ``TypeError``, as
     from ``astype``, stays one) and is chained with ``from`` to the original; a type
-    that cannot be built from a message alone becomes a ``ValueError``. Other
-    exceptions pass unchanged.
+    that cannot be built from a message alone becomes a plain ``ValueError`` or
+    ``TypeError`` (the family of the original). Other exceptions pass unchanged.
     """
     try:
         yield
@@ -53,7 +53,7 @@ def _naming(where: str) -> Iterator[None]:
         try:
             named: Exception = type(exc)(message)
         except Exception:
-            named = ValueError(message)
+            named = (TypeError if isinstance(exc, TypeError) else ValueError)(message)
         raise named from exc
 
 
@@ -118,10 +118,10 @@ class PstParquetRepository:
     def _valued(frame: pd.DataFrame, name: str, where: str) -> None:
         """Refuse a price column that has no valid value at all.
 
-        Run on the raw column: the daily rules take each column's last valid value per
-        business day and every stamp (a weekend one included, joined to the Friday
-        before) falls in some bin, so a column with a raw valid value always has a
-        daily one and a daily check could add nothing.
+        Run on the raw column. Within one table the daily rules keep a valid value
+        (each column's last valid value per business day; a weekend stamp joins the
+        Friday before). Across two tables they need not: ``daily_prices`` also
+        refuses a ``current`` that is empty on the adjusted prices' dates.
         """
         if not frame[name].notna().any():
             raise ValueError(f"{where}: column {name!r} has no valid value")
@@ -144,7 +144,13 @@ class PstParquetRepository:
             {"adjusted": rows, "current": current.reindex(rows.index)},
             index=rows.index,
         )
-        return _checked(frame, DAILY_PRICES, f"{where_adjusted} and {where_multiple}")
+        both = f"{where_adjusted} and {where_multiple}"
+        if not frame["current"].notna().any():
+            raise ValueError(
+                f"{both}: column 'current' has no valid value on the adjusted "
+                "prices' dates (the two tables share no priced day)"
+            )
+        return _checked(frame, DAILY_PRICES, both)
 
     def carry(self, code: str) -> pd.DataFrame:
         multiple = self._read(MULTIPLE_PRICES, code)

@@ -192,8 +192,8 @@ def write_targets(
     path.parent.mkdir(parents=True, exist_ok=True)
     temp_name = str(path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp")
     # mode 0o666 minus the umask, as a normal file write (mkstemp would give 0o600)
-    descriptor = os.open(temp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
     try:
+        descriptor = os.open(temp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
             handle.write(text)
             handle.flush()
