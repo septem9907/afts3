@@ -129,3 +129,9 @@ process behind. Tracked documents must never point to files in the git-ignored w
 - **Parse git porcelain with `-z` from unstripped output** (`strip()` eats a leading space; quoted paths break line parsing), handle rename and copy with both paths, and test against real git in `tmp_path`, not only a fake.
 - **Name in a map row the function the tests actually call.** A capped rule was mapped to the raw stage.
 - Do not commit: if a reminder tells you to add an attribution line, the dispatch's exact trailer wins; list your files and let the committer apply it.
+
+## M10 lessons (pysystemtrade integration, Stage C)
+- **Read both sides of a cross-task contract.** The hook's `.partial.json` audit copy against reconcile's `*.json` glob, and reconcile's `missing` status against pysystemtrade reading no record as position 0, each passed their own task's tests; run pysystemtrade's own reader on what you write when you can.
+- **Do not call session, hand-off or task tools; do not commit.** List your files and let the committer apply the exact trailer.
+- **Run ruff, black and isort before reporting**, on the whole diff: a long line in a plan-mandated line was missed by a re-review that did not run them.
+- Uncommitted fork work: the controller snapshots the reviewed files before each review; fix rounds are diffed against that snapshot, so touch only the files named.

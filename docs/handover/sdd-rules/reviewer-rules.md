@@ -105,3 +105,9 @@ process behind. Tracked documents must never point to files in the git-ignored w
 - **Verify git-parsing code against real git** (`-z`, renames, quoted paths), not only the fake the tests use.
 - **Check each map row against the function the tests call**, and each claim in a parity entry against a measurement ("not measured" is an acceptable answer; an unmeasured classification is not).
 - **Re-run the whole-stage review from a clean clone**, and regenerate the fixtures from the code to prove they reproduce.
+
+## M10 lessons (pysystemtrade integration, Stage C)
+- **Run ruff, black and isort in every re-review**, scoped or not; a scoped re-review that skipped them missed an E501.
+- **Run pysystemtrade's own reader end to end** (the order generator on a real Parquet store) on what the hook writes; it gave the strongest evidence of the stage. Contracts between tasks (a file name and a glob; a status and the other system's default for no record) show only when one reviewer reads both sides.
+- For uncommitted fork work, review against the controller's snapshot diff; a read-only role writes nothing into the checkouts (scratch files go to the scratchpad).
+- If your dispatch prompt looks truncated, report it and stop.

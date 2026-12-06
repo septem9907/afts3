@@ -143,3 +143,8 @@ one-line test summary, concerns, proposed commit subject.
 - A notebook that reads a parity log must follow its final entries: re-read the log and the parity tests after the last fix round and align ids, layers (end to end, stage-isolated, chained) and classes.
 - Say what a check does not prove (the end-to-end layer compares only the vol; the chain stops at the buffered position) instead of calling it a full proof; do not claim what the log does not state.
 - Give exercises on one shared case with the settings stated, and make the planted difference something no naive answer can read off the output above.
+
+## M10 lessons (pysystemtrade integration, Stage C)
+- **Write after the code you describe is reviewed.** Writers dispatched while a code fix round ran described the old hook (no price or config hash check; nothing refusing a dropped instrument); re-read the hook, runbook and reconcile after the last fix round, or expect the book review to re-align you.
+- Say what a printed report does and does not show (reconcile reads no record as position 0 and marks it unrecorded); do not claim a check the hook does not make, and keep hook and guard code as labelled illustrations when they cannot run without IB.
+- Pick exercise data so the planted difference cannot be read from the setup cell or the sweep table printed above.

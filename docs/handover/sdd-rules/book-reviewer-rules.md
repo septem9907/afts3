@@ -61,3 +61,8 @@ Output — begin directly with:
 - Compare every PST id, range and number in a notebook with the final parity log and tests; a draft written before the last fix round names stale ids ("PST-005 to PST-015") and stale causes.
 - Attempt each exercise with the naive answer (a constant of 1.0, a copied table) and confirm the check fails it; check that one planted setting is actually excluded, not only one of several.
 - After a fix round re-execute the notebook: a stray `# ` can turn a bullet into a heading, and "two layers" survives when the text now has three.
+
+## M10 lessons (pysystemtrade integration, Stage C)
+- Compare every claim about the hook, the guard and reconcile with the code at the final commit, not the draft's: the stale claims of Stage C were all about checks added in a later fix round.
+- Try each exercise's naive answer (copying a printed table, a guessed constant, indexing the notebook's own variable) and confirm the check fails it; re-execute after every fix round.
+- Check that the notebook, its solution and both `.py` and `.ipynb` forms are identical by jupytext after the fix.
