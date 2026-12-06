@@ -199,7 +199,8 @@ def daily_carry(frame: pd.DataFrame) -> pd.DataFrame:
     inside the day whose new carry contract has no price at the last stamp, the row
     pairs the new price contract with the old carry contract; PST-017) or where
     ``PRICE`` is NaN. A bin with one stamp keeps its ``CARRY``, so one-stamp-per-day
-    data round-trip exactly (and keep AFTS3's own treatment of a zero roll, PST-013).
+    data round-trip exactly and keep AFTS3's own formula: a zero roll stays 0
+    (PST-013) and a distance under one day is not raised (PST-017).
     Every other column is ``daily_multiple_prices``'s. A stamp without a contract id
     has no annualised roll; a malformed id at any stamp, or a missing ``PRICE``,
     ``CARRY`` or contract column, raises ``ValueError`` naming it.

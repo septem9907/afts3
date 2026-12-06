@@ -356,6 +356,21 @@ IB_SHAPED = [
     # Tuesday: zero rolls only, so no annualised roll on the day
     ("2026-12-08 15:00", 100.0, U, 100.0, S),
     ("2026-12-08 23:00", 100.2, U, 100.2, S),
+    # Wednesday: CarryOffset -1 (carry contract before the price contract, negative
+    # distance) with a roll inside the day; the new carry contract has no price at
+    # the last stamp, so the row pairs two stamps' contracts (d = -0.5, not 0)
+    ("2026-12-09 14:00", 100.0, U, 101.0, M),  # -1.0 over -0.25: 4.0
+    ("2026-12-09 23:00", 98.0, S, NAN, U),  # no roll; last valid 6.0
+    # Thursday: CarryOffset -1 after the roll
+    ("2026-12-10 10:00", 98.2, S, 99.0, U),  # -0.8 over -0.25: 3.2
+    ("2026-12-10 23:00", 98.4, S, 99.4, U),  # -1.0 over -0.25: 4.0; mean 3.6
+    # Friday: a negative distance under one day, floored at minus one day
+    ("2026-12-11 15:00", 100.0, "20260603", 100.2, "20260601"),  # -0.2 / -(1/365.25)
+    ("2026-12-11 23:00", 100.5, U, 99.5, S),  # 4.0
+    # Monday: two equal stamps only, counted as two (pysystemtrade: 4.0; left as
+    # stored, the last valid CARRY and PRICE would give 6.0)
+    ("2026-12-14 23:00", 100.0, U, 99.0, S),  # roll 1.0
+    ("2026-12-14 23:00", 100.5, U, NAN, S),  # 1.0 over 0.25: 4.0
 ]
 
 
@@ -368,6 +383,11 @@ def test_daily_carry_matches_pysystemtrade_daily_mean():
     assert (frame.index.day_of_week >= 5).sum() == 2  # weekend stamps
     assert frame["CARRY"].isna().any() and (frame["PRICE"] == frame["CARRY"]).any()
     assert frame.index.duplicated().any()
+    stamp_d = contract_year_fraction(
+        contracts_to_int64(frame["CARRY_CONTRACT"])
+    ) - contract_year_fraction(contracts_to_int64(frame["PRICE_CONTRACT"]))
+    day = 1 / 365.25
+    assert (stamp_d < -day).any() and ((stamp_d < 0) & (stamp_d > -day)).any()
     # only CARRY changes, and only in bins with two or more stamps
     pd.testing.assert_index_equal(out.index, last_valid.index)
     others = [c for c in out.columns if c != "CARRY"]
@@ -380,23 +400,26 @@ def test_daily_carry_matches_pysystemtrade_daily_mean():
     want = _pst_daily_annualised_roll(frame)
     assert set(got.index) <= set(want.index)
     want = want.reindex(got.index)
-    assert want.isna().tolist() == [False] * 6 + [True]  # Tuesday 12-08: zero rolls
+    # Tuesday 12-08: zero rolls only
+    assert want.isna().tolist() == [False] * 6 + [True] + [False] * 4
     assert got.isna().equals(want.isna())
     d = contract_year_fraction(table["carry_contract"]) - contract_year_fraction(
         table["price_contract"]
     )
+    assert (d < 0).sum() == 2  # the CarryOffset -1 rows, 12-09 and 12-10
     # rounding only: P - (P - m d) loses up to a few ulp of P, divided by d
     bound = 4 * np.spacing(table["price"].abs()) / d.abs() + 1e-12 * want.abs()
     finite = want.notna()
     assert ((got - want).abs()[finite] <= bound[finite]).all(), got - want
     expected = [3.0, 2.0, 4.0, (2.0 + 0.2 * 365.25) / 2, 2.4, 4.0]
+    expected += [4.0, 3.6, (0.2 * 365.25 + 4.0) / 2, 4.0]  # 12-09 to 12-14
     np.testing.assert_allclose(got[finite].to_numpy(), expected, rtol=1e-12)
     # the last valid CARRY would differ on every bin with two or more stamps
     old = annualised_carry(_afts3_view(last_valid))
     weekend = np.maximum(frame.index.day_of_week - 4, 0)  # Saturday 1, Sunday 2
     bdays = frame.index.normalize() - pd.to_timedelta(weekend, unit="D")
     several = frame.groupby(bdays).size().reindex(got.index) > 1
-    assert several.sum() == 6  # every bin but Tuesday 12-01
+    assert several.sum() == 10  # every bin but Tuesday 12-01
     assert not np.isclose(old, got, equal_nan=True)[several.to_numpy()].any()
 
 
