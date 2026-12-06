@@ -33,6 +33,7 @@ import contextlib
 import copy
 import hashlib
 import json
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -185,8 +186,8 @@ print("round(optimal) inside the band for every instrument:", bool(((band_table[
 #
 # The file above was sized on the config's placeholder capital. The paper account holds a different amount, and the hook passes **that** amount. Using the table above, the sizing formula of the maths section and the buffer fraction, work out by hand the band for two cases, each at its own capital:
 #
-# 1. `US10` at a capital of `2_500_000`: set `us10_band` to `[lower, upper]`.
-# 2. `GAS_US` at a capital of `600_000`: set `gas_band` to `[lower, upper]`.
+# 1. `US10` at a capital of `1_800_000`: set `us10_band` to `[lower, upper]`.
+# 2. `GAS_US` at a capital of `4_000_000`: set `gas_band` to `[lower, upper]`.
 #
 # The edges are the integers the file would hold. Do not call `latest_targets` to get them: do it from the printed numbers. The check below does call it.
 
@@ -198,13 +199,13 @@ def band_at(code, capital):
     return [float(np.round(optimal - half)), float(np.round(optimal + half))]
 
 
-us10_band = band_at("US10", 2_500_000)
-gas_band = band_at("GAS_US", 600_000)
+us10_band = band_at("US10", 1_800_000)
+gas_band = band_at("GAS_US", 4_000_000)
 print(us10_band, gas_band)
 
 # %%
 # hidden reference by another route: the library, at those capitals
-_check_cases = {"US10": 2_500_000, "GAS_US": 600_000}
+_check_cases = {"US10": 1_800_000, "GAS_US": 4_000_000}
 _reference = {}
 for _code, _capital in _check_cases.items():
     _t = latest_targets(config.with_updates(capital=_capital), repo).targets[_code]
@@ -213,15 +214,16 @@ _checks.check_close(us10_band, _reference["US10"], "us10_band")
 _checks.check_close(gas_band, _reference["GAS_US"], "gas_band")
 
 # %%
-def latest_adjusted_date(store: Path, code: str) -> pd.Timestamp:
-    """The date of the last finite adjusted price in a store, a weekend stamp counted for the Friday."""
+def latest_adjusted(store: Path, code: str) -> tuple:
+    """(date, price) of the last finite adjusted price in a store, a weekend stamp counted for the Friday."""
     prices = pd.read_parquet(store / "futures_adjusted_prices" / f"{code}.parquet")["price"].astype(float)
-    last = prices[np.isfinite(prices.to_numpy())].index[-1]
-    return last - pd.Timedelta(days=max(last.weekday() - 4, 0))
+    prices = prices[np.isfinite(prices.to_numpy())]
+    last = prices.index[-1]
+    return last - pd.Timedelta(days=max(last.weekday() - 4, 0)), float(prices.iloc[-1])
 
 
-def hook_problems(doc: dict, strategy_instruments: list, latest_dates: dict, capital: float) -> list:
-    """Problems the hook would refuse the file for (an illustration of validate_targets_for_strategy)."""
+def hook_problems(doc: dict, strategy_instruments: list, latest: dict, capital: float, config_sha256: str) -> list:
+    """Problems the hook would refuse the file for (an illustration of the checks of step 5)."""
     problems = []
     in_file = set(doc["instruments"])
     missing = sorted(set(strategy_instruments) - in_file)
@@ -231,48 +233,67 @@ def hook_problems(doc: dict, strategy_instruments: list, latest_dates: dict, cap
     if extra:
         problems.append(f"instruments not in the strategy config: {', '.join(extra)}")
     for code in sorted(set(strategy_instruments) & in_file):
-        file_date, store_date = doc["instruments"][code]["price_date"], latest_dates[code].date().isoformat()
-        if file_date != store_date:
-            problems.append(f"{code}: price_date {file_date} is not the latest adjusted-price date {store_date}")
+        entry = doc["instruments"][code]
+        store_date, store_price = latest[code][0].date().isoformat(), latest[code][1]
+        if entry["price_date"] != store_date:
+            problems.append(f"{code}: price_date {entry['price_date']} is not the latest adjusted-price date {store_date}")
+        if not math.isclose(entry["price"], store_price, rel_tol=1e-9, abs_tol=0.0):
+            problems.append(f"{code}: price {entry['price']} is not the adjusted price {store_price} on that day")
     if doc["capital"] != float(capital):
         problems.append("the file's capital is not the strategy capital")
+    if doc["config_sha256"] != config_sha256:
+        problems.append("config_sha256 is not the SHA-256 of the AFTS3 config")
     return problems
 
 
-store_dates = {code: latest_adjusted_date(STORE, code) for code in CODES}
-print("a fresh file against the store it was made from:", hook_problems(doc, CODES, store_dates, 1_000_000) or "no problem")
+CONFIG_BYTES = (REPO_ROOT / CONFIG_PATH).read_bytes()
+CONFIG_SHA256 = hashlib.sha256(CONFIG_BYTES).hexdigest()
+store_latest = {code: latest_adjusted(STORE, code) for code in CODES}
+refusals = lambda d, capital=1_000_000, sha=CONFIG_SHA256: hook_problems(d, CODES, store_latest, capital, sha)
+print("a fresh file against the store it was made from:", refusals(doc) or "no problem")
 dropped = copy.deepcopy(doc)
 dropped["instruments"].pop(CODES[-1])
-print("a file that lacks an instrument:", hook_problems(dropped, CODES, store_dates, 1_000_000))
-print("the right file with a different capital passed:", hook_problems(doc, CODES, store_dates, 900_000))
+print("a file that lacks an instrument:", refusals(dropped))
+print("the right file with a different capital passed:", refusals(doc, capital=900_000))
+repriced = copy.deepcopy(doc)
+repriced["instruments"][CODES[0]]["price"] += 0.25
+print("the same date, a price one tick away:", refusals(repriced))
+print("a file made from another config:", refusals(doc, sha=hashlib.sha256(CONFIG_BYTES + b" ").hexdigest()))
 
 # %% [markdown]
-# **What is measured.** The command exits with status two and **writes no file**, and the message (printed on the error stream above) names the instruments and their last dates. That is the first of two nets: AFTS3 itself refuses a store whose instruments do not end together. The second net is the hook's comparison with pysystemtrade's latest dates, which also catches a store that was updated *after* the file. Both refuse; neither tries to guess.
+# **What is measured.** The command exits with status two and **writes no file**, and the message (printed on the error stream above) names the instruments and their last dates. That is the first of two nets: AFTS3 itself refuses a store whose instruments do not end together. The second net is the hook's comparison with pysystemtrade's latest dates and prices, which also catches a store that was updated *after* the file. Both refuse; neither tries to guess.
 #
 # ### Exercise 2: why a stale file is refused
 #
-# A file made on one day is checked on another. Below, a copy of the targets file has had its `price_date`s edited: one is the same as before, the others differ. Look at the **store** (`STORE`), not at the file, to find out what the latest adjusted-price date is for each instrument, and apply the rule of the hook.
+# Now a case where the store and the file disagree in different ways. `STORE_MIXED` is a pysystemtrade store in which the three instruments were updated to **different** days (a price process that did not run for some of them). A copy of the targets file, made on another occasion, is checked against it. Its prices and its config hash are set to be right, so only the dates can be at fault. Look at the **store**, not at the file, to find the latest adjusted-price date of each instrument, and apply the rule of the hook.
 #
-# 1. Set `refused` to the sorted list of instrument codes the hook would refuse.
+# 1. Set `refused` to the sorted list of the instrument codes the hook would refuse.
 # 2. Set `days_off` to a list with, for each refused instrument in that order, the number of **weekdays** (Monday to Friday) from the earlier of the two dates up to, but not including, the later: the file's `price_date` and the store's latest date.
 
 # %%
+STORE_MIXED = ROOT / "store_mixed"
+mixed_ends = {CODES[0]: COMMON_END, CODES[1]: COMMON_END - pd.offsets.BDay(5), CODES[2]: COMMON_END - pd.offsets.BDay(1)}
+for code, end in mixed_ends.items():
+    write_store(CutRepository(local, end), [code], STORE_MIXED, currencies=[])
+mixed_latest = {code: latest_adjusted(STORE_MIXED, code) for code in CODES}
 stale_doc = copy.deepcopy(doc)
-stale_doc["instruments"]["US10"]["price_date"] = "2022-09-02"
-stale_doc["instruments"]["GAS_US"]["price_date"] = "2022-09-12"
-print({code: entry["price_date"] for code, entry in stale_doc["instruments"].items()})
+for code, file_date in {CODES[0]: "2022-09-08", CODES[1]: "2022-09-09", CODES[2]: "2022-09-08"}.items():
+    stale_doc["instruments"][code]["price_date"] = file_date
+    stale_doc["instruments"][code]["price"] = mixed_latest[code][1]
+print("price_date in the file:", {code: entry["price_date"] for code, entry in stale_doc["instruments"].items()})
 
 # %%
-refused = sorted(c for c in CODES if stale_doc["instruments"][c]["price_date"] != store_dates[c].date().isoformat())
+refused = sorted(c for c in CODES if stale_doc["instruments"][c]["price_date"] != mixed_latest[c][0].date().isoformat())
 days_off = []
 for c in refused:
-    dates = sorted([np.datetime64(stale_doc["instruments"][c]["price_date"]), np.datetime64(store_dates[c].date())])
+    dates = sorted([np.datetime64(stale_doc["instruments"][c]["price_date"]), np.datetime64(mixed_latest[c][0].date())])
     days_off.append(int(np.busday_count(*dates)))
 print(refused, days_off)
 
 # %%
-# hidden reference by another route: the repository's own last priced day, and numpy's weekday count
-_latest = {c: repo.daily_prices(c)["adjusted"].dropna().index[-1] for c in CODES}
+# hidden reference by another route: the repository's own last priced day on the mixed store, and numpy's weekday count
+_mixed_repo = PstParquetRepository(STORE_MIXED, local=local)
+_latest = {c: _mixed_repo.daily_prices(c)["adjusted"].dropna().index[-1] for c in CODES}
 _refused = sorted(c for c in CODES if stale_doc["instruments"][c]["price_date"] != _latest[c].date().isoformat())
 _off = []
 for _c in _refused:
@@ -281,9 +302,22 @@ for _c in _refused:
 _checks.check_true(
     None if refused is None else list(refused) == _refused,
     "refused",
-    "compare each instrument's date with the store's latest date, one by one",
+    "compare each instrument's date with the mixed store's own latest date, one by one",
 )
 _checks.check_close(days_off, _off, "days_off")
+
+# %%
+good = TargetPositions(capital=doc["capital"], targets={c: InstrumentTarget(pd.Timestamp(e["price_date"]), e["price"], e["optimal"], e["lower"], e["upper"]) for c, e in doc["instruments"].items()})
+bad = TargetPositions(capital=good.capital, targets={**good.targets, CODES[1]: InstrumentTarget(pd.Timestamp(doc["instruments"][CODES[1]]["price_date"]), 1.0, -12.0, -11.0, -13.0)})
+atomic = ROOT / "atomic"
+common = dict(strategy_config=CONFIG_PATH, config_sha256=CONFIG_SHA256, afts3_commit="example", pysystemtrade_commit=PINNED_COMMIT, created_utc=pd.Timestamp("2022-09-09 21:00", tz="UTC").to_pydatetime())
+write_targets(atomic / "good.json", good, **common)
+try:
+    write_targets(atomic / "bad.json", bad, **common)
+except ValueError as exc:
+    print("write_targets refuses:", exc)
+print("files in the folder:", sorted(p.name for p in atomic.iterdir()))
+print("the file written carries the schema name:", read_targets(atomic / "good.json")["schema"] == TARGETS_SCHEMA)
 
 # %%
 def received_text() -> str:
@@ -346,3 +380,11 @@ _rounded = round(_entry["optimal"])
 _gap = _rounded - _entry["upper"] if _rounded > _entry["upper"] else _entry["lower"] - _rounded
 _checks.check_close(n_complaints, _rounds, "n_complaints")
 _checks.check_close(optimal_gap, _gap, "optimal_gap")
+
+# %%
+print("recomputed equals the file's:", hashlib.sha256(CONFIG_BYTES).hexdigest() == doc["config_sha256"])
+changed = CONFIG_BYTES.replace(b"idm: 1.48", b"idm: 1.49")
+print("the edited copy differs from the config in bytes:", changed != CONFIG_BYTES)
+print("a one-character change in the config gives the same hash:", hashlib.sha256(changed).hexdigest() == doc["config_sha256"])
+print("the two hashes share this many leading hex digits:", len(os.path.commonprefix([hashlib.sha256(changed).hexdigest(), doc["config_sha256"]])))
+print("hook-side comparison, file made from the edited config:", refusals(doc, sha=hashlib.sha256(changed).hexdigest()))

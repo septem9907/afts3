@@ -31,9 +31,9 @@ _helpers.setup_plotting()
 # |---|---|
 # | AFTS chapter | none (the buffer of Chapter 8 and the position sizing of Chapter 11 are what the targets are made of) |
 # | Original file | none; the production slice is new in `afts3` |
-# | `afts3` modules | `afts3.integrations.pysystemtrade.store` (`write_store`), `afts3.integrations.pysystemtrade.repository` (`PstParquetRepository`), `afts3.backtest.targets` (`latest_targets`, `InstrumentTarget`, `TargetPositions`), `afts3.trading.buffering` (`buffer_band`), `afts3.integrations.pysystemtrade.targets_file` (`write_targets`, `read_targets`, `validate_targets`, `TARGETS_SCHEMA`), the command `afts3 pst positions` (`afts3.cli`) |
+# | `afts3` modules | `afts3.integrations.pysystemtrade.store` (`write_store`), `afts3.integrations.pysystemtrade.repository` (`PstParquetRepository`), `afts3.backtest.targets` (`latest_targets`, `InstrumentTarget`, `TargetPositions`: the call and the two records it returns and `write_targets` takes), `afts3.trading.buffering` (`buffer_band`), `afts3.integrations.pysystemtrade.targets_file` (`write_targets`, `read_targets`, `validate_targets`, `TARGETS_SCHEMA`), the command `afts3 pst positions` (`afts3.cli`) |
 # | Recipe ids | none; the strategy is `examples/configs/pst_paper_trend_carry.yaml` |
-# | Bug-log and parity entries | [PST-001](../docs/parity-log.md), [PST-002](../docs/parity-log.md), [PST-004](../docs/parity-log.md) (the business-day rule), [PST-017](../docs/parity-log.md) (the carry's daily mean), [NOTE-030](../docs/bug-log.md) (a NaN final vol with costs on) |
+# | Bug-log and parity entries | [PST-004](../docs/parity-log.md) (the business-day rule that gives pysystemtrade's latest price date), [NOTE-030](../docs/bug-log.md) (a NaN final vol with costs on) |
 #
 # **Educational only.** The notebook uses AFTS3's own public data, cut at a date long in the past. Nothing here says that the strategy works, and nothing here should be run on a real account: the book's advice is **paper trading first** (09.3), and 10.4 takes that up.
 
@@ -80,11 +80,11 @@ _helpers.setup_plotting()
 # 2. **Multiple and adjusted prices.** Rebuild, from the contract prices, the table of held, carry and forward contract prices (10.1) and the back-adjusted series.
 # 3. **Capital.** Read the account's value, then give each strategy its share. The sizing formula uses this number.
 # 4. **Systems.** Run the strategy to get its target positions. For this slice the *hook* runs here and asks AFTS3.
-# 5. **Orders.** Compare each instrument's actual position with its band, and create instrument-level orders for the difference. Nothing goes to the broker yet.
+# 5. **Orders.** Compare each instrument's actual position with its band, and create instrument-level orders that bring a position that is outside its band back to the nearer edge (a position inside its band gets no order). Nothing goes to the broker yet.
 # 6. **Stack handler.** During market hours, turn those into contract orders, **send them to the broker**, and record fills.
 # 7. **Reports.** Compare what the system holds with what the broker says, and (AFTS3's own report) the targets with the recorded positions. 10.4 does the second one.
 #
-# The **paper-account guard**, a check that the broker session belongs to a paper account, is run before the loop starts, again as the first thing the hook does, and again before the orders are created. The notebook shows the rule as an illustration; its details and the daily reconciliation are 10.4.
+# The **paper-account guard**, a check that the broker session belongs to a paper account, is run before the loop starts, again as the first thing the hook does, again before the orders are created, and again right before the stack handler, in the shell that starts it, because the handler has no guard of its own (the runbook also has you set the handler's process status to Go before it starts). The notebook shows the rule as an illustration; its details and the daily reconciliation are 10.4.
 
 # %% [markdown]
 # ## The maths, explained
@@ -111,7 +111,7 @@ _helpers.setup_plotting()
 #
 # ### Why "equal to the latest date", not "recent enough"
 #
-# The file carries, for every instrument, the date of the last price it was computed on, `price_date`. The hook compares it with the date of pysystemtrade's own last adjusted price. The rule is **equality**. A file *older* than the store means the store moved on after AFTS3 read it; a file *newer* than the store means AFTS3 read something that pysystemtrade does not hold. In both cases the two systems are not looking at the same prices, and the bands would be sized on a market the order generator does not see.
+# The file carries, for every instrument, the date of the last price it was computed on, `price_date`. The hook compares it with the date of pysystemtrade's own last adjusted price, and the file's `price` with pysystemtrade's adjusted price of that day. The rule is **equality**. A file *older* than the store means the store moved on after AFTS3 read it; a file *newer* than the store means AFTS3 read something that pysystemtrade does not hold. In both cases the two systems are not looking at the same prices (and a price that differs on the same date means the store was edited after AFTS3 read it), and the bands would be sized on a market the order generator does not see.
 
 # %% [markdown]
 # ## Build it yourself: the loop in files and numbers
@@ -123,6 +123,7 @@ import contextlib
 import copy
 import hashlib
 import json
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -236,19 +237,19 @@ LOOP = pd.DataFrame(
         ("total capital", "sysproduction.update_total_capital", "broker account value", "capital (Parquet)", "reads it"),
         ("strategy capital", "sysproduction.update_strategy_capital", "total capital, weights in config", "capital per strategy (Parquet)", "no"),
         ("systems (the hook)", "sysproduction.update_system_backtests", "prices, strategy capital, AFTS3", "buffered optimal positions: lower, upper (Parquet)", "only the guard, which asks the session"),
-        ("orders", "sysproduction.update_strategy_orders", "optimal positions, actual positions", "instrument orders on the stack (MongoDB)", "no (the guard is run first)"),
-        ("stack handler", "sysproduction.run_stack_handler", "the stacks", "contract and broker orders, fills", "sends the orders"),
-        ("reports", "interactive_diagnostics; afts3 pst reconcile", "positions, targets files", "reports", "the first compares with the broker, the second does not"),
+        ("orders", "sysproduction.update_strategy_orders", "optimal positions, actual positions", "instrument orders on the stack (MongoDB)", "no"),
+        ("stack handler", "sysproduction.run_stack_handler", "the stacks", "contract and broker orders, fills", "sends the orders (the runbook runs the guard again, in the same shell, right before it)"),
+        ("reports", "interactive_diagnostics; afts3 pst reconcile", "positions, targets files", "reports (`afts3 pst reconcile` skips and names any `*.partial.json` file)", "the first compares with the broker, the second does not"),
     ],
     columns=["process", "module run by hand", "reads", "writes", "connects to the broker"],
 )
 LOOP.index = pd.RangeIndex(1, len(LOOP) + 1, name="order")
 display(LOOP)
 print("processes in the loop:", len(LOOP), "| of which never connect to the broker:", int((LOOP["connects to the broker"] == "no").sum()))
-print("the one that sends orders:", LOOP.index[LOOP["connects to the broker"] == "sends the orders"].tolist(), LOOP.loc[LOOP["connects to the broker"] == "sends the orders", "process"].tolist())
+print("the one that sends orders:", LOOP.index[LOOP["connects to the broker"].str.startswith("sends")].tolist(), LOOP.loc[LOOP["connects to the broker"].str.startswith("sends"), "process"].tolist())
 
 # %% [markdown]
-# **Read the table.** Each row writes what the next row reads, so the order cannot be changed. Look at the last column: the **order generator** ("orders") touches only pysystemtrade's own records, and it is the stack handler, further down, that sends anything out; the two price and capital processes that connect only read. That is why the runbook checks the instrument order stack before it lets the handler start: it is the last place to stop.
+# **Read the table.** Each row writes what the next row reads, so the order cannot be changed. Look at the last column: the **order generator** ("orders") touches only pysystemtrade's own records, and it is the stack handler, further down, that sends anything out; the price and capital processes that connect to the broker only read. The guard is not a row of its own: the runbook runs it before the loop, as the hook's first step, before the orders and again right before the stack handler. The runbook also adds a **freshness check** after the two price steps (every instrument's last finite adjusted price must be on one date), which is the cheap version of what `latest_targets` refuses later. That is why the runbook checks the instrument order stack before it lets the handler start: it is the last place to stop.
 #
 # **Where the data live.** pysystemtrade keeps its data in three kinds of place. The table below is copied from `sysproduction/data/production_data_objects.py` in the sibling checkout (which this notebook cannot import), the dictionary that says which class stores each kind of data.
 
@@ -284,7 +285,7 @@ print("collections in the store we wrote:", sorted(p.name for p in STORE.iterdir
 # %% [markdown]
 # ### 3. The hook asks: `afts3 pst positions`
 #
-# Step four of the hook (spec §6.6) runs, in the AFTS3 checkout and with the capital pysystemtrade holds for the strategy:
+# Step four of the hook (numbered as in the module docstring of `run_system_afts3.py`, which is the source of truth; spec §6.6 lists fewer steps) runs, in the AFTS3 checkout and with the capital pysystemtrade holds for the strategy:
 #
 # ```
 # uv run --project <afts3_root> afts3 pst positions <config> --store <store> --capital <capital> --out <file>
@@ -333,7 +334,7 @@ FIELDS = pd.DataFrame(
     [
         ("schema", doc["schema"], "the schema's name", "must be `afts3.targets/1`", "the same"),
         ("strategy_config", doc["strategy_config"], "the command line", "non-empty text", "not compared: the hook reads the config itself to list the instruments"),
-        ("config_sha256", doc["config_sha256"][:16] + "...", "SHA-256 of the config file's bytes", "64 hex digits", "not compared: it is a record"),
+        ("config_sha256", doc["config_sha256"][:16] + "...", "SHA-256 of the config file's bytes", "64 hex digits", "must **equal** the SHA-256 of the config file the hook itself read"),
         ("afts3_commit", doc["afts3_commit"][:12] + "...", "git HEAD of AFTS3, `-dirty` if the tree has changes", "non-empty text", "not compared: it is a record"),
         ("pysystemtrade_commit", doc["pysystemtrade_commit"][:12] + "...", "the pin check", "non-empty text", "not compared: it is a record"),
         ("created_utc", doc["created_utc"], "the clock, in UTC", "`YYYY-MM-DDTHH:MM:SSZ`", "must parse, has a time zone; names the kept copy"),
@@ -341,18 +342,18 @@ FIELDS = pd.DataFrame(
         ("base_currency", doc["base_currency"], "fixed", "must be USD", "the same"),
         ("instruments", ", ".join(doc["instruments"]), "the config", "at least one", "must be **exactly** the strategy's instruments"),
         ("  price_date", sample["price_date"], "the last priced day", "`YYYY-MM-DD`", "must **equal** pysystemtrade's latest adjusted-price date"),
-        ("  price", sample["price"], "the adjusted price that day", "a finite number", "finite only: not compared with the store"),
+        ("  price", sample["price"], "the adjusted price that day", "a finite number", "must **equal**, within a tiny relative tolerance, pysystemtrade's latest daily adjusted price"),
         ("  optimal", round(sample["optimal"], 4), "the sizing", "a finite number", "finite only"),
         ("  lower, upper", f"{sample['lower']}, {sample['upper']}", "`buffer_band`", "finite, lower not above upper", "the same; written as the band"),
     ],
     columns=["field", f"value ({CODES[0]})", "written by", "AFTS3's `validate_targets`", "the hook"],
 ).set_index("field")
 display(FIELDS)
-RECORDS = ["strategy_config", "config_sha256", "afts3_commit", "pysystemtrade_commit"]
-print("top-level fields:", len(doc), "| of which records that nothing compares:", len(RECORDS))
+RECORDS = ["strategy_config", "afts3_commit", "pysystemtrade_commit"]
+print("top-level fields:", len(doc), "| of which records that the hook does not compare:", len(RECORDS))
 
 # %% [markdown]
-# **Read the table.** The first printed line below counts the top-level fields and the records among them. The **records** are `strategy_config`, `config_sha256` and the two commits: they say which config, which code and which pysystemtrade produced the file, so that when something looks wrong later you can find out *what* produced it. The hook keeps a copy of every file it accepts (an audit trail named after `created_utc`) and does not compare these four against anything. The fields it **does** compare are the ones that could make it trade on the wrong thing: the capital, the instrument set, and each instrument's `price_date`. Notice what it does not compare: the `price` itself. Two files can agree on the date and differ in the price (a store that was edited after the fact) and the date check alone would not see it. That is a limit of the check, not a bug in the table: the hook uses `price` as the reference price recorded with the position, and it is the date that ties the file to the store.
+# **Read the table.** The first printed line below counts the top-level fields and the records among them. The **records** are `strategy_config` and the two commits: they say which config, which code and which pysystemtrade produced the file, so that when something looks wrong later you can find out *what* produced it. The hook keeps a copy of every file it accepts (an audit trail named after `created_utc`) and does not compare these three against anything. The fields it **does** compare are the ones that could make it trade on the wrong thing: the capital, the instrument set, each instrument's `price_date` **and** `price` (two files can agree on the date and differ in the price if the store was edited after AFTS3 read it, so the price is compared too), and `config_sha256`, which proves that the file was computed from the config the hook itself read the instruments from.
 #
 # The `-dirty` suffix on `afts3_commit` means that the AFTS3 checkout had an uncommitted or untracked file when the file was written, so the commit alone does not identify the code. The runbook asks for a clean tree for exactly this reason. In this notebook, run in your own working copy, it may well say `-dirty`.
 
@@ -396,18 +397,18 @@ print("round(optimal) inside the band for every instrument:", bool(((band_table[
 #
 # The file above was sized on the config's placeholder capital. The paper account holds a different amount, and the hook passes **that** amount. Using the table above, the sizing formula of the maths section and the buffer fraction, work out by hand the band for two cases, each at its own capital:
 #
-# 1. `US10` at a capital of `2_500_000`: set `us10_band` to `[lower, upper]`.
-# 2. `GAS_US` at a capital of `600_000`: set `gas_band` to `[lower, upper]`.
+# 1. `US10` at a capital of `1_800_000`: set `us10_band` to `[lower, upper]`.
+# 2. `GAS_US` at a capital of `4_000_000`: set `gas_band` to `[lower, upper]`.
 #
 # The edges are the integers the file would hold. Do not call `latest_targets` to get them: do it from the printed numbers. The check below does call it.
 
 # %%
-us10_band = None  # TODO: [lower, upper] for US10 at a capital of 2_500_000
-gas_band = None  # TODO: [lower, upper] for GAS_US at a capital of 600_000
+us10_band = None  # TODO: [lower, upper] for US10 at a capital of 1_800_000
+gas_band = None  # TODO: [lower, upper] for GAS_US at a capital of 4_000_000
 
 # %%
 # hidden reference by another route: the library, at those capitals
-_check_cases = {"US10": 2_500_000, "GAS_US": 600_000}
+_check_cases = {"US10": 1_800_000, "GAS_US": 4_000_000}
 _reference = {}
 for _code, _capital in _check_cases.items():
     _t = latest_targets(config.with_updates(capital=_capital), repo).targets[_code]
@@ -421,13 +422,14 @@ _checks.check_close(gas_band, _reference["GAS_US"], "gas_band")
 # The hook (`afts3_bridge.run_system_afts3.runSystemAFTS3`, in the fork) runs these steps in this order, and **writes nothing to pysystemtrade's position data until every one has passed**:
 #
 # 1. the **paper-account guard**;
-# 2. the strategy capital and base currency (USD only), and the AFTS3 root and the config's instrument list;
-# 3. the command of section 3, with a timeout, into a temporary file; a non-zero exit stops it;
-# 4. the **file checks** against pysystemtrade's own data: schema, exactly the strategy's instruments, finite numbers with $\text{lower} \le \text{upper}$, each `price_date` equal to the latest date of pysystemtrade's adjusted prices for that instrument, and the file's capital equal to the capital it passed;
-# 5. a **copy of the file is kept** next to pysystemtrade's backtest files (the audit trail);
-# 6. only then, one `bufferedOptimalPositions` (lower, upper, reference price, priced contract) per instrument is written.
+# 2. the strategy capital and base currency (USD only);
+# 3. the AFTS3 config's instrument list, and a refusal if pysystemtrade **still holds an optimal position (a band) for this strategy on an instrument that is no longer in that list**: the order generator trades every instrument it holds a band for, so an old band would stay live;
+# 4. the command of section 3, with a timeout, into a temporary file; a non-zero exit stops it;
+# 5. the **file checks** against pysystemtrade's own data: schema, exactly the strategy's instruments, finite numbers with $\text{lower} \le \text{upper}$, each `price_date` equal to the latest date of pysystemtrade's adjusted prices for that instrument, each `price` equal to the adjusted price of that day, the file's capital equal to the capital it passed, and `config_sha256` equal to the SHA-256 of the config file;
+# 6. a **copy of the file is kept** next to pysystemtrade's backtest files (the audit trail);
+# 7. only then, one `bufferedOptimalPositions` (lower, upper, reference price, priced contract) per instrument is written.
 #
-# A failure at any step is logged as critical and raised; the log line says which instruments, if any, had been written before the failure. Because step 6 is last and the checks before it write nothing, "I could not check it" and "nothing changed" mean the same thing.
+# A failure at any step is logged as critical and raised; the log line says which instruments, if any, had been written before the failure. Because step 7 is last and the checks before it write nothing, "I could not check it" and "nothing was written to pysystemtrade's position data" mean the same thing (step 6 does write the audit copy: if a failure follows it, the copy is renamed `*_afts3_targets.partial.json`, so that neither the AFTS3 report nor `afts3 pst reconcile` treats it as the strategy's band: `reconcile` skips such files and names them). The hook also closes its own data connection at the end of every run, which is why its `max_executions` stays one.
 #
 # #### The guard, as an illustration
 #
@@ -464,18 +466,19 @@ display(pd.Series({name: guard_problem(*args) or "passes" for name, args in case
 #
 # #### The file checks, as an illustration
 #
-# The fork's file checks are in `afts3_bridge/targets.py`. The function below re-writes the checks that depend on pysystemtrade's data (the instrument set, the price date and the capital) so that we can run them on the fixture. Pysystemtrade's latest date is read the way the hook reads it: the last finite adjusted price, with a weekend stamp counted for the Friday before it (the day rule of PST-004). The schema and number checks are `validate_targets`' job, which section 6 uses.
+# The fork's file checks are in `afts3_bridge/targets.py`. The function below re-writes the checks that depend on pysystemtrade's data (the instrument set, the price date, the price, the capital and the config hash) so that we can run them on the fixture; the check of step 3 (a band outside the config) needs the records of a running system and is not re-written. The hook takes pysystemtrade's latest date and price with pysystemtrade's own resampler to business days; this notebook re-writes that for the fixture: the last finite adjusted price, with a weekend stamp counted for the Friday before it (the day rule of PST-004). The schema and number checks are `validate_targets`' job, which section 6 uses.
 
 # %%
-def latest_adjusted_date(store: Path, code: str) -> pd.Timestamp:
-    """The date of the last finite adjusted price in a store, a weekend stamp counted for the Friday."""
+def latest_adjusted(store: Path, code: str) -> tuple:
+    """(date, price) of the last finite adjusted price in a store, a weekend stamp counted for the Friday."""
     prices = pd.read_parquet(store / "futures_adjusted_prices" / f"{code}.parquet")["price"].astype(float)
-    last = prices[np.isfinite(prices.to_numpy())].index[-1]
-    return last - pd.Timedelta(days=max(last.weekday() - 4, 0))
+    prices = prices[np.isfinite(prices.to_numpy())]
+    last = prices.index[-1]
+    return last - pd.Timedelta(days=max(last.weekday() - 4, 0)), float(prices.iloc[-1])
 
 
-def hook_problems(doc: dict, strategy_instruments: list, latest_dates: dict, capital: float) -> list:
-    """Problems the hook would refuse the file for (an illustration of validate_targets_for_strategy)."""
+def hook_problems(doc: dict, strategy_instruments: list, latest: dict, capital: float, config_sha256: str) -> list:
+    """Problems the hook would refuse the file for (an illustration of the checks of step 5)."""
     problems = []
     in_file = set(doc["instruments"])
     missing = sorted(set(strategy_instruments) - in_file)
@@ -485,20 +488,32 @@ def hook_problems(doc: dict, strategy_instruments: list, latest_dates: dict, cap
     if extra:
         problems.append(f"instruments not in the strategy config: {', '.join(extra)}")
     for code in sorted(set(strategy_instruments) & in_file):
-        file_date, store_date = doc["instruments"][code]["price_date"], latest_dates[code].date().isoformat()
-        if file_date != store_date:
-            problems.append(f"{code}: price_date {file_date} is not the latest adjusted-price date {store_date}")
+        entry = doc["instruments"][code]
+        store_date, store_price = latest[code][0].date().isoformat(), latest[code][1]
+        if entry["price_date"] != store_date:
+            problems.append(f"{code}: price_date {entry['price_date']} is not the latest adjusted-price date {store_date}")
+        if not math.isclose(entry["price"], store_price, rel_tol=1e-9, abs_tol=0.0):
+            problems.append(f"{code}: price {entry['price']} is not the adjusted price {store_price} on that day")
     if doc["capital"] != float(capital):
         problems.append("the file's capital is not the strategy capital")
+    if doc["config_sha256"] != config_sha256:
+        problems.append("config_sha256 is not the SHA-256 of the AFTS3 config")
     return problems
 
 
-store_dates = {code: latest_adjusted_date(STORE, code) for code in CODES}
-print("a fresh file against the store it was made from:", hook_problems(doc, CODES, store_dates, 1_000_000) or "no problem")
+CONFIG_BYTES = (REPO_ROOT / CONFIG_PATH).read_bytes()
+CONFIG_SHA256 = hashlib.sha256(CONFIG_BYTES).hexdigest()
+store_latest = {code: latest_adjusted(STORE, code) for code in CODES}
+refusals = lambda d, capital=1_000_000, sha=CONFIG_SHA256: hook_problems(d, CODES, store_latest, capital, sha)
+print("a fresh file against the store it was made from:", refusals(doc) or "no problem")
 dropped = copy.deepcopy(doc)
 dropped["instruments"].pop(CODES[-1])
-print("a file that lacks an instrument:", hook_problems(dropped, CODES, store_dates, 1_000_000))
-print("the right file with a different capital passed:", hook_problems(doc, CODES, store_dates, 900_000))
+print("a file that lacks an instrument:", refusals(dropped))
+print("the right file with a different capital passed:", refusals(doc, capital=900_000))
+repriced = copy.deepcopy(doc)
+repriced["instruments"][CODES[0]]["price"] += 0.25
+print("the same date, a price one tick away:", refusals(repriced))
+print("a file made from another config:", refusals(doc, sha=hashlib.sha256(CONFIG_BYTES + b" ").hexdigest()))
 
 # %% [markdown]
 # #### What a stale file looks like, and what stops it
@@ -515,28 +530,35 @@ status = run_positions_command(behind, 1_000_000, behind_file)
 print("exit status:", status, "| file written:", behind_file.exists())
 
 # %% [markdown]
-# **What is measured.** The command exits with status two and **writes no file**, and the message (printed on the error stream above) names the instruments and their last dates. That is the first of two nets: AFTS3 itself refuses a store whose instruments do not end together. The second net is the hook's comparison with pysystemtrade's latest dates, which also catches a store that was updated *after* the file. Both refuse; neither tries to guess.
+# **What is measured.** The command exits with status two and **writes no file**, and the message (printed on the error stream above) names the instruments and their last dates. That is the first of two nets: AFTS3 itself refuses a store whose instruments do not end together. The second net is the hook's comparison with pysystemtrade's latest dates and prices, which also catches a store that was updated *after* the file. Both refuse; neither tries to guess.
 #
 # ### Exercise 2: why a stale file is refused
 #
-# A file made on one day is checked on another. Below, a copy of the targets file has had its `price_date`s edited: one is the same as before, the others differ. Look at the **store** (`STORE`), not at the file, to find out what the latest adjusted-price date is for each instrument, and apply the rule of the hook.
+# Now a case where the store and the file disagree in different ways. `STORE_MIXED` is a pysystemtrade store in which the three instruments were updated to **different** days (a price process that did not run for some of them). A copy of the targets file, made on another occasion, is checked against it. Its prices and its config hash are set to be right, so only the dates can be at fault. Look at the **store**, not at the file, to find the latest adjusted-price date of each instrument, and apply the rule of the hook.
 #
-# 1. Set `refused` to the sorted list of instrument codes the hook would refuse.
+# 1. Set `refused` to the sorted list of the instrument codes the hook would refuse.
 # 2. Set `days_off` to a list with, for each refused instrument in that order, the number of **weekdays** (Monday to Friday) from the earlier of the two dates up to, but not including, the later: the file's `price_date` and the store's latest date.
 
 # %%
+STORE_MIXED = ROOT / "store_mixed"
+mixed_ends = {CODES[0]: COMMON_END, CODES[1]: COMMON_END - pd.offsets.BDay(5), CODES[2]: COMMON_END - pd.offsets.BDay(1)}
+for code, end in mixed_ends.items():
+    write_store(CutRepository(local, end), [code], STORE_MIXED, currencies=[])
+mixed_latest = {code: latest_adjusted(STORE_MIXED, code) for code in CODES}
 stale_doc = copy.deepcopy(doc)
-stale_doc["instruments"]["US10"]["price_date"] = "2022-09-02"
-stale_doc["instruments"]["GAS_US"]["price_date"] = "2022-09-12"
-print({code: entry["price_date"] for code, entry in stale_doc["instruments"].items()})
+for code, file_date in {CODES[0]: "2022-09-08", CODES[1]: "2022-09-09", CODES[2]: "2022-09-08"}.items():
+    stale_doc["instruments"][code]["price_date"] = file_date
+    stale_doc["instruments"][code]["price"] = mixed_latest[code][1]
+print("price_date in the file:", {code: entry["price_date"] for code, entry in stale_doc["instruments"].items()})
 
 # %%
 refused = None  # TODO: sorted list of the instrument codes the hook refuses
 days_off = None  # TODO: weekdays between the two dates, one number per refused instrument, in that order
 
 # %%
-# hidden reference by another route: the repository's own last priced day, and numpy's weekday count
-_latest = {c: repo.daily_prices(c)["adjusted"].dropna().index[-1] for c in CODES}
+# hidden reference by another route: the repository's own last priced day on the mixed store, and numpy's weekday count
+_mixed_repo = PstParquetRepository(STORE_MIXED, local=local)
+_latest = {c: _mixed_repo.daily_prices(c)["adjusted"].dropna().index[-1] for c in CODES}
 _refused = sorted(c for c in CODES if stale_doc["instruments"][c]["price_date"] != _latest[c].date().isoformat())
 _off = []
 for _c in _refused:
@@ -545,12 +567,31 @@ for _c in _refused:
 _checks.check_true(
     None if refused is None else list(refused) == _refused,
     "refused",
-    "compare each instrument's date with the store's latest date, one by one",
+    "compare each instrument's date with the mixed store's own latest date, one by one",
 )
 _checks.check_close(days_off, _off, "days_off")
 
 # %% [markdown]
 # ### 6. Validating a hand-edited targets document
+#
+# First the other side: how a file comes to be. `write_targets` builds the document, validates it, and only then writes it, atomically (a temporary file in the same folder, renamed over the final name). An invalid document therefore leaves **no file**. The cell below writes one valid file and one with a band the wrong way round, and lists the folder.
+
+# %%
+good = TargetPositions(capital=doc["capital"], targets={c: InstrumentTarget(pd.Timestamp(e["price_date"]), e["price"], e["optimal"], e["lower"], e["upper"]) for c, e in doc["instruments"].items()})
+bad = TargetPositions(capital=good.capital, targets={**good.targets, CODES[1]: InstrumentTarget(pd.Timestamp(doc["instruments"][CODES[1]]["price_date"]), 1.0, -12.0, -11.0, -13.0)})
+atomic = ROOT / "atomic"
+common = dict(strategy_config=CONFIG_PATH, config_sha256=CONFIG_SHA256, afts3_commit="example", pysystemtrade_commit=PINNED_COMMIT, created_utc=pd.Timestamp("2022-09-09 21:00", tz="UTC").to_pydatetime())
+write_targets(atomic / "good.json", good, **common)
+try:
+    write_targets(atomic / "bad.json", bad, **common)
+except ValueError as exc:
+    print("write_targets refuses:", exc)
+print("files in the folder:", sorted(p.name for p in atomic.iterdir()))
+print("the file written carries the schema name:", read_targets(atomic / "good.json")["schema"] == TARGETS_SCHEMA)
+
+# %% [markdown]
+# **What is measured.** The bad document raises before anything is created, so the folder holds only the good file; this is why the hook can trust that a file which exists is a whole one. Now the same files seen from the other end, after someone has edited one by hand.
+#
 #
 # Sooner or later someone opens a targets file in an editor, to see a number or to "fix" one. The file then goes through `read_targets` (JSON, and no `NaN` or infinity allowed) and `validate_targets` (the schema), which names the **first** field it does not like. The exercise gives you such a file, as text, with several edits. Run the validator, fix what it names, run it again, and so on, until it passes. Then ask whether passing means the file is right.
 
@@ -600,22 +641,22 @@ _checks.check_close(n_complaints, _rounds, "n_complaints")
 _checks.check_close(optimal_gap, _gap, "optimal_gap")
 
 # %% [markdown]
-# **What the exercise shows.** A schema check finds a field that is the wrong *kind* (a text where a number should be, an edge the wrong way round, a name it does not know). It cannot find a field that is the right kind and the wrong *value*: a sign flipped on the optimal position is a perfectly good number. The hook adds the checks that depend on the world (the instrument set, the date, the capital), and still cannot know that an optimal position of the opposite sign does not belong with this band. What stops that is the rule of section 4 (the rounded optimal position is always between the integer edges of a file AFTS3 wrote) and, more than anything, *not editing the file by hand*: the hook copies the file it was given, the command writes it atomically, and the record fields name what produced it.
+# **What the exercise shows.** A schema check finds a field that is the wrong *kind* (a text where a number should be, an edge the wrong way round, a name it does not know). It cannot find a field that is the right kind and the wrong *value*: a sign flipped on the optimal position is a perfectly good number. The hook adds the checks that depend on the world (the instrument set, the date, the price, the capital, the config hash), and still cannot know that an optimal position of the opposite sign does not belong with this band. What stops that is the rule of section 4 (the rounded optimal position is always between the integer edges of a file AFTS3 wrote) and, more than anything, *not editing the file by hand*: the hook copies the file it was given, the command writes it atomically, and the record fields name what produced it.
 #
-# ### 7. The config hash: a record, not a lock
+# ### 7. The config hash: a fingerprint the hook compares
 #
-# `config_sha256` is the SHA-256 of the config file's bytes, taken by the command from the file it was given. It is a fingerprint: any change to the file, even a space, gives a different 64-digit number. The next cell recomputes it and shows what a one-character change does.
+# `config_sha256` is the SHA-256 of the config file's bytes, taken by the command from the file it was given. It is a fingerprint: any change to the file, even a space, gives a different 64-digit number. The hook takes the SHA-256 of the config file it read the instruments from (`afts3_root` and the config name in its own configuration) and requires the same number in the file. The next cell recomputes the hash, shows what a one-character change does, and runs the hook-side comparison on a file whose config differs.
 
 # %%
-config_bytes = (REPO_ROOT / CONFIG_PATH).read_bytes()
-print("recomputed equals the file's:", hashlib.sha256(config_bytes).hexdigest() == doc["config_sha256"])
-changed = config_bytes.replace(b"idm: 1.48", b"idm: 1.49")
-print("the edited copy differs from the config in bytes:", changed != config_bytes)
+print("recomputed equals the file's:", hashlib.sha256(CONFIG_BYTES).hexdigest() == doc["config_sha256"])
+changed = CONFIG_BYTES.replace(b"idm: 1.48", b"idm: 1.49")
+print("the edited copy differs from the config in bytes:", changed != CONFIG_BYTES)
 print("a one-character change in the config gives the same hash:", hashlib.sha256(changed).hexdigest() == doc["config_sha256"])
 print("the two hashes share this many leading hex digits:", len(os.path.commonprefix([hashlib.sha256(changed).hexdigest(), doc["config_sha256"]])))
+print("hook-side comparison, file made from the edited config:", refusals(doc, sha=hashlib.sha256(changed).hexdigest()))
 
 # %% [markdown]
-# **What is measured.** The recomputed hash equals the one in the file, a changed config gives a different one, and the number of leading digits the two share is the printed count (a fingerprint has no neighbours: a close config does not give a close hash). Now the plain statement of what this does **not** do. At the pin, nothing in the hook recomputes this hash or compares it with anything: it is stored in the file and in the kept copy, so that a later reader can prove *which config* the bands came from. Nor is there a hash of the **prices**: what ties a file to the market data is the `price_date` equality of section 5, and the date says *which day*, not *which numbers*. If you want more than that (the same date but edited prices), the audit trail gives you the store's contents of that day to compare by hand, and the hook does not do it for you.
+# **What is measured.** The recomputed hash equals the one in the file, a changed config gives a different one, the number of leading digits the two share is the printed count (a fingerprint has no neighbours: a close config does not give a close hash), and the hook-side comparison refuses the file made from the edited config. What the comparison proves is narrow: the file was computed from the config whose instruments the hook read. It does not protect against a config that was changed *before* both sides read it, and it is not a hash of the prices. What ties the file to the market data is the pair `price_date` and `price` of section 5: the date says which day, and the price must equal pysystemtrade's adjusted price on that day, which is what catches a store that was edited after AFTS3 read it. It does not compare the optimal position or the band: those are AFTS3's answer, and the audit trail keeps them for the review.
 
 # %% [markdown]
 # ## The library way: the same numbers in one call
@@ -689,8 +730,8 @@ print("distinct values of optimal / capital per instrument (rounded to 9 places)
 # - **Running the processes out of order.** Each one reads what the previous one wrote. A systems run before the price update computes bands on yesterday's market; the hook refuses it only if the date test catches it.
 # - **Thinking "older" is the only stale.** The hook's rule is equality of dates. A file *newer* than the store is refused too.
 # - **Counting calendar days when a weekend is in between.** The distance in the exercise is in weekdays; a Friday file checked on Monday is one weekday old, not three days.
-# - **Trusting a record as a check.** `afts3_commit`, `pysystemtrade_commit` and `config_sha256` say what produced the file. At the pin nothing compares them. A hash proves nothing about the prices.
-# - **Reading a valid file as a right one.** A schema accepts a sign flipped on the optimal position. Do not edit targets files by hand, and read the numbers of the first cycles against the capital and the risk target.
+# - **Trusting a record as a check.** `strategy_config`, `afts3_commit` and `pysystemtrade_commit` say what produced the file, and nothing compares them. `config_sha256` is compared, but it only proves which config the file came from, not that the config is right.
+# - **Reading a valid file as a right one.** A schema, and the hook's comparisons with the store, accept a sign flipped on the optimal position. Do not edit targets files by hand, and read the numbers of the first cycles against the capital and the risk target.
 # - **Forgetting the capital is an input.** The same strategy at a different capital is a different file, and at a small capital some bands have no width.
 # - **Believing the guard because it exists.** It refuses every account until its rule is confirmed against the real broker session, and the notebook's ids are invented. 10.4 is about that.
 # - **Reading any of it as advice.** This is a description of a machine, run here on public data cut at a past date. Paper trading comes before any money (09.3).
@@ -702,8 +743,8 @@ print("distinct values of optimal / capital per instrument (rounded to 9 places)
 # - Prices, capital and positions, including the bands the hook writes, are Parquet files; the machinery's state (order stacks, process control) is in MongoDB. AFTS3 reads the first and not the second.
 # - The hook asks AFTS3 for targets with `afts3 pst positions`, which writes the **targets file** `afts3.targets/1`: records of what produced it, the capital, and for each instrument a `price_date`, the adjusted price, the optimal position and the **buffer band**.
 # - The band is $\operatorname{round}(N^{*} \pm |\bar N| f)$; both $N^{*}$ and $\bar N$ are proportional to capital, so the band at another capital is a rescaling followed by rounding.
-# - The hook writes nothing until the **paper-account guard**, the capital, the **instrument set**, and each `price_date` (equal to pysystemtrade's latest) have passed, and keeps a copy of the file it used. A file whose date differs in either direction is refused.
-# - `validate_targets` finds wrong kinds of field, not wrong values; `config_sha256` is a record, not a lock, and there is no price hash.
+# - The hook writes nothing to pysystemtrade's position data until the **paper-account guard**, the capital, the **instrument set** (and the absence of a band for an instrument dropped from the config), each `price_date` and `price` (equal to pysystemtrade's latest) and `config_sha256` have passed, and keeps a copy of the file it used (renamed `.partial` if a failure follows). A file whose date differs in either direction is refused.
+# - `validate_targets` finds wrong kinds of field, not wrong values; the hook adds comparisons with the store and the config, and still cannot tell a flipped sign from a right one. `config_sha256` is a fingerprint of the config, not of the prices.
 # - Nothing here is advice, and nothing here talks to a broker.
 #
 # ## Glossary terms
@@ -713,7 +754,7 @@ print("distinct values of optimal / capital per instrument (rounded to 9 places)
 #
 # ## Further reading
 #
-# - `docs/spec/spec-pysystemtrade-integration.md` sections 6.4 to 6.8 (target positions, the file, the hook, the guard, the daily cycle) and `docs/runbooks/pst-daily-cycle.md` (every command, its prompt, how to check it and how it fails).
+# - `docs/spec/spec-pysystemtrade-integration.md` sections 6.4 to 6.8 (target positions, the file, the hook, the guard, the daily cycle; where its step list is shorter than the hook's, the hook's module docstring is the source of truth) and `docs/runbooks/pst-daily-cycle.md` (every command, its prompt, how to check it and how it fails).
 # - `src/afts3/integrations/pysystemtrade/targets_file.py` and `src/afts3/backtest/targets.py` for the file and the call; in the fork, `afts3_bridge/run_system_afts3.py` and `afts3_bridge/targets.py` for the hook.
 # - Previous: [10.2](10_2_two_systems_one_strategy.ipynb), *Two systems, one strategy; how to read the parity log*.
 # - Next: [10.4](10_4_paper_trading_safely.ipynb), *Paper trading safely*.
