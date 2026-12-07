@@ -11,7 +11,8 @@ amended in Stage C (§6.3: `update_sampled_contracts` runs after the multiple pr
 scripts are called as functions, `pst-bootstrap.md`; §6.6 and §13 C3: the report entry point is
 `python -m afts3_bridge.report`, `strategy_report` is left out of `run_reports` for this strategy;
 §6.6: the audit copy of the targets file precedes the position writes, and the hook's added refusals (extra optimal positions, price, config hash), exclusive audit copy and `max_executions: 1`; §6.7: the rule is the
-constant `PAPER_ACCOUNT_PREFIXES`, empty until the owner confirms the Gateway's id form).
+constant `PAPER_ACCOUNT_PREFIXES`, empty until the owner confirms the Gateway's id form);
+amended 2026-12-07 (owner decisions, plan Task 18): §6.6 step 5 and §13 C9, the hook's freshness check.
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
@@ -459,9 +460,21 @@ process_configuration_methods:
    (relative tolerance 1e-9), the capital passed, and `config_sha256` equal to the SHA-256 of the
    configured AFTS3 config file. These checks compare the file with the store, which AFTS3 read
    too: they catch a store that changed between AFTS3's read and the hook's, not a store that is
-   stale everywhere (prices not updated, or a NaN-only last day for every instrument). The daily
-   runbook's freshness check, each instrument's last adjusted-price date against the business day
-   the owner expects, is the control for that (amended in Stage C);
+   stale everywhere (prices not updated, or a NaN-only last day for every instrument). For that
+   the hook then checks each `price_date` against the wall clock (amended 2026-12-07, plan
+   Task 18): the expected price date is the date in `price_date_timezone` (default
+   `America/New_York`) if it is Monday to Friday and `price_date_cutoff` (default `"17:00"`, the
+   end of the CME Globex day of MES, ZN and NG, after which that session's daily bar is complete)
+   has passed, otherwise the last Monday to Friday before it; any `price_date` more than
+   `max_price_age_business_days` (default `0`) business days before it stops the run, with a
+   `critical` naming the instruments, the dates, the cutoff and the time zone. A later
+   `price_date` passes. No holiday calendar: on an exchange holiday there is no new bar, so the
+   hook refuses until the next session's bar is in the store (there is nothing new to trade);
+   `max_price_age_business_days: 1` is the owner's override for one run after a missed cycle,
+   set back to `0` after it. The three keys are entries of the strategy's control config,
+   checked before AFTS3 runs. The daily runbook's freshness check, each instrument's last
+   adjusted-price date against the business day the owner expects, stays as the earlier check,
+   before capital and systems (amended in Stage C);
 6. keep the targets file next to pysystemtrade's backtest files (audit trail), created exclusively
    (an existing file is never replaced) and renamed `…_afts3_targets.partial.json` if a later
    step fails, before any write (amended in Stage C);
@@ -590,7 +603,7 @@ v3.0 unchanged (NFR-I10); docs and the map updated; its notebooks executing; a p
 | C6 | **macOS.** pysystemtrade's scripts and crontab assume Linux. | Stage C runs the one-shot `update_*` scripts by hand; scheduling (launchd or cron) is Stage D. |
 | C7 | **Dynamic optimisation (ch25) cannot run in this slice.** It needs actual broker positions as an input. | Refused by `latest_targets`; a later intent can pass current positions to AFTS3. |
 | C8 | **Capital.** pysystemtrade's strategy capital comes from the paper account's value and strategy weights, not from the AFTS3 config. | The hook passes it with `--capital`; the config's `capital` is a placeholder for production. |
-| C9 | **Orders reach IB.** Even on paper, a wrong position is a real order. | Guard (§6.7); the hook's checks of the targets file against the store (§6.6), which catch a store that changed under the file but not one stale everywhere; the runbook's freshness check against the expected business day, the only control for a store stale everywhere (amended in Stage C); first cycles supervised; reconciliation every day. |
+| C9 | **Orders reach IB.** Even on paper, a wrong position is a real order. | Guard (§6.7); the hook's checks of the targets file against the store (§6.6), which catch a store that changed under the file but not one stale everywhere; the hook's freshness check against the wall clock (§6.6 step 5), which refuses a store stale everywhere after the cutoff (amended 2026-12-07, plan Task 18); the runbook's freshness check against the expected business day, the earlier check before capital and systems (amended in Stage C); first cycles supervised; reconciliation every day. |
 | C10 | **Natural gas is a large contract** (NG, 10 000 MMBtu). | Fine with a paper account's capital; for real money it would be replaced by a smaller contract. Owner may swap it. |
 | C11 | **pysystemtrade's configuration files** (instrument, roll and spread-cost config) come from its repository. | Treated as configuration, not market data, so allowed under D6. Confirm. |
 
