@@ -1,6 +1,7 @@
 """The paper strategy config (spec section 6.2) loads, maps to IB and gives targets."""
 
 import math
+import os
 import subprocess
 import sys
 
@@ -142,6 +143,8 @@ def test_bootstrap_exit_check_script_refuses_a_gap_and_a_stale_store(tmp_path, l
 
 
 DAILY = REPO_ROOT / "docs" / "runbooks" / "pst-daily-cycle.md"
+NEW_YORK = "America/New_York"
+SINGAPORE = "Asia/Singapore"
 
 
 def _freshness_script(tmp_path):
@@ -154,15 +157,30 @@ def _freshness_script(tmp_path):
     return path
 
 
+def _run_freshness_check(script, store, session, timezone):
+    """The freshness check run on a machine whose local zone is ``timezone``."""
+    return subprocess.run(
+        [sys.executable, str(script), str(store), session],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "TZ": timezone},
+    )
+
+
 def test_daily_freshness_check_passes_on_the_expected_day_and_refuses_others(
     tmp_path, local
 ):
+    # AFTS3's daily data, stamped at midnight of each date, read in New York
     write_store(Truncated(local, LAST_COMMON_DATE), CODES, tmp_path / "store")
     script = _freshness_script(tmp_path)
-    ok = _run_exit_check(script, tmp_path / "store", "2022-09-09")
+    ok = _run_freshness_check(script, tmp_path / "store", "2022-09-09", NEW_YORK)
     assert ok.returncode == 0 and "PASS" in ok.stdout, ok.stdout + ok.stderr
-    late = _run_exit_check(script, tmp_path / "store", "2022-09-12")
-    assert late.returncode == 1 and late.stdout.count("expected 2022-09-12") == 3
+    late = _run_freshness_check(script, tmp_path / "store", "2022-09-12", NEW_YORK)
+    assert late.returncode == 1 and "FAIL" in late.stdout
+    assert late.stdout.count("expected a date from 2022-09-12") == 3
+    weekend = _run_freshness_check(script, tmp_path / "store", "2022-09-10", NEW_YORK)
+    assert weekend.returncode == 1 and "not Monday to Friday" in weekend.stdout
 
 
 def test_daily_freshness_check_refuses_one_instrument_a_day_behind(tmp_path, local):
@@ -176,11 +194,73 @@ def test_daily_freshness_check_refuses_one_instrument_a_day_behind(tmp_path, loc
             return frame.iloc[:-1] if code == "US10" else frame
 
     write_store(Behind(local, LAST_COMMON_DATE), CODES, tmp_path / "store")
-    done = _run_exit_check(
-        _freshness_script(tmp_path), tmp_path / "store", "2022-09-09"
+    done = _run_freshness_check(
+        _freshness_script(tmp_path), tmp_path / "store", "2022-09-09", NEW_YORK
     )
     assert done.returncode == 1
-    assert (
-        "US10: last price" in done.stdout
-        and "SP500_micro: last price" not in done.stdout
+    assert "US10: last stamp" in done.stdout
+    assert "SP500_micro: last stamp" not in done.stdout
+
+
+def _session_stamps(session, timezone, hourly=True):
+    """pysystemtrade's stamps for one CME session's IB bars on a machine in
+    ``timezone``: the daily bar at 23:00 of the session date, and hourly bars (each
+    at its start) from 18:00 New York the evening before to 16:00, in local time with
+    the zone stripped."""
+    day = pd.Timestamp(session)
+    stamps = [day + pd.Timedelta(hours=23)]
+    if hourly:
+        opens = (day - pd.Timedelta(days=1)).replace(hour=18).tz_localize(NEW_YORK)
+        hours = pd.date_range(opens, periods=23, freq="h")
+        stamps += list(hours.tz_convert(timezone).tz_localize(None))
+    return stamps
+
+
+def _write_stamped_store(store, last_session, timezone, hourly=True):
+    """Adjusted prices for the sessions of two weeks up to ``last_session``, in
+    pysystemtrade's layout (``futures_adjusted_prices/<CODE>.parquet``)."""
+    sessions = pd.bdate_range(end=last_session, periods=10)
+    stamps = sorted(
+        {s for day in sessions for s in _session_stamps(day, timezone, hourly)}
     )
+    folder = store / "futures_adjusted_prices"
+    folder.mkdir(parents=True)
+    for code in CODES:
+        index = pd.DatetimeIndex(stamps, name="index")
+        pd.DataFrame({"price": 100.0}, index=index).to_parquet(
+            folder / f"{code}.parquet"
+        )
+
+
+@pytest.mark.parametrize(
+    "session", ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"]
+)
+@pytest.mark.parametrize("timezone", [SINGAPORE, NEW_YORK])
+def test_daily_freshness_check_follows_the_machine_s_stamps(
+    tmp_path, session, timezone
+):
+    # East of New York a session's afternoon bars carry the next date: the store one
+    # session stale has its last stamp on the session's date there, and still fails
+    previous = (pd.Timestamp(session) - pd.offsets.BDay(1)).date().isoformat()
+    script = _freshness_script(tmp_path)
+    _write_stamped_store(tmp_path / "fresh", session, timezone)
+    _write_stamped_store(tmp_path / "stale", previous, timezone)
+    fresh = _run_freshness_check(script, tmp_path / "fresh", session, timezone)
+    assert fresh.returncode == 0 and "PASS" in fresh.stdout, fresh.stdout + fresh.stderr
+    stale = _run_freshness_check(script, tmp_path / "stale", session, timezone)
+    assert stale.returncode == 1 and stale.stdout.count("last stamp") == 3
+    if timezone == SINGAPORE and session != "2026-12-07":
+        assert f"stamp {session} 05:00:00" in stale.stdout
+
+
+def test_daily_freshness_check_refuses_a_daily_only_store_east_of_new_york(tmp_path):
+    # A session's daily bar is stamped 23:00 of its date, a day before the date its
+    # close carries in Singapore: refused, the loud way, never passed
+    _write_stamped_store(tmp_path / "store", "2026-12-09", SINGAPORE, hourly=False)
+    script = _freshness_script(tmp_path)
+    east = _run_freshness_check(script, tmp_path / "store", "2026-12-09", SINGAPORE)
+    assert (
+        east.returncode == 1 and east.stdout.count("last stamp 2026-12-09 23:00") == 3
+    )
+    west = _run_freshness_check(script, tmp_path / "store", "2026-12-09", NEW_YORK)
+    assert west.returncode == 0, west.stdout + west.stderr

@@ -195,7 +195,8 @@ status, so read the output. Then check the newest prices:
 ```
 
 Menu: `3` (View prices) → `32` (Adjusted prices) → the instrument code; it prints the recent rows.
-Each of the three must have a row for the day you want. (Return at the top level exits.)
+Each of the three must have rows for the session you want (on this Mac its afternoon rows carry
+the next date: see "Why the stamps" below). (Return at the top level exits.)
 
 **On failure:** `Can't update adjusted prices for <code> as roll has occurred but not registered
 properly` (critical): the multiple prices show a roll that has not been handled. Stop the cycle for
@@ -218,80 +219,124 @@ covered here. Any other exception: stop, keep the output.
 The same holds for a store that was not updated at all (steps 3 and 4 skipped, or IB sent no
 bar): AFTS3 and the hook read the same store, so the hook's date and price checks agree with it.
 Those checks catch a store that changed between AFTS3's read and the hook's; **they cannot see a
-store that is stale everywhere.** Two checks against the calendar can: the script below, which
-compares each instrument's last date with the business day **you** type, and the hook's freshness
-check in step 7, which compares it with the clock.
+store that is stale everywhere.** Two checks against the calendar can: the script below, against
+the New York session **you** type, and the hook's freshness check in step 7, against the clock.
+Both read the stamps as stored, not the business-day dates.
 
-**The hook's freshness check (step 7).** After its other checks, the hook takes the expected price
-date from the clock: the date in `price_date_timezone` (default `America/New_York`) if it is Monday
-to Friday and `price_date_cutoff` (default `"17:00"`) has passed there, otherwise the last Monday to
-Friday before it. 17:00 New York ends the CME Globex day of MES, ZN and NG, after which that
-session's daily bar is complete. The hook refuses, with a `critical` and nothing written, when any
-instrument's `price_date` is more than `max_price_age_business_days` (default `0`) business days
-(Monday to Friday) before the expected date; a later `price_date` passes. The three keys sit in the
-strategy's `run_systems` entry of the private control config (the fork's example shows them).
-There is no holiday calendar: on an exchange holiday no new bar arrives, so the hook refuses until
-the next session's bar is in the store, and there is nothing new to trade. After a missed cycle,
-`max_price_age_business_days: 1` allows a price one business day older **for one run**; set it back
-to `0` right after that run. The hook checks the keys before AFTS3 runs; quote the cutoff
-(`"17:00"`), since YAML reads an unquoted `17:00` as the number 1020, which the hook refuses.
+**Why the stamps, not `price_date`.** pysystemtrade stamps IB's hourly bars in this machine's
+local time (it converts IB's time with `tz.tzlocal()` and strips the zone) and each daily bar at
+23:00 of its session date, and the adjusted prices keep every stamp. East of New York a session's
+afternoon bars carry the next date: on this Mac (`Asia/Singapore`) the bars from 11:00 (12:00 in
+summer) to 16:00 New York of Tuesday's session are stamped Wednesday morning. So the last
+business-day bin, the `price_date` of the targets file, is the day **after** the New York session
+(Monday to Thursday; a Friday session's Saturday stamps fold back into Friday). That is
+pysystemtrade's own binning and is not changed here, but it means a check of `price_date` against
+the session date would pass a store one session stale. The calendar date of the last stamp has no
+such hole: compare it with the date the session's 17:00 New York close carries in the same zone.
+
+**The hook's freshness check (step 7).** After the file's other checks, the hook takes the
+expected session from the clock: the date in `price_date_timezone` (default `America/New_York`)
+if it is Monday to Friday and `price_date_cutoff` (default `"17:00"`) has passed there, otherwise
+the last Monday to Friday before it. 17:00 New York ends the CME Globex day of MES, ZN and NG,
+after which that session's daily bar is complete. The **expected stamp date** is the date of that
+session's cutoff in the stamp zone, this machine's local zone read as pysystemtrade's IB client
+reads it (in New York the session date; in Singapore the next day, a Saturday for a Friday
+session). The hook refuses, with a `critical` and nothing written, when any instrument's last
+finite adjusted-price stamp is dated more than `max_price_age_business_days` (default `0`)
+business days (Monday to Friday) before the expected stamp date; a later stamp passes. The
+critical names each instrument's last stamp, the expected stamp date, the session, the time zone,
+the cutoff and the stamp zone. The three keys sit in the strategy's `run_systems` entry of the
+private control config (the fork's example shows them); the stamp zone is not a key.
+
+- **Holidays.** There is no holiday calendar: on an exchange holiday no new bar arrives, so the
+  hook refuses until the next session's bar is in the store, and there is nothing new to trade.
+- **The override.** After a missed cycle, `max_price_age_business_days: 1` allows a last stamp
+  one business day older **for one run**; the hook then logs a warning naming the instruments and
+  their ages. Set it back to `0` right after that run.
+- **Daily bars only.** East of New York a store holding only daily bars is refused even when it
+  is up to date: a session's daily bar is stamped 23:00 of the session date, a day before the date
+  its close carries here. That is the loud direction (a refusal, never a pass); the daily cycle's
+  price update (step 3) fetches hourly bars as well, so it should not arise.
+- **Config.** The hook checks the keys before AFTS3 runs; quote the cutoff (`"17:00"`), since YAML
+  reads an unquoted `17:00` as the number 1020, which the hook refuses.
 
 The script stays as the earlier check: it stops a stale cycle before capital (steps 5 and 6) and
 the systems run (step 7). So, right after steps 3 and 4 and before anything else, check that each
-instrument's latest adjusted-price date is the business day you expect (the day whose session you
-updated; for a run on Tuesday evening after the close, Tuesday). Save the script below as
-`check_fresh.py` in your scratch folder (outside both repositories) and run it in the AFTS3
-checkout:
+instrument's last adjusted-price stamp reaches the New York session you expect (the session you
+updated; for a run on Tuesday evening after the close, Tuesday). The script reads the stamps from
+the store's Parquet files (`<store>/futures_adjusted_prices/<CODE>.parquet`, pandas only) and
+applies the hook's rule at the 17:00 New York cutoff. Run it **on the machine that updated the
+store**, since the stamps are in its local time. Save the script below as `check_fresh.py` in
+your scratch folder (outside both repositories) and run it in the AFTS3 checkout:
 
 <!-- freshness-check-script -->
 ```python
-"""Freshness check: each paper instrument's last finite adjusted price is on the
-business day given on the command line (the day you expect, not a date read from
-the store), so a store stale for every instrument fails here."""
+"""Freshness check: each paper instrument's last finite adjusted-price stamp is dated
+no earlier than the date the New York session given on the command line closes on
+here (the session you expect, not a date read from the store), so a store stale for
+every instrument fails. pysystemtrade stamps IB's hourly bars in this machine's local
+time, so run it on the machine that updated the store: east of New York a session's
+afternoon bars, and its 17:00 New York close, carry the next date."""
 
 import sys
+from pathlib import Path
 
+import numpy as np
 import pandas as pd
-
-from afts3.integrations.pysystemtrade.repository import PstParquetRepository
 
 CODES = ["SP500_micro", "US10", "GAS_US"]
 
-store, expected = sys.argv[1], pd.Timestamp(sys.argv[2])
-repo = PstParquetRepository(store)
+store, session = Path(sys.argv[1]), pd.Timestamp(sys.argv[2])
+if session.day_of_week >= 5:
+    print(f"FAIL: {session.date()} is not Monday to Friday: type the session's date")
+    sys.exit(1)
+close = pd.Timestamp(f"{session.date()} 17:00", tz="America/New_York")
+expected = close.to_pydatetime().astimezone().date()  # astimezone(): this machine
+print(f"session {session.date()}: its 17:00 New York close is on {expected} here")
 problems = []
 for code in CODES:
     try:
-        last = repo.daily_prices(code)["adjusted"].dropna().index[-1]
+        path = store / "futures_adjusted_prices" / f"{code}.parquet"
+        prices = pd.read_parquet(path)["price"].astype("float64")
+        finite = prices[np.isfinite(prices)]
+        if len(finite) == 0:
+            raise ValueError("no finite price")
+        last = finite.index.max()
+        age = np.busday_count(last.date(), expected)
     except Exception as exc:  # a missing instrument, an empty or unreadable file
         problems.append(f"{code}: cannot read prices ({type(exc).__name__}: {exc})")
         continue
-    print(f"{code}: last adjusted price {last.date()}")
-    if last != expected:
-        problems.append(f"{code}: last price {last.date()}, expected {expected.date()}")
+    print(f"{code}: last adjusted-price stamp {last}")
+    if age > 0:
+        problems.append(f"{code}: last stamp {last}, expected a date from {expected}")
 if problems:
     print("FAIL")
     print("\n".join(problems))
     sys.exit(1)
-print(f"PASS: all instruments end on {expected.date()}")
+print(f"PASS: all instruments reach session {session.date()} ({expected} here)")
 ```
 
-Type the expected business day yourself, in place of `YYYY-MM-DD` (never copy a date from this page
-or from the store):
+Type the New York session date yourself, in place of `YYYY-MM-DD` (never copy a date from this
+page or from the store; on this Mac it is not the date of the last stamps):
 
 ```bash
 cd ../afts3
-EXPECTED=YYYY-MM-DD     # the business day whose session you updated, e.g. Tuesday's date
-uv run python /path/to/check_fresh.py "$PARQUET_STORE" "$EXPECTED"
+SESSION=YYYY-MM-DD      # the New York session you updated, e.g. Tuesday's date
+uv run python /path/to/check_fresh.py "$PARQUET_STORE" "$SESSION"
 echo "exit status: $?"
 ```
 
 Left as `YYYY-MM-DD`, the script stops with `DateParseError: Unknown datetime string format,
-unable to parse: YYYY-MM-DD` and exit 1: type the date.
+unable to parse: YYYY-MM-DD` and exit 1: type the date. A Saturday or Sunday is refused (`not
+Monday to Friday`).
 
-**Pass:** `PASS: all instruments end on …`, exit 0. **Fail** (exit 1, `FAIL` and a line per
-instrument): **stop the cycle.** Re-run steps 3 and 4 and check again; a day on which IB sent no
-bar for any instrument (an exchange holiday, a Gateway outage) is not a day to trade on.
+It first prints the date the session's close carries here (`session 2026-12-08: its 17:00 New
+York close is on 2026-12-09 here` on this Mac), then each instrument's last stamp.
+
+**Pass:** `PASS: all instruments reach session …`, exit 0. **Fail** (exit 1, `FAIL` and a line per
+instrument, `last stamp …, expected a date from …`): **stop the cycle.** Re-run steps 3 and 4 and
+check again; a day on which IB sent no bar for any instrument (an exchange holiday, a Gateway
+outage) is not a day to trade on.
 Do not go on to step 5 on a failed check. The hook repeats the check against the clock in step 7;
 this script is the earlier check, before capital and systems.
 
@@ -363,12 +408,13 @@ AFTS3 config (see "Retiring an instrument" below); `uv run --project <afts3_root
 positions …` writing a temporary targets file; checks of that file against pysystemtrade's data
 (the strategy's three instruments exactly, finite numbers, `lower ≤ upper`, each `price_date`
 equal to pysystemtrade's latest adjusted-price date and each `price` to that day's adjusted
-price, the capital passed, the config's SHA-256); the **freshness check**, each `price_date`
-against the expected price date from the clock (see "The hook's freshness check" in step 4); each
-instrument's priced contract; a **copy of the file kept** in the strategy's backtest folder; and
-only then one `bufferedOptimalPositions` per instrument. `max_executions` stays 1. The date and
-price checks compare the file with the store AFTS3 read, so they cannot see a store that is stale
-everywhere; the freshness check can, after the cutoff, as step 4's script did before capital.
+price, the capital passed, the config's SHA-256); the **freshness check**, each instrument's last
+adjusted-price stamp against the expected stamp date from the clock (see "The hook's freshness
+check" in step 4); each instrument's priced contract; a **copy of the file kept** in the
+strategy's backtest folder; and only then one `bufferedOptimalPositions` per instrument.
+`max_executions` stays 1. The date and price checks compare the file with the store AFTS3 read,
+so they cannot see a store that is stale everywhere; the freshness check can, after the cutoff,
+as step 4's script does before capital.
 
 **Any `critical` line from the hook stops the cycle.** Do not go on to step 8 or later until you
 have read it, understood it and fixed it (a critical may also send an email).
@@ -384,9 +430,11 @@ have read it, understood it and fixed it (a critical may also send an email).
   ```
 
   It lists `afts3_commit` (no `-dirty`), `pysystemtrade_commit` (the pin `e70f2c88…`, or the bridge-branch commit you are on), the capital, and per
-  instrument `price_date`, `price`, `optimal`, `lower`, `upper`. The three `price_date`s equal the
-  day you updated. Read the numbers: a position far from what the capital and risk target imply
-  (NG is a 10 000 MMBtu contract) is a reason to stop before step 9, not after.
+  instrument `price_date`, `price`, `optimal`, `lower`, `upper`. The three `price_date`s are the
+  business-day bin of the last stamps: the session you updated, or on this Mac the next business
+  day for a Monday to Thursday session (see "Why the stamps" in step 4). Read the numbers: a
+  position far from what the capital and risk target imply (NG is a 10 000 MMBtu contract) is a
+  reason to stop before step 9, not after.
 
 **On failure:** the hook logs a **critical** line `AFTS3 hook for strategy afts3_trend_carry failed
 (<Error>: <message>); optimal positions written before the failure: none; targets file: …` and
@@ -405,7 +453,8 @@ critical line. Causes:
 | `timed out` | AFTS3 took longer than `timeout_seconds` (default 120): run the command by hand to see why; set `timeout_seconds` in the control config entry if justified. |
 | `timeout_seconds … is not a positive number of seconds` | The `timeout_seconds` of the control config entry is not a finite positive number (`inf`, `0`, text): correct it. Nothing was run. |
 | `price_date_timezone … is not a known time zone`, `price_date_cutoff … is not a 24-hour time 'HH:MM'` or `max_price_age_business_days … is not a whole number of business days` | Correct that key of the control config entry: an IANA time zone name, a quoted `"HH:MM"` (unquoted, `17:00` reads as 1020), a whole number 0 or more (not `1.0`, not `"1"`). Nothing was run. |
-| `prices older than max_price_age_business_days N allows: <code>: price_date … is … before the expected price date …` (the freshness check; it names the cutoff, the time zone and the time it read) | The store does not reach the expected business day for those instruments. Re-run steps 3 and 4 and step 4's script, then step 7. On an exchange holiday (no new bar for any instrument) do not trade: run the next cycle after the next session. After a missed cycle you may set `max_price_age_business_days: 1` for one run, then back to `0`. Never edit the store or a targets file. |
+| `stale prices, older than max_price_age_business_days N allows: <code>: last adjusted-price stamp … is … before the expected stamp date …` (the freshness check; it names the session, the cutoff, the time zone, the stamp zone and the time it read) | The store does not reach the expected session for those instruments. Re-run steps 3 and 4 and step 4's script, then step 7. On an exchange holiday (no new bar for any instrument) do not trade: run the next cycle after the next session. Every last stamp at 23:00 of the session date on this Mac means daily bars only (see "Daily bars only" in step 4): keep the critical and the last rows of the adjusted prices, and ask. After a missed cycle you may set `max_price_age_business_days: 1` for one run, then back to `0`. Never edit the store or a targets file. |
+| a **warning** `max_price_age_business_days 1 accepted prices older than expected: <code> 1 business day, …` (the run went on) | The override is in place: if this was the one run after a missed cycle, set it back to `0` now; if not, set it to `0` and check the store (step 4) before step 9. |
 | `AFTS3 exited with code N: uv run … afts3 pst positions …; last lines of stderr` | Read the stderr: usually the store (NaN last row, instruments ending on different days, `pysystemtrade checkout …` the pin). Fix the cause in the store (steps 3-4) or the checkout. |
 | `AFTS3 could not start` | `uv` or the AFTS3 folder is not reachable from this process (step 2). |
 | `targets file refused: …` (a `price_date` or `price` that differs from pysystemtrade's, wrong instruments, non-finite numbers, `lower > upper`) | The file is stale or the store changed under it: rerun steps 3-4 and 7. |
@@ -724,12 +773,16 @@ first run; write what you saw (never an account id) in the ADR-001 evidence.
 13. **`--timezone` for reconcile** against pysystemtrade's time stamps on this Mac: compare one
     row of the report with the time of a fill you watched.
 14. **The hook's freshness check** closes the gap of a store stale everywhere (a NaN last day for
-    every instrument, or no update), which nothing refused before; it assumes that a session's
-    daily bar is in that day's business-day bin of the adjusted prices once 17:00 New York has
-    passed. On the first runs after the close, check that step 4's script passes with the session's
-    date and that step 7 passes without `max_price_age_business_days` raised. If the hook refuses a
-    store you updated after the close, keep its critical and the last rows of the adjusted prices
-    (step 4), and ask before you change `price_date_cutoff` or `price_date_timezone`.
+    every instrument, or no update), which nothing refused before. It assumes what the code at the
+    pin shows but no run has: that after a session's close the last adjusted-price stamps are the
+    session's hourly bars in this machine's local time (on this Mac, Wednesday about 05:00 for
+    Tuesday's session) or its daily bar at 23:00 of the session date. On the first runs after the
+    close, measure it: note each instrument's last raw adjusted-price stamps
+    (`interactive_diagnostics` → `3` → `32`, the last rows as stored) against the New York session
+    date, and check that step 4's script prints `PASS` for that session and step 7 passes without
+    `max_price_age_business_days` raised. If the hook or the script refuses a store you updated
+    after the close, keep the critical and those last rows, and ask before you change
+    `price_date_cutoff` or `price_date_timezone`.
 
 ## Evidence for ADR-001 (first supervised cycles)
 

@@ -565,8 +565,10 @@ Failures, each with no file written and exit 2 (`error: …`):
   current price. The command refuses rather than guess; no file is written and, in the hook,
   nothing is written to pysystemtrade. Re-run the price updates and check the stamps with
   `interactive_diagnostics` → "View prices". **If every instrument has only NaN prices on the last
-  business day nothing refuses:** the command silently uses the previous business day. Run the
-  freshness check of the daily-cycle runbook (after step 4) before trusting any targets.
+  business day, the AFTS3 command does not refuse:** it silently uses the previous business day.
+  In the daily cycle, the hook's freshness check (daily-cycle step 7) refuses such a store after
+  17:00 New York, and the daily-cycle freshness script (after step 4) is the earlier check: run it
+  before trusting any targets.
 - `pysystemtrade checkout …` about the pin: step 0.
 
 The forecasts are weak for months: with one to two years of history, EWMAC with a 64-day fast span
