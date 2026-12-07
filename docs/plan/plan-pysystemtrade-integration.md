@@ -10,7 +10,7 @@
 
 **Spec:** [`docs/spec/spec-pysystemtrade-integration.md`](../spec/spec-pysystemtrade-integration.md) (accepted 2026-12-04; *S§n* below), from [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md) rev 2 (*I§n*, decisions D1–D13). v3.0 spec: *V§n* (`docs/spec/spec-afts3.md`).
 
-Author: septem9907 (owner), drafted with Claude Code. Date: 2026-12-04. Stage 3 · Build (ANT-SDLC, plan mode play). Branch: `feature/pysystemtrade-integration`. Status: **accepted 2026-12-04** (owner: "Yes, proceed" — the six Owner decisions as recommended, subagent-driven execution; Haiku local commits authorised for M8). **Stage A (M8) complete 2026-12-05** (Tasks 1–7, whole-stage review and one fix wave; gate evidence and open owner decisions in `docs/handover/HANDOVER.md` §0); owner decisions 7–11 settled at the M8 gate (2026-12-05); the owner pushes and opens pull requests. **Stage B (M9) complete 2026-12-05** (Tasks 7b–10, whole-stage review and one fix wave; gate evidence and the owner's open questions in `docs/handover/HANDOVER.md` §0); M9 gate settled 2026-12-06 (owner decisions 12–18). **Stage C (M10) agent tasks complete 2026-12-07** (Tasks 11a, 11, 12, 13 and 14 in the fork, 15, 16 and 17 Step 4, whole-stage review and one fix wave; checkboxes stay unticked, Ruling 28); owner steps next: commit the fork, bootstrap, the first supervised daily cycle, then ADR-001 and the Stage C gate (Task 17 Steps 1–3 and 5). The M10 gate is not claimed; evidence, rulings 30–62 and the owner's next actions are in `docs/handover/HANDOVER.md` §0. **Stage C additions (Tasks 18–22) complete 2026-12-07** (whole-change review, one fix wave; rulings 63–72 in `docs/handover/HANDOVER.md` §0), planned at the owner's request to land before the owner commits the fork; owner steps next. The owner pushes and opens pull requests.
+Author: septem9907 (owner), drafted with Claude Code. Date: 2026-12-04. Stage 3 · Build (ANT-SDLC, plan mode play). Branch: `feature/pysystemtrade-integration`. Status: **accepted 2026-12-04** (owner: "Yes, proceed" — the six Owner decisions as recommended, subagent-driven execution; Haiku local commits authorised for M8). **Stage A (M8) complete 2026-12-05** (Tasks 1–7, whole-stage review and one fix wave; gate evidence and open owner decisions in `docs/handover/HANDOVER.md` §0); owner decisions 7–11 settled at the M8 gate (2026-12-05); the owner pushes and opens pull requests. **Stage B (M9) complete 2026-12-05** (Tasks 7b–10, whole-stage review and one fix wave; gate evidence and the owner's open questions in `docs/handover/HANDOVER.md` §0); M9 gate settled 2026-12-06 (owner decisions 12–18). **Stage C (M10) agent tasks complete 2026-12-07** (Tasks 11a, 11, 12, 13 and 14 in the fork, 15, 16 and 17 Step 4, whole-stage review and one fix wave; checkboxes stay unticked, Ruling 28); owner steps next: commit the fork, bootstrap, the first supervised daily cycle, then ADR-001 and the Stage C gate (Task 17 Steps 1–3 and 5). The M10 gate is not claimed; evidence, rulings 30–62 and the owner's next actions are in `docs/handover/HANDOVER.md` §0. **Stage C additions (Tasks 18–22) complete 2026-12-07** (whole-change review, one fix wave; rulings 63–72 in `docs/handover/HANDOVER.md` §0), planned at the owner's request to land before the owner commits the fork; owner steps next. **Stage C hardening (Tasks 23–28) planned 2026-12-08** at the owner's request while IB is not ready. The owner pushes and opens pull requests.
 
 ## How this plan works (ANT-SDLC)
 
@@ -467,6 +467,57 @@ While the owner steps (Task 13 Step 5, Task 14 Step 1, Task 17 Steps 1–3 and 5
 **Files:** `book/10_3_the_production_loop.py`, `book/10_4_paper_trading_safely.py`, their `.ipynb`, `book/solutions/` twins, `book/glossary.md` if a term is added.
 
 - [ ] **Step 1:** where the notebooks say no check in the hook sees a store stale everywhere, or show the all-NaN last business day as a day nothing refuses, follow Task 18 (the illustration of the hook's checks gains the freshness check with an explicit `now`, timezone and cutoff; the runbook's script stays the earlier check); where they say the order processes are guarded only by the runbook, follow Task 20. Deferred minor (bx): 10.3 Exercise 2's setup no longer shows `mixed_ends`, and 10.4 Exercise 3's `breaks_utc` no longer equals the New York count. Same template, hidden checks, naive answers fail; nbmake on both notebooks and solutions. **Step 2: Commit** `docs(book): 10.3 and 10.4 follow the hook's freshness check and the guarded order processes`.
+
+## Stage C hardening — owner decision of 2026-12-08
+
+The owner committed the bridge (`f2b3bc78` on `feature-afts3-bridge`) and finished MongoDB, but IB is not ready, so the owner asked (in chat, 2026-12-08) for the work that needs no IB: a clean-clone check of the AFTS3 branch and the "Before Stage D" safety items of the whole-change review. The bridge is now committed, so an edit to a committed bridge file makes AFTS3's pin check refuse the checkout (a modified tracked `*.py`, by design) until the owner commits again with the pathspec form; Task 23 therefore runs first, and new fork files are untracked (accepted). Fork changes stay uncommitted for the owner, under the fork rules of Tasks 13–14. Order: 23 beside 24, then 25, 26, 27, 28; one whole-change review, one fix wave, the gate (`-m pysystemtrade` after the owner's commit).
+
+### Task 23: Clean-clone check of the AFTS3 branch
+
+- [ ] **Step 1** (controller, no code): `git clone` the AFTS3 checkout into a scratch folder, switch to `feature/pysystemtrade-integration`, `uv sync`, then every command CI runs and the documented markers: `uv run pytest -q`, `-m regression`, `-m parity`, `AFTS3_PST_ROOT=<fork> uv run pytest -m pysystemtrade -q` (the fork at the owner's commit, before any edit of Tasks 25–27), ruff, black, isort, `uv run pytest --nbmake book book/solutions`. Record the counts in the handover; any failure becomes a task.
+
+### Task 24: Characterisation test — the freshness check's stamp zone against pysystemtrade's IB client (deferred (cf))
+
+**Files:** fork `afts3_bridge/tests/test_stamp_zone_characterisation.py` (new), `AFTS3-PATCHES.md`.
+
+- [ ] **Step 1:** for TZ `Asia/Singapore`, `America/New_York` and `Europe/London` (set with `os.environ["TZ"]` and `time.tzset()`, restored after each test), UTC-aware hourly timestamps in winter and summer: `ibPriceClient._adjust_ib_time_to_local(<any self>, ts)` equals `ts.astimezone(run_system_afts3.stamp_zone()).replace(tzinfo=None)`; a daily bar (no timezone) passes `_adjust_ib_time_to_local` unchanged, and `_ib_timestamp_to_datetime` stamps a midnight daily bar at 23:00 of its date. The test fails if upstream changes how prices are stamped (spec §13 C5: run before any pin move).
+
+### Task 25: Band-age refusal before order generation
+
+**Files:** fork `afts3_bridge/band_age.py` (new), `afts3_bridge/run_guarded.py`, `afts3_bridge/tests/test_band_age.py` (new), `afts3_bridge/tests/test_run_guarded.py`, `AFTS3-PATCHES.md`; AFTS3 `docs/spec/spec-pysystemtrade-integration.md` (§6.7), `docs/runbooks/pst-daily-cycle.md` (step 9).
+
+**Interfaces:**
+- `afts3_strategies(data) -> dict[str, dict]`: the strategies whose `run_systems` entry (pysystemtrade's process configuration, private control config included) names `afts3_bridge.run_system_afts3.runSystemAFTS3`, with their entries.
+- `stale_band_problem(data, now: datetime.datetime) -> str | None`: for each such strategy, every instrument of its AFTS3 config must hold a buffered optimal position whose `date` (naive, machine-local, as the hook writes it) is at or after the cutoff instant of the expected session (`targets.expected_session_date(now, timezone, cutoff)` at `cutoff` in `timezone`, the strategy entry's `price_date_timezone` and `price_date_cutoff`, defaults as the hook's), read in the stamp zone; a reason naming the strategy, instrument, band date and cutoff, else `None`.
+- `run_guarded.main`: for `update_strategy_orders` and `run_strategy_order_generator`, after the paper guard passes and before the process resolves, a problem prints `FAIL: …`, exits 1 and runs nothing; `run_stack_handler` is unaffected.
+- Why: a refused step 7 writes no band, and step 9 would then trade the previous day's bands.
+
+- [ ] **Step 1: Failing tests:** fresh bands pass; a band written before the cutoff is refused; an instrument of the config without a band is refused; a strategy that is not the AFTS3 hook is ignored; a weekend or a pre-cutoff run accepts the previous session's bands; the stack handler is not checked; the order is guard → band age → process. **Step 2–4:** FAIL, implement, PASS; upstream's suite unchanged. **Step 5: Docs:** spec §6.7, runbook step 9, `AFTS3-PATCHES.md`.
+
+### Task 26: One stamp zone for the price update and the hook (deferred (ch))
+
+**Files:** fork `afts3_bridge/stamp_zone.py` (new) or `afts3_bridge/targets.py`, `afts3_bridge/run_system_afts3.py`, `afts3_bridge/run_guarded.py`, their tests, `afts3_bridge/examples/private_config.yaml.example`, `AFTS3-PATCHES.md`; AFTS3 spec §6.6 step 5 and §6.7, `docs/runbooks/pst-daily-cycle.md` (steps 3 and 7, the checklist), `docs/runbooks/pst-bootstrap.md` (1.3, step 3).
+
+**Interfaces:**
+- Private config key `price_stamp_timezone` (an IANA name; required, no default): the zone every pysystemtrade process on this machine stamps prices in.
+- `stamp_zone_problem(configured, local_zone, instants) -> str | None`: refused when the key is missing or unknown, or when its UTC offset differs from the process's local zone (`stamp_zone()`) at any of the given instants.
+- The hook checks it with its freshness config (before AFTS3 runs, at `now`) and again at each last price stamp; `run_guarded` checks it before every process; `GUARDED_PROCESSES` gains `update_historical_prices` (the process that writes the stamps), so the daily cycle's step 3 runs guarded. The bootstrap's seeding (`seed_price_data_from_IB(instrument_code)`, an argument, no entry point) keeps a runbook check of the shell's zone.
+- Why: a price update and a hook run in different zones (launchd, cron, travel) pass a stale store silently in the westward direction.
+
+- [ ] **Step 1: Failing tests** (missing, unknown, matching, an offset differing now, an offset differing only at a stamp's date across daylight saving, the hook refusing before AFTS3 runs, `run_guarded` refusing every process, `update_historical_prices` resolving at the pin). **Step 2–4.** **Step 5: Docs.**
+
+### Task 27: Periodic paper-account guard inside the stack handler
+
+**Files:** fork `afts3_bridge/guarded_stack_handler.py` (new; derived from `sysproduction/run_stack_handler.py`, NFR-I08 notice), `afts3_bridge/run_guarded.py` (`run_stack_handler` → the bridge's function), tests, `afts3_bridge/examples/private_control_config.yaml.example` (the method's frequency), `AFTS3-PATCHES.md`; AFTS3 spec §6.7, `docs/runbooks/pst-daily-cycle.md` (steps 10–11, the checklist).
+
+- [ ] **Step 1: Measure at the pin** how `syscontrol.run_process.processToRun` treats a timer method that raises, and process-control PAUSE and STOP, and choose the stop under which, once the guard refuses, no further broker order and no cancellation goes through the refused session (preference: PAUSE, set before the next method runs); report the evidence.
+- [ ] **Step 2: Failing tests** with fakes: the stack handler's timer list equals pysystemtrade's at the pin plus the guard method (an upstream change is noticed); the guard runs on the handler's own `dataBlob`, the connection it trades through; a refusal logs critical and stops sending (the next `create_broker_orders_from_contract_orders` does not run); a pass changes nothing. **Step 3–4.** **Step 5: Docs:** spec §6.7 (the residual "the guard runs once at start" becomes "every N minutes"), runbook steps 10–11 (what a refusal looks like and how to resume), `AFTS3-PATCHES.md`.
+
+### Task 28: Book, owner's manual and handover follow
+
+**Files:** `book/10_3_the_production_loop.py`, `book/10_4_paper_trading_safely.py` (+ `.ipynb`, solutions), the owner's manual (Claude Doc), `docs/handover/HANDOVER.md`.
+
+- [ ] **Step 1:** the notebooks and the manual follow Tasks 25–27 (band-age refusal, `price_stamp_timezone`, the periodic guard; guarded `update_historical_prices`); nbmake on both notebooks; the handover lists what the owner commits next.
 
 ---
 
