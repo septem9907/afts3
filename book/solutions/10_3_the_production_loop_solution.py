@@ -272,17 +272,19 @@ print("a file made from another config:", refusals(doc, sha=hashlib.sha256(CONFI
 
 # %%
 STORE_MIXED = ROOT / "store_mixed"
-mixed_ends = {CODES[0]: COMMON_END, CODES[1]: COMMON_END - pd.offsets.BDay(5), CODES[2]: COMMON_END - pd.offsets.BDay(1)}
-for code, end in mixed_ends.items():
-    write_store(CutRepository(local, end), [code], STORE_MIXED, currencies=[])
-mixed_latest = {code: latest_adjusted(STORE_MIXED, code) for code in CODES}
+# each instrument's last day in the store, and the date in the file, are drawn (business days before the common last date), not typed: find them by running code
+_rng = np.random.default_rng(16)
+_store_lag, _file_lag = _rng.integers(0, 7, size=3), _rng.integers(0, 7, size=3)
+for code, lag in zip(CODES, _store_lag):
+    write_store(CutRepository(local, COMMON_END - pd.offsets.BDay(int(lag))), [code], STORE_MIXED, currencies=[])
 stale_doc = copy.deepcopy(doc)
-for code, file_date in {CODES[0]: "2022-09-08", CODES[1]: "2022-09-09", CODES[2]: "2022-09-08"}.items():
-    stale_doc["instruments"][code]["price_date"] = file_date
-    stale_doc["instruments"][code]["price"] = mixed_latest[code][1]
+for code, lag in zip(CODES, _file_lag):
+    stale_doc["instruments"][code]["price_date"] = (COMMON_END - pd.offsets.BDay(int(lag))).date().isoformat()
+    stale_doc["instruments"][code]["price"] = latest_adjusted(STORE_MIXED, code)[1]
 print("price_date in the file:", {code: entry["price_date"] for code, entry in stale_doc["instruments"].items()})
 
 # %%
+mixed_latest = {code: latest_adjusted(STORE_MIXED, code) for code in CODES}
 refused = sorted(c for c in CODES if stale_doc["instruments"][c]["price_date"] != mixed_latest[c][0].date().isoformat())
 days_off = []
 for c in refused:

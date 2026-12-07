@@ -375,13 +375,13 @@ _checks.check_close(worst_gap, float(_g.max()), "worst_gap")
 # pysystemtrade's stamps carry no zone. In set 1 the stamps are New York clock times, which is what we declared. Suppose someone ran `reconcile` for set 1 and declared the stamps to be in **UTC** instead (`tz=ZoneInfo("UTC")`): the files' instants are then compared with the stamps as if both were on the UTC clock.
 #
 # 1. Set `n_flipped` to the number of rows of set 1 whose **status** changes between the two declarations.
-# 2. Set `breaks_utc` to the number of rows labelled `break` under the UTC declaration.
+# 2. Set `counts_utc` to a dict `{"break": ..., "pending": ..., "inside": ...}` with the number of rows of set 1 that carry each status under the UTC declaration.
 
 # %%
 by_utc = reconcile(docs, raw, tz=UTC_ZONE)
 n_flipped = int((by_utc["status"].to_numpy() != frame1["status"].to_numpy()).sum())
-breaks_utc = int((by_utc["status"] == "break").sum())
-print("flipped:", n_flipped, "| breaks under UTC:", breaks_utc, "| breaks under New York:", int((frame1["status"] == "break").sum()))
+counts_utc = {s: int((by_utc["status"] == s).sum()) for s in ("break", "pending", "inside")}
+print("flipped:", n_flipped, "| counts under UTC:", counts_utc, "| counts under New York:", frame1["status"].value_counts().to_dict())
 print(pd.DataFrame({"New York": frame1["status"], "UTC": by_utc["status"]}).assign(instrument=frame1["instrument"], created=frame1["created_utc"]))
 
 # %%
@@ -389,7 +389,11 @@ print(pd.DataFrame({"New York": frame1["status"], "UTC": by_utc["status"]}).assi
 _utc = reconcile(docs, raw, tz=UTC_ZONE)
 _flips = int((_utc["status"].to_numpy() != frame1["status"].to_numpy()).sum())
 _checks.check_close(n_flipped, _flips, "n_flipped")
-_checks.check_close(breaks_utc, int((_utc["status"] == "break").sum()), "breaks_utc")
+_checks.check_true(
+    None if counts_utc is None else {k: int(v) for k, v in dict(counts_utc).items()} == {s: int((_utc["status"] == s).sum()) for s in ("break", "pending", "inside")},
+    "counts_utc",
+    "re-label the rows under the other declaration and count each status",
+)
 
 # %% [markdown]
 # **Answer.** Under the UTC declaration the file instants are read on a different clock, so a fill of the file's own evening is no longer 'after' it, and several rows change status (the printout lists them) while the number of breaks happens to be the same. A count of breaks would have said nothing had changed.
@@ -447,7 +451,7 @@ scenarios = {
 }
 for name, args in scenarios.items():
     problems = illustration_hook_problems(*args)
-    print(f"{name:55s} -> {problems if problems else 'nothing to refuse: the cycle goes on'}")
+    print(f"{name:55s} -> {problems if problems else 'these comparisons refuse nothing'}")
 
 # %%
 NEW_DAY = pd.Timestamp("2022-09-12")

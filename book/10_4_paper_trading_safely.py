@@ -190,7 +190,7 @@ def tidy(text: str) -> str:
 #
 # ### 1. The paper-account guard, as a pure function (an illustration)
 #
-# What the bridge does, from its source (`afts3_bridge/paper_guard.py`) and the runbook: it asks the **Gateway session itself** which accounts it manages, and refuses unless every one of them is a paper account and the account named in pysystemtrade's private config is among them. The rule that says "paper" is a constant, `PAPER_ACCOUNT_PREFIXES`, **an empty tuple until the owner confirms the id form** (the runbook's section on confirming the rule). The runbook runs the guard by hand first, the hook runs it again as its first step, and the runbook runs it once more just before the stack handler, because the Gateway session may have changed in between. The reasons, in the order the bridge tests them: the rule is malformed; no `broker_account` is configured; the session reports no accounts; the configured account is not among the session's; the rule is empty (unconfirmed); an account does not match the rule.
+# What the bridge does, from its source (`afts3_bridge/paper_guard.py`) and the runbook: it asks the **Gateway session itself** which accounts it manages, and refuses unless every one of them is a paper account and the account named in pysystemtrade's private config is among them. The rule that says "paper" is a constant, `PAPER_ACCOUNT_PREFIXES`, **an empty tuple until the owner confirms the id form** (the runbook's section on confirming the rule). The runbook runs the guard by hand first and the hook runs it again as its first step. The three processes that create or send orders (`update_strategy_orders`, `run_strategy_order_generator` and `run_stack_handler`) are started through the fork's guarded entry point, `python -m afts3_bridge.run_guarded <process>`: it runs the guard on a data connection of its own, closes that connection (which releases the broker client number), then runs the process in the *same* Python process, so the process reads the same private configuration as the guard did. A refusal prints `FAIL: ...`, exits with status one and starts nothing. **What it leaves open:** the guard runs once, when the process starts, so a Gateway restart or a re-login while the stack handler runs is not seen; the runbook repeats its first check after any restart. The reasons, in the order the bridge tests them: the rule is malformed; no `broker_account` is configured; the session reports no accounts; the configured account is not among the session's; the rule is empty (unconfirmed); an account does not match the rule.
 #
 # The function below re-implements that order **for illustration only**. It is not the bridge's code and it is not imported from it. The ids are invented (`sim-1001`, `live-9001`): they do not have the form of any broker's ids, and the rule `("sim-",)` is a made-up example. **The real rule is unconfirmed**: the expected form is to be confirmed by the owner with the Gateway logged in to the paper account, and until then the real guard refuses every account.
 
@@ -525,18 +525,22 @@ _checks.check_close(worst_gap, float(_g.max()), "worst_gap")
 # pysystemtrade's stamps carry no zone. In set 1 the stamps are New York clock times, which is what we declared. Suppose someone ran `reconcile` for set 1 and declared the stamps to be in **UTC** instead (`tz=ZoneInfo("UTC")`): the files' instants are then compared with the stamps as if both were on the UTC clock.
 #
 # 1. Set `n_flipped` to the number of rows of set 1 whose **status** changes between the two declarations.
-# 2. Set `breaks_utc` to the number of rows labelled `break` under the UTC declaration.
+# 2. Set `counts_utc` to a dict `{"break": ..., "pending": ..., "inside": ...}` with the number of rows of set 1 that carry each status under the UTC declaration.
 
 # %%
 n_flipped = None  # TODO: rows whose status differs between tz=New York and tz=UTC
-breaks_utc = None  # TODO: rows labelled break under tz=UTC
+counts_utc = None  # TODO: {"break": n, "pending": n, "inside": n} under tz=UTC
 
 # %%
 # hidden reference by another route: re-label with the other zone and compare row by row
 _utc = reconcile(docs, raw, tz=UTC_ZONE)
 _flips = int((_utc["status"].to_numpy() != frame1["status"].to_numpy()).sum())
 _checks.check_close(n_flipped, _flips, "n_flipped")
-_checks.check_close(breaks_utc, int((_utc["status"] == "break").sum()), "breaks_utc")
+_checks.check_true(
+    None if counts_utc is None else {k: int(v) for k, v in dict(counts_utc).items()} == {s: int((_utc["status"] == s).sum()) for s in ("break", "pending", "inside")},
+    "counts_utc",
+    "re-label the rows under the other declaration and count each status",
+)
 
 # %% [markdown]
 # ### 5. Failure modes: what is refused, and what is not
@@ -555,7 +559,7 @@ except ValueError as exc:
     print("latest_targets refuses:", exc)
 
 # %% [markdown]
-# **What is measured.** The refusal names every instrument and its last date. This is the AFTS3 half of the stale-price stop. The other half is in the hook inside pysystemtrade: before any position is written it compares each instrument's `price_date` in the targets file with the date of pysystemtrade's own latest daily adjusted price and refuses a difference, and also refuses a price that is not pysystemtrade's adjusted price on that day, a `config_sha256` that is not the digest of the config file it read, a missing or an extra instrument, a non-finite number, a capital that is not the one it passed, and (before it runs AFTS3, after the paper-account guard, the capital, the timeout and the config read) an instrument for which pysystemtrade still holds a band but which the config no longer lists; everything that can fail is checked before the **first** write. The function below is an illustration of those comparisons (not the bridge's code), on made-up files.
+# **What is measured.** The refusal names every instrument and its last date. This is the AFTS3 half of the stale-price stop. The other half is in the hook inside pysystemtrade: before any position is written it compares each instrument's `price_date` in the targets file with the date of pysystemtrade's own latest daily adjusted price and refuses a difference, and also refuses a price that is not pysystemtrade's adjusted price on that day, a `config_sha256` that is not the digest of the config file it read, a missing or an extra instrument, a non-finite number, a capital that is not the one it passed, and (before it runs AFTS3, after the paper-account guard, the capital, the timeout and the config read) an instrument for which pysystemtrade still holds a band but which the config no longer lists; everything that can fail is checked before the **first** write. These are all comparisons of the file with the store AFTS3 read. After them the hook makes one more check, against the clock (5b). The function below is an illustration of the comparisons with the store (not the bridge's code), on made-up files.
 
 # %%
 def illustration_hook_problems(file, config_codes, pst_latest, held_by_pst, file_sha, config_sha) -> list:
@@ -603,18 +607,18 @@ scenarios = {
 }
 for name, args in scenarios.items():
     problems = illustration_hook_problems(*args)
-    print(f"{name:55s} -> {problems if problems else 'nothing to refuse: the cycle goes on'}")
+    print(f"{name:55s} -> {problems if problems else 'these comparisons refuse nothing'}")
 
 # %% [markdown]
-# **Read the output, row by row.** The second row is the stale-file stop: a file whose date is not pysystemtrade's latest is refused. The third is a file with the right date whose price is not the adjusted price pysystemtrade holds for that day (a late revision, or a store that changed under the file). The fourth is a file whose `config_sha256` is not the digest of the config file the hook read, so it was not computed from this config. The fifth is refused because the file names an instrument the config no longer lists. The sixth is the one to read slowly: the config and the file agree, but pysystemtrade still holds an optimal-position entry for GAS_US, and its order generator trades every instrument with an entry for the strategy, however old (`get_optimal_positions` in `sysexecution/strategies/classic_buffered_positions.py`, read at the pinned commit). The hook therefore refuses **before it writes anything**; the runbook's section "Retiring an instrument" is the owner's procedure (close the position while the instrument is still in the config, then take it out of the config and retire the entry by hand in one sitting; it says why there is no menu for it, and why no cycle may run in between), and the alternative is to put the instrument back in the config. The seventh row, with the entry retired first, passes. Only the last row is a day nothing refuses:
+# **Read the output, row by row.** The second row is the stale-file stop: a file whose date is not pysystemtrade's latest is refused. The third is a file with the right date whose price is not the adjusted price pysystemtrade holds for that day (a late revision, or a store that changed under the file). The fourth is a file whose `config_sha256` is not the digest of the config file the hook read, so it was not computed from this config. The fifth is refused because the file names an instrument the config no longer lists. The sixth is the one to read slowly: the config and the file agree, but pysystemtrade still holds an optimal-position entry for GAS_US, and its order generator trades every instrument with an entry for the strategy, however old (`get_optimal_positions` in `sysexecution/strategies/classic_buffered_positions.py`, read at the pinned commit). The hook therefore refuses **before it writes anything**; the runbook's section "Retiring an instrument" is the owner's procedure (close the position while the instrument is still in the config, then take it out of the config and retire the entry by hand in one sitting; it says why there is no menu for it, and why no cycle may run in between), and the alternative is to put the instrument back in the config. The seventh row, with the entry retired first, passes these comparisons. Only the last row is a day that **none of them** refuses:
 #
-# - *Nothing was updated anywhere* (last row). The file and pysystemtrade agree with each other, so no check sees that both are a day old. This is the case the stale-data check of 09.3 and the runbook's freshness check (a short script the owner runs after the price steps, before anything else) are for: *you* compare each instrument's newest row with the day you want.
+# - *Nothing was updated anywhere* (last row). The file and pysystemtrade agree with each other, so no comparison with the store sees that both are a day old. This is the case the stale-data check of 09.3, the runbook's freshness check (a short script the owner runs after the price steps, before anything else, with the New York session typed in) and the hook's own freshness check against the clock are for. Section 5b writes the hook's check out and runs it.
 # - What `afts3 pst reconcile` adds is a different report: a position the strategy holds in an instrument that **no targets file names** appears in a footer, which we see in 5c.
 
 # %% [markdown]
 # #### 5b. A last business day with only missing prices
 #
-# The runbook (its section on what a NaN last day does) says a NaN last day for one instrument is refused and a NaN last day for every instrument is not. Three versions are possible, and they behave differently. We build each by adding one business day to a store that ends on its common last date (the day is printed below).
+# The runbook (its section on what a NaN last day does) says a NaN last day for one instrument is refused by the AFTS3 command, and a NaN last day for every instrument is not refused by it or by the hook's comparisons with the store; the hook's **freshness check** refuses it after the cutoff. Three versions are possible, and they behave differently. We build each by adding one business day to a store that ends on its common last date (the day is printed below).
 #
 # - **A.** GAS_US has a NaN adjusted price on the new day while the other two have a price.
 # - **B.** All three have an adjusted price on the new day, but GAS_US has a NaN *current* price (the price of the contract held, which the position sizing divides by).
@@ -660,7 +664,7 @@ for name, folder in (("A: one instrument NaN on the new day", version_a), ("B: o
     print(f"{name}\n   {outcome(folder)}\n")
 
 # %% [markdown]
-# **What is measured.** A and B are refused, by different tests and with the instrument named: in A the last finite prices fall on different days; in B the position cannot be sized because a current price is missing. In **C nothing is refused**: the NaN-only day is simply not a priced day, so the latest day with a price, the same for all three, is the one the targets are made for. The file records the `price_date` it used, and the hook compares it with pysystemtrade's latest finite adjusted price, which is the same earlier day, so the date check agrees, and the price check passes too, because the file's price is the price on that earlier day. The remedy is the runbook's freshness check, run by the owner after the price steps: if an instrument's last price is not the day you expect, re-run the price steps and do not go on until every instrument has the day you wanted. The next cell shows what the file itself says.
+# **What is measured.** A and B are refused, by different tests and with the instrument named: in A the last finite prices fall on different days; in B the position cannot be sized because a current price is missing. In **C neither AFTS3 nor the comparisons of 5a refuse anything**: the NaN-only day is simply not a priced day, so the latest day with a price, the same for all three, is the one the targets are made for. The file records the `price_date` it used, and the hook compares it with pysystemtrade's latest finite adjusted price, which is the same earlier day, so the date check agrees, and the price check passes too, because the file's price is the price on that earlier day. What does see it is the clock: the hook's freshness check, and the runbook's script before it. If an instrument's last price is not the day you expect, re-run the price steps and do not go on until every instrument has the day you wanted. The next cell shows what the file itself says.
 
 # %%
 found_c = latest_targets(CONFIG, PstParquetRepository(version_c))
@@ -668,7 +672,41 @@ print("price_date in each instrument's target:", {c: str(t.price_date.date()) fo
 print("last row of the store, by instrument:", {c: str(PstParquetRepository(version_c).daily_prices(c).index[-1].date()) for c in CODES})
 
 # %% [markdown]
-# **Read the output.** The store's last row is the new day, and the targets are for the day before. The mismatch is visible in the file's `price_date` and nowhere else. The same NaN problem is NOTE-030 in the backtest engine (not in `latest_targets`): with costs on, an AFTS3 backtest on a store whose last *current* price is NaN raises an error naming the instrument instead of silently dropping it (the bug log has the full account). A cycle's checks are only as good as the person reading the dates.
+# **Read the output.** The store's last row is the new day, and the targets are for the day before. The mismatch is visible in the file's `price_date`, and the next cell shows the check that acts on it. The same NaN problem is NOTE-030 in the backtest engine (not in `latest_targets`): with costs on, an AFTS3 backtest on a store whose last *current* price is NaN raises an error naming the instrument instead of silently dropping it (the bug log has the full account).
+#
+# #### The hook's freshness check on version C (an illustration)
+#
+# The hook's last check before it writes (the fork's `expected_session_date`, `expected_stamp_date` and `check_price_stamps_fresh` in `afts3_bridge/targets.py`; the function below is an illustration written for this book, not that code) takes, per instrument, the calendar date of the last finite adjusted-price **stamp** as stored, and compares it with an **expected stamp date** from the clock. The expected session is the last Monday-to-Friday day whose 17:00 New York cutoff has passed (`price_date_timezone`, `price_date_cutoff`; no holiday calendar); the expected stamp date is the date of that cutoff on the machine's clock (pysystemtrade stamps Interactive Brokers' hourly bars in local time, so east of New York the afternoon bars of a session carry the next date). The hook refuses when `numpy.busday_count(last stamp date, expected stamp date)` is above `max_price_age_business_days` (default 0; a later stamp passes). The cell gives the clock and the machine's zone explicitly, and uses version C's stamps: its adjusted-price files end on the new day with NaN, so the last *finite* stamp is the day before.
+
+# %%
+def illustration_stamp_age(last_stamp, now, stamp_zone, timezone="America/New_York", cutoff="17:00") -> tuple:
+    """(expected session, expected stamp date, age in business days) at `now`; an illustration of the hook's rule."""
+    local = now.tz_convert(timezone)
+    session = pd.Timestamp(local.date())
+    if local.dayofweek >= 5 or local.strftime("%H:%M") < cutoff:
+        session -= pd.offsets.BDay(1)  # the last Monday-to-Friday day before
+    expected = pd.Timestamp(f"{session.date()} {cutoff}", tz=timezone).tz_convert(stamp_zone).date()
+    return session.date(), expected, int(np.busday_count(last_stamp.date(), expected))
+
+
+finite_stamp = {}
+for code in CODES:
+    adjusted_c = pd.read_parquet(version_c / "futures_adjusted_prices" / f"{code}.parquet")["price"].astype(float)
+    finite_stamp[code] = adjusted_c[np.isfinite(adjusted_c.to_numpy())].index.max()
+print("the last finite stamp of version C, by instrument:", {c: str(s.date()) for c, s in finite_stamp.items()})
+clocks = {
+    "Monday 10:00 New York (before the cutoff)": pd.Timestamp("2022-09-12 10:00", tz="America/New_York"),
+    "Monday 18:00 New York (after the cutoff)": pd.Timestamp("2022-09-12 18:00", tz="America/New_York"),
+}
+for name, now in clocks.items():
+    results = {c: illustration_stamp_age(s, now, "America/New_York") for c, s in finite_stamp.items()}
+    ages = {c: r[2] for c, r in results.items()}
+    session, expected, _ = next(iter(results.values()))
+    verdict = "refused, nothing written" if max(ages.values()) > 0 else "passes"
+    print(f"{name}: expected session {session}, expected stamp date {expected}, ages in business days {ages} -> {verdict}")
+
+# %% [markdown]
+# **What is measured.** Before Monday's cutoff the expected session is still Friday's, and version C's last finite stamp is Friday's, so the check passes: nothing is wrong *yet*. After the cutoff the expected session is Monday's, the age of every instrument is one business day (the printed ages), and the hook refuses, with nothing written; the runbook's override, `max_price_age_business_days` of one for a single run, would let it through with a warning. So the day that nothing refused before the hook had this check is now refused, after the cutoff. **What it does not see:** it compares dates only, so a session cut short, or a run in the middle of the session, passes; there is no holiday calendar (on an exchange holiday it refuses until the next session's bar arrives); and a machine 7 to 8 hours ahead of New York refuses even a fresh store, which fails loudly. A person reading the dates is still part of the check.
 
 # %% [markdown]
 # #### 5c. A wrong strategy name, the first cycle, a mixed folder and an instrument nobody names
@@ -886,7 +924,7 @@ display(pd.concat({"vol ratio": vol_ratio, "forecast gap": forecast_gap}, axis=1
 # - **Paper first, and for long enough to have seen the failures.** The runbook's first cycles are run by hand and watched by the owner, step by step. Stage D of the integration plan (weeks of paper trading, after the supervised cycles) comes after that. Nothing in the book is a signal that the next step is real money.
 # - **Reconcile every day, and read the whole table.** A count of `break` alone is not the day's result: look at pending, the rows with no record, the gap in contracts and the footer.
 # - **A refusal is the system working.** The guard that refuses every account until the id form is confirmed, the hook that writes nothing when a date is stale, and the report that exits with an error for a mistyped name are all the same kind of thing: a stop with a reason. Never edit or bypass one to make a cycle pass.
-# - **Know what is not covered.** A day on which every price is missing and a store that is stale everywhere are not refused by any check (the runbook's freshness check, a script the owner runs after the price steps, is the control); a person reading the evidence is the check. An instrument dropped from the config is refused by the hook, and the runbook's section "Retiring an instrument" is the way to do it.
+# - **Know what is not covered.** A day on which every price is missing, and a store that is stale everywhere, pass AFTS3 and the comparisons of the file with the store; they are refused by the hook's freshness check against the clock (after the 17:00 New York cutoff) and by the runbook's script before it. Both compare dates only: a session cut short, or a run during the session, passes, and there is no holiday calendar. A person reading the evidence is still the check. An instrument dropped from the config is refused by the hook, and the runbook's section "Retiring an instrument" is the way to do it.
 # - **A paper account is a simulation.** It tests whether orders are created, sent, filled and recorded. Its results over weeks are too short to say whether a strategy has an edge (the standard errors above), and a simulated fill is not evidence of what a real fill would cost.
 #
 # The book ends here. It was written to teach how a systematic trading strategy is built, measured and operated, in the order a careful person would learn it. It gives no recommendation. Whether to trade real money is a decision for the person whose money it is, with advice from someone licensed to give it if needed.
@@ -898,7 +936,7 @@ display(pd.concat({"vol ratio": vol_ratio, "forecast gap": forecast_gap}, axis=1
 # - **Declaring the wrong zone.** The stamps are naive local times of the machine that ran pysystemtrade. A wrong zone moves every file's instant and can change several rows, in both directions, even when the count of breaks stays the same.
 # - **Reading `pending` as fine at the end of the day.** An order is expected; if it is still pending after the clean-up, it was not created or not filled.
 # - **Believing a guard from a guess.** The expected paper-account id form is not confirmed until the owner has checked it with the Gateway; an example in a notebook is an example. Account ids stay out of files, issues and commits.
-# - **Treating a NaN-only day as a refusal.** Only some versions are refused. A day on which every instrument is missing looks to the checks like a day that has not happened yet.
+# - **Treating a NaN-only day as a refusal by AFTS3.** Only some versions are refused by the checks that compare the file with the store. A day on which every instrument is missing looks to those checks like a day that has not happened yet; only the freshness check against the clock refuses it, and only after the cutoff.
 # - **Reading "no record" as "nothing to check".** pysystemtrade reads no record as a position of 0 and trades from it; `reconcile` does the same. An unrecorded row whose band excludes 0 is an order that has not filled, and an unrecorded row for an instrument you know has traded points to a wrong strategy name or instrument code.
 # - **Dropping an instrument from the config of a running strategy.** The hook refuses to run while pysystemtrade holds a band for it, and nothing in pysystemtrade removes the band for you: follow "Retiring an instrument" in the runbook (close the position while the instrument is still in the config, then take it out of the config and retire the entry together), or put the instrument back.
 # - **Comparing a paper year with a decades-long backtest.** Same code, different windows: the long-run vol and the slow rules mean something else on a short history.
@@ -911,7 +949,7 @@ display(pd.concat({"vol ratio": vol_ratio, "forecast gap": forecast_gap}, axis=1
 # - **Reconciliation** labels each targets file and instrument as `inside`, `break` or `pending`. A row is tested against its band; for an older file an outside position is a break; for the newest file it is a break only when a position newer than the file exists, otherwise pending. No record is a position of 0, as pysystemtrade reads it: such rows are tested like the others, marked `recorded` False and counted as `no record`.
 # - The comparison is of **instants**: pysystemtrade's naive local stamps against the file's UTC instant, in the zone you declare; a wrong zone changes statuses.
 # - A count line with few breaks can hide rows that are outside their band as `pending`, some of them with no record at all; read the **gap** and the whole table.
-# - **Refused, nothing written**: a store whose instruments end on different days, a missing current price, a stale or mismatched targets file, a wrong strategy name, a mixed folder, an instrument dropped from the config while pysystemtrade still holds its band (the hook refuses before it writes anything), a price that is not pysystemtrade's, a targets file made from another config. **Not refused**: a day on which every price is missing and a store stale everywhere (the runbook's freshness check is the control); a position held in an instrument no file names is only reported, in the footer of `reconcile`.
+# - **Refused, nothing written**: a store whose instruments end on different days, a missing current price, a stale or mismatched targets file, a store older than the clock allows, a wrong strategy name, a mixed folder, an instrument dropped from the config while pysystemtrade still holds its band (the hook refuses before it writes anything), a price that is not pysystemtrade's, a targets file made from another config. **Not refused**: a session cut short or a run during the session (the check compares dates only); a position held in an instrument no file names is only reported, in the footer of `reconcile`.
 # - With one to two years of history the **long-run volatility** is an average over the history there is and the **slowest trend rule** has not settled; positions differ from the full-history ones, and a Sharpe ratio over so short a sample has a standard error larger than the assumed ratios of the printed table.
 # - Paper before real money; reconcile every day; nothing here is advice.
 #
