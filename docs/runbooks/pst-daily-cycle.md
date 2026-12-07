@@ -15,7 +15,8 @@ copy them into a file, an issue or a commit.
 
 Checks that the IB Gateway session belongs to a paper account before anything writes optimal
 positions or starts an order process (FR-I12, spec §6.7). The `run_systems` hook runs the same
-guard again as its first step.
+guard again as its first step, and steps 9 and 10 start the order processes through
+`afts3_bridge.run_guarded`, which runs it again in the process itself.
 
 Needs: IB Gateway running and logged in to the paper account, MongoDB running (pysystemtrade
 takes the IB client id from it), `broker_account` set in pysystemtrade's private config.
@@ -483,11 +484,11 @@ of step 7. Then `Return` out of the menu.
 
 ## Step 9: create the instrument orders (owner)
 
-**First, set the brakes you want, then run the guard, then create the orders.** Overrides and
-position limits act **only when the order generator runs** (`strategy_order_handling.py:85-90,
-113-196`): set them *before* this step. They do nothing to orders that are already on the stack;
-the stack handler checks only instrument locks and trade limits
-(`create_broker_orders_from_contract_orders.py:103,137`).
+**First, set the brakes you want, then create the orders through the guarded entry point.**
+Overrides and position limits act **only when the order generator runs**
+(`strategy_order_handling.py:85-90, 113-196`): set them *before* this step. They do nothing to
+orders that are already on the stack; the stack handler checks only instrument locks and trade
+limits (`create_broker_orders_from_contract_orders.py:103,137`).
 
 Brakes, in `.venv/bin/python -m sysproduction.interactive_controls` (Return exits each level):
 
@@ -502,16 +503,25 @@ Brakes, in `.venv/bin/python -m sysproduction.interactive_controls` (Return exit
 - a manual instrument lock (`interactive_order_stack` → `3` → `33`) is **not** a brake: the
   handler clears every lock that has no position break (`checks.py:54-66`).
 
-Run the guard (step 1 commands): **Pass** is required, otherwise stop. Then:
+Then create the orders. The bridge's guarded entry point runs the paper-account guard (step 1's
+check) in this Python process first and starts pysystemtrade's `update_strategy_orders` only on a
+pass:
 
 ```bash
-.venv/bin/python -m sysproduction.update_strategy_orders
+.venv/bin/python -m afts3_bridge.run_guarded update_strategy_orders
 ```
 
-Same prompt as step 7 (`Which strategy?`, `0: afts3_trend_carry`, `1: ALL`, `Your choice? <RETURN
-for ALL>`): type `0`. The order generator `orderGeneratorForBufferedPositions` compares each
-instrument's actual position with its band and places **instrument-level orders on the stack**
-(MongoDB) to trade into the band, subject to the overrides and position limits above
+**Pass:** the line `PASS: the Gateway session is on paper accounts only; starting
+update_strategy_orders`, then pysystemtrade's prompt. **Fail:** a line `FAIL: ...` with one of
+step 1's reasons, exit status 1, nothing started and no order created: stop the cycle, as in
+step 1. `--help`, a mistyped option or a mistyped process name also exit 1 and start nothing.
+Never start `sysproduction.update_strategy_orders` directly: it has no guard of its own.
+
+After the PASS line comes the same prompt as step 7 (`Which strategy?`, `0: afts3_trend_carry`,
+`1: ALL`, `Your choice? <RETURN for ALL>`): type `0`. The order generator
+`orderGeneratorForBufferedPositions` compares each instrument's actual position with its band and
+places **instrument-level orders on the stack** (MongoDB) to trade into the band, subject to the
+overrides and position limits above
 (`sysexecution/strategies/classic_buffered_positions.py:37-196`). **Nothing goes to IB yet**: the
 stack handler (step 10) turns them into contract orders and sends them. The generator trades to
 the nearer edge of the band, not to the optimal position: with a band wholly above 0 the order is
@@ -542,25 +552,25 @@ stop.** The brakes above do not remove it. Do one of these before anything else:
 
 ## Step 10: the stack handler, in market hours (owner, IB; orders are sent here)
 
-This is the step that sends orders to IB. It has no paper-account guard of its own
-(`sysproduction/run_stack_handler.py:6-28`): it connects with whatever `ib_port` and
-`broker_account` the **shell that starts it** reads from private config. If pysystemtrade does not
-find the private config it prints `Private configuration '…' is missing or misconfigured` and
-silently falls back to `ib_port: 4001` (`sysdata/config/private_config.py:24-29`,
-`defaults.yaml:41`), which is IB's live default. So, in **the shell you will start the handler
-from**, immediately before it:
+This is the step that sends orders to IB. pysystemtrade's stack handler has no paper-account
+guard of its own (`sysproduction/run_stack_handler.py:6-28`): it connects with whatever `ib_port`
+and `broker_account` its process reads from private config. If pysystemtrade does not find the
+private config it prints `Private configuration '…' is missing or misconfigured` and silently
+falls back to `ib_port: 4001` (`sysdata/config/private_config.py:24-29`, `defaults.yaml:41`),
+which is IB's live default. So the handler is started through the bridge's guarded entry point,
+which runs the paper-account guard in the same Python process and starts the handler only on a
+pass: the handler then reads its private config from where the guard read it (the same
+`PYSYS_PRIVATE_CONFIG_DIR` and folder). In **the shell you will start the handler from**,
+immediately before it:
 
 1. confirm which config this shell loads (the read-back of bootstrap step 1.3: it must print your
    paper port, your store, `broker_account set`, and not the line `Private configuration …
-   missing`);
-2. run the guard (step 1 commands, same shell, same `PYSYS_PRIVATE_CONFIG_DIR`, Gateway logged in
-   as it is now): **Pass** is required. Run both again whenever the handler is restarted or the
-   Gateway has been restarted or re-logged in, however short the time since step 9;
-3. check the process status and set it to Go. Step 11's STOP persists after the process ends, so
+   missing`). Do it again whenever the handler is restarted, however short the time since step 9;
+2. check the process status and set it to Go. Step 11's STOP persists after the process ends, so
    the next day's start returns at once. In `interactive_controls`: `4` → `40` (View process
    controls and status): if `run_stack_handler` is not on Go, `4` → `41` (Change status of process
    control) → `run_stack_handler` → `1` (Go);
-4. check the window. The process runs only between its start and stop times in the Mac's local
+3. check the window. The process runs only between its start and stop times in the Mac's local
    time, by default `00:01` and `19:45` (`syscontrol/control_config.yaml:3,15`). Started before
    `00:01` it waits; started **after `19:45` it returns at once** (`syscontrol/run_process.py:98-101,
    170-181, 279-298`). If US market hours extend past `19:45` where you are, set
@@ -572,16 +582,22 @@ Then start it, with the stack checked and you watching. The first cycles are sup
 whole duration.
 
 ```bash
-.venv/bin/python -m sysproduction.run_stack_handler
+.venv/bin/python -m afts3_bridge.run_guarded run_stack_handler
 ```
 
-No prompt. **If the prompt comes back within seconds, it did not start: that is a failure, not
-"waiting".** Exit status is 0 either way. Look at the lines it printed: `Passed finish time of
-process` (outside the window), `Process control marked as STOP` or `Can't start process
-run_stack_handler at all since STOPPED by control` (status not Go), `because process NO RUN
-status`, `because already running` (see below). Fix the cause and start again; nothing was sent.
-A started handler stays in the foreground and prints a line every minute or so; it runs the loop
-described next.
+The guard's verdict comes before anything the handler prints. `FAIL: ...` with one of step 1's
+reasons and exit status 1: nothing started and nothing was sent; stop the cycle, as in step 1.
+`PASS: the Gateway session is on paper accounts only; starting run_stack_handler`: the handler
+starts in this process. Never start `sysproduction.run_stack_handler` directly: it has no guard of
+its own.
+
+After the PASS line there is no prompt. **If the prompt comes back within seconds, it did not
+start: that is a failure, not "waiting".** After a PASS the exit status is 0 either way. Look at
+the lines it printed: `Passed finish time of process` (outside the window), `Process control
+marked as STOP` or `Can't start process run_stack_handler at all since STOPPED by control` (status
+not Go), `because process NO RUN status`, `because already running` (see below). Fix the cause
+and start again; nothing was sent. A started handler stays in the foreground and prints a line
+every minute or so; it runs the loop described next.
 
 It loops, every half second, over `check_external_position_break`,
 `spawn_children_from_new_instrument_orders` (contract orders from the instrument orders),
@@ -596,7 +612,11 @@ It loops, every half second, over `check_external_position_break`,
   (`interactive_diagnostics` → `5` → `52`, and the Gateway's positions);
 - the orders and fills in the Gateway/TWS (paper) against the order stack: `interactive_order_stack`
   → `0` → `2` (contract order stack), `3` (broker order stack), `4` (IB orders and fills);
-- after the fills the strategy position (`interactive_diagnostics` → `5` → `51`) is inside the band.
+- after the fills the strategy position (`interactive_diagnostics` → `5` → `51`) is inside the band;
+- the Gateway: the guard runs once, when the handler starts, and does not see a Gateway that is
+  restarted or re-logged in while the handler runs. After any Gateway restart or re-login, run
+  step 1's check again (another shell is fine, same `PYSYS_PRIVATE_CONFIG_DIR`). On `FAIL`, stop
+  the handler (step 11); on `not a paper account`, log the Gateway out first, as in step 1.
 
 **On failure:**
 
@@ -620,7 +640,7 @@ On STOP the handler finishes its loop and runs `safe_stack_removal` on exit: it 
 broker orders, processes fills and completions and clears the stack
 (`sysexecution/stack_handler/stack_handler.py:23-52`). Wait for `Process control run_stack_handler
 marked close`, or for the process to exit. **STOP stays set after the process has ended: before
-the next cycle's step 10, set it back to Go** (step 10, item 3). Control-C instead skips
+the next cycle's step 10, set it back to Go** (step 10, item 2). Control-C instead skips
 `safe_stack_removal`: broker orders **stay working at IB** (cancel them in the Gateway), orders
 stay on the stack, and the process stays marked running (see the `already running` fix above).
 Unfilled orders at the end of a clean day are cancelled by that clean-up: they are not carried over.
@@ -763,11 +783,14 @@ first run; write what you saw (never an account id) in the ADR-001 evidence.
    read both after step 7, before step 9.
 9. **`broker_account` not in the session.** How `ib_async` and IB route an order when
    `broker_account` is not among the session's accounts is not established; the guard is the
-   protection, so never run step 10 without it passing.
+   protection, so start the order processes only through `afts3_bridge.run_guarded` (steps 9 and
+   10), never with `sysproduction.update_strategy_orders` or `sysproduction.run_stack_handler`
+   directly.
 10. **The hook's first run time** against `timeout_seconds` (120): `uv` may sync on first use.
     Run `uv run afts3 pst check` once beforehand so the first run is not the sync.
 11. **The stack handler across the CME daily break**, outside trading hours and over a Gateway
-    auto-restart: watch it; after any Gateway restart run the guard again (step 10).
+    auto-restart: watch it. The guarded start checks the Gateway only once: after any Gateway
+    restart run step 1's check again (step 10, "Watch").
 12. **`check_external_position_break`** on a paper account that holds non-futures or other
     positions: close them first or expect locks.
 13. **`--timezone` for reconcile** against pysystemtrade's time stamps on this Mac: compare one

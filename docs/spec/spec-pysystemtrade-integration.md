@@ -14,7 +14,10 @@ scripts are called as functions, `pst-bootstrap.md`; §6.6 and §13 C3: the repo
 constant `PAPER_ACCOUNT_PREFIXES`, empty until the owner confirms the Gateway's id form);
 amended 2026-12-07 (owner decisions, plan Task 18): §6.6 step 5 and §13 C9, the hook's freshness check;
 amended in Task 18 fix round 1 (Ruling 70): the check compares each instrument's last raw
-adjusted-price stamp with the date the session's cutoff carries in the machine's local zone.
+adjusted-price stamp with the date the session's cutoff carries in the machine's local zone;
+amended in Task 20 (Ruling 67): §6.7, the order processes start through the guarded entry point
+`python -m afts3_bridge.run_guarded <process>`, which runs the guard in the same Python process;
+the guard runs once, at the start.
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
@@ -522,6 +525,20 @@ refused) until the owner confirms the Gateway's id form (amended in Stage C). Ho
 task (IB paper account ids start with `DU` for individual accounts — to confirm with the Gateway;
 §13 C4). The check also refuses when no account can be read. The first daily cycle is run by hand,
 watched by me (I§5.9).
+
+The processes that create or send orders (`update_strategy_orders`, `run_strategy_order_generator`,
+`run_stack_handler`) have no guard of their own: each builds its own `dataBlob` and connects with the
+`ib_port` and `broker_account` it reads, and pysystemtrade falls back to IB's live port 4001 when it
+cannot find its private config. A separate check in the same shell cannot see what the process then
+reads. So they are started through the bridge's guarded entry point
+`python -m afts3_bridge.run_guarded <process>` (amended in Task 20; the daily-cycle runbook's steps
+9 and 10 start `update_strategy_orders` and `run_stack_handler` this way). It runs the guard on its own
+`dataBlob` and closes it, which releases the guard's IB client id. Only on a pass does it call the
+pysystemtrade process function, in the same Python process, so the process reads its private config
+from where the guard read it. A refusal, `--help`, a usage error or an unknown process exits 1 and
+starts nothing. Residual: the guard runs once, at the start. A Gateway session that changes while
+the process runs (the stack handler runs all day, through Gateway restarts and re-logins) is not
+seen; the runbook repeats the standalone check after any Gateway restart or re-login.
 
 ### 6.8 Daily cycle and reconciliation (FR-I13)
 
