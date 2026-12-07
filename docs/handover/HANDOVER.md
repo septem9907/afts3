@@ -49,6 +49,7 @@ Documents: `docs/intent/intent-pysystemtrade-integration.md` (rev 2, accepted) �
 **Owner decisions of 2026-12-07 (in chat).**
 - The four optional jobs, all chosen: the freshness check in the hook, the refusal wording (Ruling 62), the guarded order processes and the AFTS3 minor-fix wave. They became plan Tasks 18–22 (Ruling 63).
 - "Retry it" for the Task 18 fix-round commit that the auto-mode classifier denied: one retry by a new Haiku committer with the Opus trailer (landed as `c9a5b5d`).
+- "One PR for all": a single pull request from `feature/pysystemtrade-integration` into `develop` carries Stages A, B and C at the Stage C gate, in place of one per stage gate (D11); Stages A and B were never merged separately.
 
 **The owner's next actions, in order.**
 1. **Review and commit the fork** on `feature-afts3-bridge` with the pathspec form (the staged deletion of `CLAUDE.md` must stay out; a plain `git commit` would include it and AFTS3's `check_pin` would then refuse every command): `git add afts3_bridge AFTS3-PATCHES.md && git commit -m "…" -- afts3_bridge AFTS3-PATCHES.md`, then `git show --stat HEAD` (only `afts3_bridge/…` and `AFTS3-PATCHES.md`). The whole `afts3_bridge` folder goes in, the new files included (`run_guarded.py`, `tests/test_freshness.py`, `tests/test_run_guarded.py`). Details: `docs/runbooks/pst-bootstrap.md`, Step 0.
@@ -57,7 +58,7 @@ Documents: `docs/intent/intent-pysystemtrade-integration.md` (rev 2, accepted) �
 4. **MongoDB, the Gateway on the paper port, and the private config from the templates** (`afts3_bridge/examples/*.example`): bootstrap Step 1 (the paper port 4002 is IB's documentation, not the pin; pysystemtrade falls back to 4001, IB's live port, if it cannot find its private config).
 5. **The bootstrap runbook to its exit check** (`docs/runbooks/pst-bootstrap.md`, Steps 2–9; owner steps run the IB commands).
 6. **The first supervised daily cycle with reconcile** (`docs/runbooks/pst-daily-cycle.md`, including its "First IB run checklist"); stop the cycle after any hook critical. Steps 9–10 now start through `.venv/bin/python -m afts3_bridge.run_guarded <process>`; checklist item 14 measures the raw stamps on the first IB run (hourly bars stamped at bar start in the Mac's zone; a 23:00 row dated the next session). Keep the override `max_price_age_business_days` at 0 except for one run after a holiday or a missed cycle.
-7. **Then ADR-001 (Task 17 Step 3) and the Stage C gate (Step 5):** commit `docs: close Stage C (M10)`, ask for push and the pull request; the owner merges `feature-afts3-bridge` into the fork's `develop`. Stage D (weeks of paper trading) starts from its own intent or plan.
+7. **Then ADR-001 (Task 17 Step 3) and the Stage C gate (Step 5):** commit `docs: close Stage C (M10)`, ask for push and the one pull request for Stages A–C; the owner merges `feature-afts3-bridge` into the fork's `develop`. Stage D (weeks of paper trading) starts from its own intent or plan.
 
 **Open owner decisions.**
 - Whether to keep or drop the "when this was written" `CLAUDE.md`/`.gitignore` example in the pathspec text (harmless).
