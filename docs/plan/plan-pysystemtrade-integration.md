@@ -480,9 +480,9 @@ The owner committed the bridge (`f2b3bc78` on `feature-afts3-bridge`) and finish
 
 Found by Task 23 (2026-12-08): with the fork at the owner's bridge commit `f2b3bc78`, `tests/integration/test_pst_parity_fixtures.py::test_committed_fixtures_equal_a_fresh_run[p1-ewmac]` and `[p2-ch11]` fail on `meta.json` only: a fresh run records `pysystemtrade_commit` = HEAD, the committed fixtures the pin. `check_pin` accepts a bridge-branch descendant (M8 gate decision 2); the fixture comparison must accept it too.
 
-**Files:** `tests/integration/test_pst_parity_fixtures.py` and, if the metadata changes, `tools/make_pst_parity.py` (and its test); never the fixtures by hand.
+**Files:** `tests/integration/test_pst_parity_fixtures.py`, `tools/make_pst_parity.py` (`same_pysystemtrade_code`) and its test; the metadata and the fixtures are unchanged (never edited by hand).
 
-- [ ] **Step 1:** the comparison treats a HEAD that `check_pin` accepts as the same pysystemtrade code as the pin (for example: compare the pin the HEAD descends from, or record it beside HEAD in `meta.json`), with a test that fails on a HEAD changing a file outside the bridge paths; `-m pysystemtrade` 29 passed with the fork at `f2b3bc78`.
+- [ ] **Step 1:** the comparison treats a HEAD that `check_pin` accepts as the same pysystemtrade code as the pin (for example: compare the pin the HEAD descends from, or record it beside HEAD in `meta.json`), with a test that fails on a HEAD changing a file outside the bridge paths; `same_pysystemtrade_code(committed, fresh, root)` accepts a committed pin against a fresh pin or the HEAD `check_pin` returns for the checkout; `-m pysystemtrade` 29 passed with the fork at `f2b3bc78`.
 
 ### Task 24: Characterisation test — the freshness check's stamp zone against pysystemtrade's IB client (deferred (cf))
 

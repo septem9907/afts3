@@ -265,3 +265,52 @@ def test_make_pst_parity_exports_without_rows_lacking_contracts(tmp_path):
     meta = json.loads((folder / "meta.json").read_text())
     assert meta["export_rules"]["skip_rows_without_contracts"] is True
     assert make_pst_parity.SKIP_ROWS_WITHOUT_CONTRACTS is True
+
+
+BRIDGE_HEAD = "f" * 40
+
+
+def _checkout_git(head: str, changed: list[str]):
+    """Fake git for a clean checkout at ``head`` descending from the pin."""
+
+    def git(root, args):
+        args = list(args)
+        if args == ["rev-parse", "HEAD"]:
+            return head
+        if args[:2] == ["merge-base", "--is-ancestor"]:
+            return ""
+        if args[:2] == ["diff", "--name-only"]:
+            return "\n".join(changed)
+        if args == ["status", "--porcelain", "-z"]:
+            return ""
+        raise AssertionError(args)
+
+    return git
+
+
+def test_same_pst_code_accepts_pin_for_pin(tmp_path):
+    git = _checkout_git(PIN, [])
+    assert make_pst_parity.same_pysystemtrade_code(PIN, PIN, tmp_path, git)
+
+
+def test_same_pst_code_accepts_bridge_descendant_of_pin(tmp_path):
+    git = _checkout_git(BRIDGE_HEAD, ["afts3_bridge/x.py", "AFTS3-PATCHES.md"])
+    assert make_pst_parity.same_pysystemtrade_code(PIN, BRIDGE_HEAD, tmp_path, git)
+
+
+def test_same_pst_code_refuses_head_changing_a_file_outside_the_bridge(tmp_path):
+    git = _checkout_git(BRIDGE_HEAD, ["afts3_bridge/x.py", "sysquant/estimators.py"])
+    assert not make_pst_parity.same_pysystemtrade_code(PIN, BRIDGE_HEAD, tmp_path, git)
+
+
+def test_same_pst_code_refuses_fresh_commit_that_is_not_the_checkout_head(tmp_path):
+    git = _checkout_git(BRIDGE_HEAD, ["afts3_bridge/x.py"])
+    other = "a" * 40
+    assert not make_pst_parity.same_pysystemtrade_code(PIN, other, tmp_path, git)
+
+
+def test_same_pst_code_refuses_committed_value_other_than_the_pin(tmp_path):
+    git = _checkout_git(BRIDGE_HEAD, ["afts3_bridge/x.py"])
+    assert not make_pst_parity.same_pysystemtrade_code(
+        BRIDGE_HEAD, BRIDGE_HEAD, tmp_path, git
+    )

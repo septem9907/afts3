@@ -28,14 +28,19 @@ from pathlib import Path
 from afts3.config.models import StrategyConfig, load_config
 from afts3.data.parquet import ParquetRepository
 from afts3.data.repository import MarketDataRepository
-from afts3.integrations.pysystemtrade import pst_root
+from afts3.integrations.pysystemtrade import PINNED_COMMIT, pst_root
 from afts3.integrations.pysystemtrade.export import export_csv
 from afts3.integrations.pysystemtrade.pst_config import (
     pst_export_costs,
     pst_run_options,
     pst_system_config,
 )
-from afts3.integrations.pysystemtrade.runner import PstError, check_pin, run_driver
+from afts3.integrations.pysystemtrade.runner import (
+    GitFn,
+    PstError,
+    check_pin,
+    run_driver,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -79,6 +84,28 @@ def pysystemtrade_head() -> str:
     AFTS: new
     """
     return check_pin(pst_root())
+
+
+def same_pysystemtrade_code(
+    committed: str, fresh: str, root: Path, git: GitFn | None = None
+) -> bool:
+    """Whether a fresh run's ``pysystemtrade_commit`` is the committed code.
+
+    The committed fixtures record ``PINNED_COMMIT``. A fresh run matches when it
+    records the pin, or the HEAD that ``check_pin`` accepts for ``root`` (a bridge
+    branch descendant of the pin); ``check_pin`` is called here and its answer must
+    equal ``fresh``. Anything else, including a refused checkout, is no match.
+
+    AFTS: new
+    """
+    if committed != PINNED_COMMIT:
+        return False
+    if fresh == PINNED_COMMIT:
+        return True
+    try:
+        return check_pin(root, git) == fresh
+    except PstError:
+        return False
 
 
 def afts3_head() -> tuple[str, bool]:

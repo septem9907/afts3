@@ -14,7 +14,14 @@ from pathlib import Path
 
 import pandas as pd
 import pytest
-from tools.make_pst_parity import FIXTURES, PARITY_CASES, generate
+from tools.make_pst_parity import (
+    FIXTURES,
+    PARITY_CASES,
+    generate,
+    same_pysystemtrade_code,
+)
+
+from afts3.integrations.pysystemtrade import pst_root
 
 pytestmark = pytest.mark.pysystemtrade
 
@@ -53,4 +60,11 @@ def test_committed_fixtures_equal_a_fresh_run(case, regenerated):
                 pd.read_parquet(new), pd.read_parquet(old), check_exact=True
             )
         else:
-            assert _json(new) == _json(old), f"{case}/{name}"
+            new_json, old_json = _json(new), _json(old)
+            if name == "meta.json":  # the pin and an accepted bridge HEAD are one code
+                fresh_commit = new_json.pop("pysystemtrade_commit")
+                committed_commit = old_json.pop("pysystemtrade_commit")
+                assert same_pysystemtrade_code(
+                    committed_commit, fresh_commit, pst_root()
+                ), f"{case}: fresh run at {fresh_commit}, committed {committed_commit}"
+            assert new_json == old_json, f"{case}/{name}"
