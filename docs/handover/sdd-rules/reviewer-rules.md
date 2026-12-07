@@ -111,3 +111,8 @@ process behind. Tracked documents must never point to files in the git-ignored w
 - **Run pysystemtrade's own reader end to end** (the order generator on a real Parquet store) on what the hook writes; it gave the strongest evidence of the stage. Contracts between tasks (a file name and a glob; a status and the other system's default for no record) show only when one reviewer reads both sides.
 - For uncommitted fork work, review against the controller's snapshot diff; a read-only role writes nothing into the checkouts (scratch files go to the scratchpad).
 - If your dispatch prompt looks truncated, report it and stop.
+
+## Stage C additions lessons (pysystemtrade integration)
+- **Measure the deployment environment against the brief's assumptions.** The Opus reviewer of Task 18 read pysystemtrade's IB client and the machine's zone and ran the real functions in a scratch run: the check passed a store one session stale. Fixtures that share the brief's assumption (stamps on the session date) cannot show it.
+- **Compare every home of one rule.** The hook, the runbook script, the book illustration and the prose had drifted in their stated limits; the whole-change review found it by reading them side by side. List the homes, then compare limits, scope and examples.
+- Uncommitted fork work is reviewed through the controller's snapshot diff (`fork-diff.sh SNAPDIR OUTFILE`); check that commit trailers carry the Opus line.

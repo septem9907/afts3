@@ -135,3 +135,9 @@ process behind. Tracked documents must never point to files in the git-ignored w
 - **Do not call session, hand-off or task tools; do not commit.** List your files and let the committer apply the exact trailer.
 - **Run ruff, black and isort before reporting**, on the whole diff: a long line in a plan-mandated line was missed by a re-review that did not run them.
 - Uncommitted fork work: the controller snapshots the reviewed files before each review; fix rounds are diffed against that snapshot, so touch only the files named.
+
+## Stage C additions lessons (pysystemtrade integration)
+- **Measure the deployment environment, not only the code.** A brief's assumption (prices stamped on the New York session date) failed on the real machine: pysystemtrade's IB client stamps hourly bars in machine-local time (this Mac: Asia/Singapore). Read the sibling's code and the machine's zone before relying on a date rule.
+- **Do not run `git stash`, `git reset` or `git restore`**, above all while another agent edits the same tree (one implementer ran stash and pop; nothing was lost, by luck and a check).
+- **When you change a rule, find all its homes** (hook, runbook script, book illustration, prose) and keep their stated limits identical.
+- Do not commit: if your own attribution reminder names another model, the dispatch's exact trailer (project rule M0-3) wins.
