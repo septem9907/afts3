@@ -17,7 +17,10 @@ amended in Task 18 fix round 1 (Ruling 70): the check compares each instrument's
 adjusted-price stamp with the date the session's cutoff carries in the machine's local zone;
 amended in Task 20 (Ruling 67): §6.7, the order processes start through the guarded entry point
 `python -m afts3_bridge.run_guarded <process>`, which runs the guard in the same Python process;
-the guard runs once, at the start.
+the guard runs once, at the start;
+amended in the fix wave after the whole-change review of Tasks 18–22 (Ruling 72): §6.6 step 5
+states the freshness check's limits and a warning on every run while the override is above 0;
+§6.7 names the unguarded order menus of `interactive_order_stack`.
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
@@ -482,17 +485,25 @@ process_configuration_methods:
      expected stamp date, with a `critical` naming each instrument's last stamp, the expected
      stamp date, S, the time zone, the cutoff and the stamp zone. A later stamp passes.
 
-   Why the raw stamp: on a machine east of New York a session's afternoon bars carry the next
-   date, so `price_date` (the business-day bin) can be the day after the New York session
-   (Monday to Thursday). That is pysystemtrade's own binning, not changed here, and a check of
-   `price_date` against S would pass a store one session stale; the raw stamp's date against the
-   expected stamp date has no such hole. A store of daily bars only is refused east of New York
-   even when up to date (its last stamp is 23:00 of the session date): the loud direction. No
-   holiday calendar: on an exchange holiday there is no new bar, so the hook refuses until the
-   next session's bar is in the store (there is nothing new to trade).
+   Why the raw stamp: on a machine 8 h or more ahead of New York (this Mac, Singapore: 12–13 h)
+   a session's afternoon bars carry the next local date, so `price_date` (the business-day bin)
+   can be the day after the New York session (Monday to Thursday). That is pysystemtrade's own
+   binning, not changed here, and a check of `price_date` against S would pass a store one
+   session stale; the raw stamp's date against the expected stamp date has no such hole.
+   Limits, at the 17:00 New York cutoff (amended in the fix wave, Ruling 72; the critical states
+   them too): the check compares dates only, so a run during the session, or after a session cut
+   short, can pass (update prices and run after the close); a machine 7 h to under 8 h ahead of
+   New York refuses a fresh store, its last hourly bar (16:00 New York) still carrying the
+   session date there while the cutoff carries the next; and a store of daily bars only is
+   refused on a machine 7 h or more ahead of New York, even when up to date (its last stamp is
+   23:00 of the session date). Both refusals are the loud direction. No holiday calendar: on an
+   exchange holiday there is no new bar, so the hook refuses until the next session's bar is in
+   the store (there is nothing new to trade).
    `max_price_age_business_days: 1` is the owner's override for one run after a missed cycle,
    set back to `0` after it; an accepted age above 0 is logged as a warning naming the
-   instruments and their ages. The three keys are entries of the strategy's control config,
+   instruments and their ages, and while the key is above 0 every run logs a warning naming its
+   value, so an override left in place shows on fresh days too (amended in the fix wave,
+   Ruling 72). The three keys are entries of the strategy's control config,
    checked before AFTS3 runs. The daily runbook's freshness check, the same rule against the New
    York session the owner types, stays as the earlier check, before capital and systems (amended
    in Stage C);
@@ -526,8 +537,8 @@ task (IB paper account ids start with `DU` for individual accounts — to confir
 §13 C4). The check also refuses when no account can be read. The first daily cycle is run by hand,
 watched by me (I§5.9).
 
-The processes that create or send orders (`update_strategy_orders`, `run_strategy_order_generator`,
-`run_stack_handler`) have no guard of their own: each builds its own `dataBlob` and connects with the
+The scheduled and runbook processes that create or send orders (`update_strategy_orders`,
+`run_strategy_order_generator`, `run_stack_handler`) have no guard of their own: each builds its own `dataBlob` and connects with the
 `ib_port` and `broker_account` it reads, and pysystemtrade falls back to IB's live port 4001 when it
 cannot find its private config. A separate check in the same shell cannot see what the process then
 reads. So they are started through the bridge's guarded entry point
@@ -539,6 +550,10 @@ from where the guard read it. A refusal, `--help`, a usage error or an unknown p
 starts nothing. Residual: the guard runs once, at the start. A Gateway session that changes while
 the process runs (the stack handler runs all day, through Gateway restarts and re-logins) is not
 seen; the runbook repeats the standalone check after any Gateway restart or re-login.
+pysystemtrade's interactive tools are not guarded: in `interactive_order_stack` menus 12 (create
+and try to execute IB broker orders) and 16 (cash FX trade) send orders to IB and 15 (manual
+trade) creates orders for execution, so the runbook uses only its menus 0 (View) and 4 (Delete
+and clean) (amended in the fix wave, Ruling 72).
 
 ### 6.8 Daily cycle and reconciliation (FR-I13)
 
@@ -638,7 +653,7 @@ v3.0 unchanged (NFR-I10); docs and the map updated; its notebooks executing; a p
 | C6 | **macOS.** pysystemtrade's scripts and crontab assume Linux. | Stage C runs the one-shot `update_*` scripts by hand; scheduling (launchd or cron) is Stage D. |
 | C7 | **Dynamic optimisation (ch25) cannot run in this slice.** It needs actual broker positions as an input. | Refused by `latest_targets`; a later intent can pass current positions to AFTS3. |
 | C8 | **Capital.** pysystemtrade's strategy capital comes from the paper account's value and strategy weights, not from the AFTS3 config. | The hook passes it with `--capital`; the config's `capital` is a placeholder for production. |
-| C9 | **Orders reach IB.** Even on paper, a wrong position is a real order. | Guard (§6.7); the hook's checks of the targets file against the store (§6.6), which catch a store that changed under the file but not one stale everywhere; the hook's freshness check against the wall clock (§6.6 step 5): each instrument's last raw adjusted-price stamp against the date the expected session's cutoff carries in the machine's zone, which refuses a store stale everywhere after the cutoff (amended 2026-12-07, plan Task 18, and in fix round 1, Ruling 70); the runbook's freshness check, the same rule against the New York session the owner types, the earlier check before capital and systems (amended in Stage C); first cycles supervised; reconciliation every day. |
+| C9 | **Orders reach IB.** Even on paper, a wrong position is a real order. | Guard (§6.7); the hook's checks of the targets file against the store (§6.6), which catch a store that changed under the file but not one stale everywhere; the hook's freshness check against the wall clock (§6.6 step 5): each instrument's last raw adjusted-price stamp against the date the expected session's cutoff carries in the machine's zone, which refuses a store stale everywhere after the cutoff, with the limits §6.6 step 5 states (amended 2026-12-07, plan Task 18, and in fix round 1, Ruling 70; limits amended in the fix wave, Ruling 72); the runbook's freshness check, the same rule against the New York session the owner types, the earlier check before capital and systems (amended in Stage C); first cycles supervised; reconciliation every day. |
 | C10 | **Natural gas is a large contract** (NG, 10 000 MMBtu). | Fine with a paper account's capital; for real money it would be replaced by a smaller contract. Owner may swap it. |
 | C11 | **pysystemtrade's configuration files** (instrument, roll and spread-cost config) come from its repository. | Treated as configuration, not market data, so allowed under D6. Confirm. |
 

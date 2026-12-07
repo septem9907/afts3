@@ -239,8 +239,9 @@ def _write_stamped_store(store, last_session, timezone, hourly=True):
 def test_daily_freshness_check_follows_the_machine_s_stamps(
     tmp_path, session, timezone
 ):
-    # East of New York a session's afternoon bars carry the next date: the store one
-    # session stale has its last stamp on the session's date there, and still fails
+    # In Singapore (8 h or more ahead of New York) a session's afternoon bars carry the
+    # next date: the store one session stale has its last stamp on the session's date
+    # there, and still fails
     previous = (pd.Timestamp(session) - pd.offsets.BDay(1)).date().isoformat()
     script = _freshness_script(tmp_path)
     _write_stamped_store(tmp_path / "fresh", session, timezone)
@@ -253,14 +254,12 @@ def test_daily_freshness_check_follows_the_machine_s_stamps(
         assert f"stamp {session} 05:00:00" in stale.stdout
 
 
-def test_daily_freshness_check_refuses_a_daily_only_store_east_of_new_york(tmp_path):
+def test_daily_freshness_check_refuses_a_daily_only_store_in_singapore(tmp_path):
     # A session's daily bar is stamped 23:00 of its date, a day before the date its
     # close carries in Singapore: refused, the loud way, never passed
     _write_stamped_store(tmp_path / "store", "2026-12-09", SINGAPORE, hourly=False)
     script = _freshness_script(tmp_path)
-    east = _run_freshness_check(script, tmp_path / "store", "2026-12-09", SINGAPORE)
-    assert (
-        east.returncode == 1 and east.stdout.count("last stamp 2026-12-09 23:00") == 3
-    )
-    west = _run_freshness_check(script, tmp_path / "store", "2026-12-09", NEW_YORK)
-    assert west.returncode == 0, west.stdout + west.stderr
+    sg = _run_freshness_check(script, tmp_path / "store", "2026-12-09", SINGAPORE)
+    assert sg.returncode == 1 and sg.stdout.count("last stamp 2026-12-09 23:00") == 3
+    ny = _run_freshness_check(script, tmp_path / "store", "2026-12-09", NEW_YORK)
+    assert ny.returncode == 0, ny.stdout + ny.stderr

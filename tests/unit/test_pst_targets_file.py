@@ -768,3 +768,33 @@ def test_failed_temp_file_open_removes_the_folder_it_created(tmp_path, monkeypat
     with pytest.raises(OSError, match="read-only"):
         _write(tmp_path / "new" / "t.json")
     assert not (tmp_path / "new").exists()
+
+
+def test_failed_fdopen_closes_the_temp_file_descriptor(tmp_path, monkeypatch):
+    real_open = os.open
+    opened: list[int] = []
+
+    def open_(path, flags, *args, **kwargs):
+        fd = real_open(path, flags, *args, **kwargs)
+        if str(path).endswith(".tmp"):
+            opened.append(fd)
+        return fd
+
+    def fdopen(fd, *args, **kwargs):
+        raise OSError("cannot wrap the descriptor")
+
+    monkeypatch.setattr(os, "open", open_)
+    monkeypatch.setattr(os, "fdopen", fdopen)
+    try:
+        with pytest.raises(OSError, match="cannot wrap"):
+            _write(tmp_path / "new" / "t.json")
+        [fd] = opened
+        with pytest.raises(OSError):  # closed: the descriptor is not leaked
+            os.fstat(fd)
+        assert not (tmp_path / "new").exists()  # temp file and folder removed
+    finally:
+        for fd in opened:  # a leaked descriptor must not outlive the test
+            try:
+                os.close(fd)
+            except OSError:
+                pass

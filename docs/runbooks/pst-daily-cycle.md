@@ -115,8 +115,13 @@ Until this is done the guard refuses every account (`rule is unconfirmed`), so n
   quiet return and still exit with status 0, so the exit status proves nothing. For every
   non-interactive command, run it as
   `<command> 2>&1 | tee "$HOME/pst-scratch/logs/<name>_$(date +%Y%m%d).log"` (`mkdir -p` the folder)
-  and then `grep -E "CRITICAL|ERROR|WARNING|Traceback|Not starting|Can't start" <log>`: read every
-  line it prints. Interactive menus are read on the terminal.
+  and then `grep -E "CRITICAL|ERROR|WARNING|FAIL|Traceback|Not starting|Can't start" <log>`: read
+  every line it prints. Interactive menus are read on the terminal. After a pipe, `$?` is `tee`'s
+  status (0), not the command's: run `set -o pipefail` once in every shell you use (zsh, this
+  Mac's shell, and bash both have it), and the `echo "exit status: $?"` lines of this runbook
+  (steps 1, 4, 9 and 10) then print the command's status, piped or not. (Without it, use
+  `echo "exit status: $pipestatus[1]"` in zsh, or `${PIPESTATUS[0]}` in bash, right after the
+  pipe.)
 - Commands run in `../pysystemtrade` with `.venv/bin/python -m …` (not the
   `sysproduction/linux/scripts` wrappers, which need `~/.profile` and `$SCRIPT_PATH`). Every
   command below was checked at the pin (`e70f2c8`); prompts are quoted from the code.
@@ -226,9 +231,10 @@ Both read the stamps as stored, not the business-day dates.
 
 **Why the stamps, not `price_date`.** pysystemtrade stamps IB's hourly bars in this machine's
 local time (it converts IB's time with `tz.tzlocal()` and strips the zone) and each daily bar at
-23:00 of its session date, and the adjusted prices keep every stamp. East of New York a session's
-afternoon bars carry the next date: on this Mac (`Asia/Singapore`) the bars from 11:00 (12:00 in
-summer) to 16:00 New York of Tuesday's session are stamped Wednesday morning. So the last
+23:00 of its session date, and the adjusted prices keep every stamp. On a machine 8 h or more
+ahead of New York (this Mac, `Asia/Singapore`: 12–13 h) a session's afternoon bars carry the next
+local date: on this Mac the bars from 11:00 (12:00 in summer) to 16:00 New York of Tuesday's
+session are stamped Wednesday morning. So the last
 business-day bin, the `price_date` of the targets file, is the day **after** the New York session
 (Monday to Thursday; a Friday session's Saturday stamps fold back into Friday). That is
 pysystemtrade's own binning and is not changed here, but it means a check of `price_date` against
@@ -253,13 +259,26 @@ private control config (the fork's example shows them); the stamp zone is not a 
   hook refuses until the next session's bar is in the store, and there is nothing new to trade.
 - **The override.** After a missed cycle, `max_price_age_business_days: 1` allows a last stamp
   one business day older **for one run**; the hook then logs a warning naming the instruments and
-  their ages. Set it back to `0` right after that run.
-- **Daily bars only.** East of New York a store holding only daily bars is refused even when it
-  is up to date: a session's daily bar is stamped 23:00 of the session date, a day before the date
-  its close carries here. That is the loud direction (a refusal, never a pass); the daily cycle's
-  price update (step 3) fetches hourly bars as well, so it should not arise.
+  their ages. While the key is above 0, every run also logs a warning naming its value
+  (`max_price_age_business_days is 1, not 0`), fresh days included. Set it back to `0` right
+  after that run (step 7's check).
 - **Config.** The hook checks the keys before AFTS3 runs; quote the cutoff (`"17:00"`), since YAML
   reads an unquoted `17:00` as the number 1020, which the hook refuses.
+
+Its limits, at the 17:00 New York cutoff (the critical states them, and step 4's script, the same
+rule, has them too):
+
+- **Dates only.** The check compares dates, not times: a run during the session, or after a
+  session cut short, can pass. Update prices and run after the close (step 3, and "Before the
+  first cycle").
+- **7 h to under 8 h ahead of New York.** Such a machine refuses a fresh store (loud): its last
+  hourly bar, 16:00 New York, still carries the session date there, while the 17:00 close carries
+  the next. Not this Mac.
+- **Daily bars only.** A store holding only daily bars is refused on a machine 7 h or more ahead
+  of New York (this Mac included) even when it is up to date: a session's daily bar is stamped
+  23:00 of the session date, a day before the date its close carries there. That is the loud
+  direction (a refusal, never a pass); the daily cycle's price update (step 3) fetches hourly bars
+  as well, so it should not arise.
 
 The script stays as the earlier check: it stops a stale cycle before capital (steps 5 and 6) and
 the systems run (step 7). So, right after steps 3 and 4 and before anything else, check that each
@@ -276,8 +295,13 @@ your scratch folder (outside both repositories) and run it in the AFTS3 checkout
 no earlier than the date the New York session given on the command line closes on
 here (the session you expect, not a date read from the store), so a store stale for
 every instrument fails. pysystemtrade stamps IB's hourly bars in this machine's local
-time, so run it on the machine that updated the store: east of New York a session's
-afternoon bars, and its 17:00 New York close, carry the next date."""
+time, so run it on the machine that updated the store. The 17:00 New York close
+carries the next local date on a machine 7 h or more ahead of New York, a session's
+afternoon bars on one 8 h or more ahead (this Mac, Singapore: 12-13 h). Limits: dates
+only, so a run during the session, or after a session cut short, can pass (update
+prices and run after the close); a machine 7 h to under 8 h ahead of New York refuses
+a fresh store, and a store of daily bars only is refused on a machine 7 h or more
+ahead, both loud."""
 
 import sys
 from pathlib import Path
@@ -424,6 +448,9 @@ have read it, understood it and fixed it (a critical may also send an email).
 
 - the log line `AFTS3 buffered positions written for afts3_trend_carry: 3 instruments from
   …/private/backtests/afts3_trend_carry/<time>_afts3_targets.json`;
+- `max_price_age_business_days` is 0 (or back to 0, after the one run after a missed cycle): no
+  warning `max_price_age_business_days is N, not 0`, which the hook logs on every run while the
+  key is above 0;
 - print the AFTS3 report (the newest targets file and the band per instrument):
 
   ```bash
@@ -455,6 +482,7 @@ critical line. Causes:
 | `timeout_seconds … is not a positive number of seconds` | The `timeout_seconds` of the control config entry is not a finite positive number (`inf`, `0`, text): correct it. Nothing was run. |
 | `price_date_timezone … is not a known time zone`, `price_date_cutoff … is not a 24-hour time 'HH:MM'` or `max_price_age_business_days … is not a whole number of business days` | Correct that key of the control config entry: an IANA time zone name, a quoted `"HH:MM"` (unquoted, `17:00` reads as 1020), a whole number 0 or more (not `1.0`, not `"1"`). Nothing was run. |
 | `stale prices, older than max_price_age_business_days N allows: <code>: last adjusted-price stamp … is … before the expected stamp date …` (the freshness check; it names the session, the cutoff, the time zone, the stamp zone and the time it read) | The store does not reach the expected session for those instruments. Re-run steps 3 and 4 and step 4's script, then step 7. On an exchange holiday (no new bar for any instrument) do not trade: run the next cycle after the next session. Every last stamp at 23:00 of the session date on this Mac means daily bars only (see "Daily bars only" in step 4): keep the critical and the last rows of the adjusted prices, and ask. After a missed cycle you may set `max_price_age_business_days: 1` for one run, then back to `0`. Never edit the store or a targets file. |
+| a **warning** `max_price_age_business_days is N, not 0, so this run accepts adjusted-price stamps up to N business days older than expected` (on every run while the key is above 0; the run went on) | If this was the one run after a missed cycle, set it back to `0` now; if not, set it to `0` before the next cycle. |
 | a **warning** `max_price_age_business_days 1 accepted prices older than expected: <code> 1 business day, …` (the run went on) | The override is in place: if this was the one run after a missed cycle, set it back to `0` now; if not, set it to `0` and check the store (step 4) before step 9. |
 | `AFTS3 exited with code N: uv run … afts3 pst positions …; last lines of stderr` | Read the stderr: usually the store (NaN last row, instruments ending on different days, `pysystemtrade checkout …` the pin). Fix the cause in the store (steps 3-4) or the checkout. |
 | `AFTS3 could not start` | `uv` or the AFTS3 folder is not reachable from this process (step 2). |
@@ -509,13 +537,15 @@ pass:
 
 ```bash
 .venv/bin/python -m afts3_bridge.run_guarded update_strategy_orders
+echo "exit status: $?"
 ```
 
 **Pass:** the line `PASS: the Gateway session is on paper accounts only; starting
-update_strategy_orders`, then pysystemtrade's prompt. **Fail:** a line `FAIL: ...` with one of
-step 1's reasons, exit status 1, nothing started and no order created: stop the cycle, as in
-step 1. `--help`, a mistyped option or a mistyped process name also exit 1 and start nothing.
-Never start `sysproduction.update_strategy_orders` directly: it has no guard of its own.
+update_strategy_orders`, then pysystemtrade's prompt; once the process returns, exit status 0.
+**Fail:** a line `FAIL: ...` with one of step 1's reasons, exit status 1, nothing started and no
+order created: stop the cycle, as in step 1. `--help`, a mistyped option or a mistyped process
+name also exit 1 and start nothing. Never start `sysproduction.update_strategy_orders` directly:
+it has no guard of its own.
 
 After the PASS line comes the same prompt as step 7 (`Which strategy?`, `0: afts3_trend_carry`,
 `1: ALL`, `Your choice? <RETURN for ALL>`): type `0`. The order generator
@@ -547,6 +577,10 @@ stop.** The brakes above do not remove it. Do one of these before anything else:
   or `40` "Delete entire stack" (both say CAREFUL; `42` is the end-of-day process);
 - set a trade limit as above (checked at step 10);
 - do not start step 10 at all, and leave the stack as it is until the cause is found.
+
+Use only menus `0` (View) and `4` (Delete and clean) of `interactive_order_stack`: menus `12`
+("Create (and try to execute...) IB broker orders") and `16` ("Cash FX trade") send orders to IB
+and `15` ("Manual trade") creates orders for execution, all without the guard.
 
 **On failure:** a `critical` or traceback from the generator: stop, keep the output.
 
@@ -583,6 +617,7 @@ whole duration.
 
 ```bash
 .venv/bin/python -m afts3_bridge.run_guarded run_stack_handler
+echo "exit status: $?"
 ```
 
 The guard's verdict comes before anything the handler prints. `FAIL: ...` with one of step 1's
@@ -805,7 +840,9 @@ first run; write what you saw (never an account id) in the ADR-001 evidence.
     date, and check that step 4's script prints `PASS` for that session and step 7 passes without
     `max_price_age_business_days` raised. If the hook or the script refuses a store you updated
     after the close, keep the critical and those last rows, and ask before you change
-    `price_date_cutoff` or `price_date_timezone`.
+    `price_date_cutoff` or `price_date_timezone`. After an evening price update, also look for a
+    23:00 row dated the next session: a next-session daily bar would let a machine in New York
+    pass a store one session stale (on this Mac it is still refused); keep those rows and ask.
 
 ## Evidence for ADR-001 (first supervised cycles)
 

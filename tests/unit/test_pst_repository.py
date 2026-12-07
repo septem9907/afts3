@@ -540,7 +540,6 @@ def test_astype_type_error_inside_a_read_names_collection_and_identifier(
         return pd.DataFrame(
             {"PRICE": pd.to_datetime(["2026-12-02", "2026-12-03"])}, index=frame.index
         )
-        return pd.DataFrame({"PRICE": [[1.0], [2.0]]}, index=frame.index)
 
     monkeypatch.setattr(repository, "daily_multiple_prices", stamps)
     with pytest.raises(TypeError) as exc:
