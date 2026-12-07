@@ -23,7 +23,11 @@ states the freshness check's limits and a warning on every run while the overrid
 §6.7 names the unguarded order menus of `interactive_order_stack`;
 amended in Task 25 (Rulings 78–79): §6.7, the guarded entry point refuses to start
 `update_strategy_orders` or `run_strategy_order_generator` while an AFTS3 band is older than its
-session's cutoff (the band-age check, after the guard and before the process).
+session's cutoff (the band-age check, after the guard and before the process);
+amended in Task 25 fix round 1 (Rulings 84–86): §6.7, a `run_systems` object is resolved as
+`run_systems` resolves it (the hook or a subclass is checked, an object that does not resolve to a
+class refuses), a band dated after the time now refuses, and the check guards the launch of
+`run_strategy_order_generator`, not its trade.
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
@@ -565,18 +569,29 @@ trade the previous session's bands. So for `update_strategy_orders` and
 guarded entry point runs the band-age check (`afts3_bridge/band_age.py`) on a `dataBlob` of its
 own, closed before the process starts; `run_stack_handler`, which sends only the orders already
 on the stack, is not checked. For each strategy whose `run_systems` entry (pysystemtrade's control
-config, the private one included) names `afts3_bridge.run_system_afts3.runSystemAFTS3`, the band
+config, the private one included) has an `object` that resolves, as `run_systems` resolves it
+(`resolve_function`), to `afts3_bridge.run_system_afts3.runSystemAFTS3` or a subclass, the band
 of every instrument of its AFTS3 config, and of every other instrument the strategy holds a band
 for, must be a `bufferedOptimalPositions` whose `date` (naive machine-local time, as the hook
-writes it) is at or after the cutoff of the expected session: the session of the hook's freshness
-check (§6.6 step 5; the entry's `price_date_timezone` and `price_date_cutoff`, the hook's
-defaults), its cutoff read in the stamp zone (`run_system_afts3.stamp_zone`, the one definition
-the hook uses too). A band before the cutoff, an instrument without a band, a band that is not
-buffered or has no usable date, an entry or AFTS3 config that cannot be read, and a strategy in
-`run_strategy_order_generator` without a `run_systems` entry each refuse: `FAIL: Band-age check
-refused: …` naming the strategy, the instruments, the band dates and the cutoff, logged as
-critical, exit 1, nothing started. A strategy whose `run_systems` entry names another object is
-not checked. There is no override: after a missed cycle, the one-run
+writes it) is at or after the cutoff of the expected session and not after the time now: the
+session of the hook's freshness check (§6.6 step 5; the entry's `price_date_timezone` and
+`price_date_cutoff`, the hook's or the subclass's defaults), both read in the stamp zone
+(`run_system_afts3.stamp_zone`, the one definition the hook uses too). A band before the cutoff,
+a band after the time now (a clock set back or a stamp zone moved west), an instrument without a
+band, a band that is not buffered or has no usable date, an entry or AFTS3 config that cannot be
+read, a `run_systems` object that does not resolve to a class (a mistyped name or module:
+`run_systems` cannot run it, so it writes no band, and the check cannot tell whether it is an
+AFTS3 strategy), and a strategy in `run_strategy_order_generator` without a `run_systems` entry
+each refuse: `FAIL: Band-age check refused: …` naming the strategy, the instruments, the band
+dates and the cutoff (or the object), logged as critical, exit 1, nothing started. A strategy
+whose `object` resolves to another class is not checked. Residual: the check guards the launch,
+not the trade. `update_strategy_orders` (step 9) trades at once, but `run_strategy_order_generator`
+waits for its start time (`processToRun`, 20:10 machine-local by default,
+`syscontrol/control_config.yaml:9`) and then trades the bands it finds; a launch before the
+session's cutoff accepts the previous session's bands, and a step 7 refused before the trade is
+not seen. So `run_strategy_order_generator` is started only after step 7 has written this
+session's bands, inside its start window; a check at trade time is a Stage D item. There is no
+override: after a missed cycle, the one-run
 `max_price_age_business_days` override is for the hook's prices only, and the bands it lets the
 hook write pass this check. The check reads the configuration pysystemtrade reads; an unparseable
 private control config is read by pysystemtrade as absent, which lists no strategy for either

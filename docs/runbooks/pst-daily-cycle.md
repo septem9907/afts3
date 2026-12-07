@@ -542,26 +542,33 @@ echo "exit status: $?"
 
 Why the band-age check: the order generator trades each instrument's last band, however old. A
 step 7 that was refused, not run or run on an old store writes no band, so without the check this
-step would trade the previous session's bands. For each strategy whose `run_systems` entry is the
-AFTS3 hook (`afts3_trend_carry`), every instrument of its AFTS3 config, and any other instrument
-the strategy holds a band for, must hold a `bufferedOptimalPositions` written at or after the
-cutoff of the expected session. That is the session of step 7's freshness check: the last Monday to
-Friday whose `price_date_cutoff` in `price_date_timezone` had passed when you start this step (the
+step would trade the previous session's bands. For each strategy whose `run_systems` `object`
+resolves, as `run_systems` resolves it, to the AFTS3 hook or a subclass (`afts3_trend_carry`),
+every instrument of its AFTS3 config, and any other instrument the strategy holds a band for, must
+hold a `bufferedOptimalPositions` written at or after the cutoff of the expected session and not
+after the time now. That is the session of step 7's freshness check: the last Monday to Friday
+whose `price_date_cutoff` in `price_date_timezone` had passed when you start this step (the
 `run_systems` entry's keys, defaults 17:00 New York; no holiday calendar). The hook stamps each
-band with the Mac's local time, so the cutoff is read in the Mac's local zone. After step 7 has
-run after the cutoff, this step passes until the next session's cutoff: run before the cutoff or at
-the weekend, it accepts the previous session's (Friday's) bands. A strategy whose `run_systems`
-entry names another object is not checked. The check reads the control config and the band store
-on a `dataBlob` of its own (MongoDB and the Parquet store), closed before the process starts.
+band with the Mac's local time, so the cutoff and the time now are read in the Mac's local zone.
+After step 7 has run after the cutoff, this step passes until the next session's cutoff: run
+before the cutoff or at the weekend, it accepts the previous session's (Friday's) bands. A
+`run_systems` `object` that does not resolve to a class (a mistyped name or module, which step 7
+cannot run either) refuses; one that resolves to another class is not checked. The check reads
+the control config (YAML) and the band store on a `dataBlob` of its own (it also opens MongoDB,
+for pysystemtrade's process status, and the Parquet store), closed before the process starts.
+The check runs when the process starts: `update_strategy_orders` trades at once, but the
+scheduled `run_strategy_order_generator` (Stage D) waits for its start time, 20:10 Mac time by
+default, and trades the bands it finds then, so start it only after step 7 has written this
+session's bands, inside its start window.
 
 **Pass:** the line `PASS: the Gateway session is on paper accounts only and no AFTS3 band is older
 than its session's cutoff; starting update_strategy_orders`, then pysystemtrade's prompt; once the
 process returns, exit status 0.
 **Fail (guard):** a line `FAIL: ...` with one of step 1's reasons, exit status 1, nothing started
 and no order created: stop the cycle, as in step 1. The band-age check does not run.
-**Fail (band age):** a line `FAIL: Band-age check refused: <strategy>: <one entry per instrument>
-(the cutoff of session <date> at 17:00 America/New_York is <date time> in the stamp zone
-machine-local (+08, UTC+0800)). …`, exit status 1, nothing started and no order created;
+**Fail (band age):** a line `FAIL: Band-age check refused: <strategy>: <one entry per instrument
+with a problem> (the cutoff of session <date> at 17:00 America/New_York is <date time> in the
+stamp zone machine-local (+08, UTC+0800)). …`, exit status 1, nothing started and no order created;
 pysystemtrade also logs it as critical, which can send an email. For example, step 9 started on
 this Mac at 07:30 on Wednesday 9 December (Tuesday 18:30 in New York) when Tuesday's step 7 was
 refused, so the last bands are Monday's, written at 06:31 on Tuesday, Mac time:
@@ -576,9 +583,11 @@ FAIL: Band-age check refused: afts3_trend_carry: GAS_US band dated 2026-12-08 06
 | Reason contains | Do |
 |---|---|
 | `<code> band dated <time>, before the cutoff` | Step 7 wrote no band for this session: it was refused, not run, or run before the cutoff. Read step 7's output (its critical), fix the cause, run step 7 after the cutoff, then this step again. After a missed cycle whose step 7 was refused for stale prices, the one-run override `max_price_age_business_days: 1` (step 7) is for the prices only: it lets step 7 write this session's bands, which then pass here; set it back to `0` after that run. The band age has no override, and a band is never edited. |
+| `<code> band dated <time>, after the time now <time> in the stamp zone` | The Mac's clock was set back, or its time zone moved west, since step 7 wrote the band: the band's date cannot be trusted. Check the clock and the zone (the Mac's and `TZ`), then run step 7 and this step again. |
 | `<code> has no band` | No band was ever written for that instrument (a new instrument, or no step 7 has completed since it was added): run step 7, then this step. |
 | `band could not be read`, `is not a bufferedOptimalPositions`, `is not a time without a zone` | The band store holds something the hook does not write: stop, keep the output and ask. |
 | `<strategy>: could not check (…)` | The strategy's `run_systems` entry, its AFTS3 config, the clock or the band store could not be read; the reason names the error, as step 7's would (`is not an absolute path`, `could not read the AFTS3 config`, `is not a known time zone`, `is not a 24-hour time`, an unexpected keyword argument). Correct it, run step 7, then this step. |
+| `<strategy>: object '…' does not resolve …, so the check cannot tell whether it writes AFTS3 bands` (also `its run_systems entry has no object`, `is not a mapping`) | The strategy's `run_systems` `object` is mistyped (name or module) or missing, so step 7 cannot run it and wrote no band: correct it to `afts3_bridge.run_system_afts3.runSystemAFTS3` in the private control config, run step 7, then this step. |
 | `in run_strategy_order_generator but not in run_systems` | The order generator trades a strategy that no `run_systems` entry writes bands for: add its entry, or take the strategy out of `run_strategy_order_generator`. |
 | `could not read the strategies` / `could not set up pysystemtrade's data for the band-age check` | The control config or MongoDB could not be read (the reason names the error): fix it and run this step again. |
 
@@ -791,8 +800,9 @@ move below has not been run.
 
 The order matters. Once the instrument has left the config, step 7 refuses (the dropped-instrument
 check) until its file is moved, and a refused step 7 writes no band for **any** instrument. Step 9
-would then trade every instrument on the last bands the hook wrote, not today's, and the retired
-instrument on its old band. So **between taking the instrument out of the config and moving its
+then refuses: the band-age check finds every band, the retired instrument's included, older than
+the expected session's cutoff (without that check it would trade every instrument on those old
+bands). So **between taking the instrument out of the config and moving its
 file, run neither step 7 nor step 9**, and on any day step 7 refuses, stop the cycle there (as for
 any hook critical).
 
