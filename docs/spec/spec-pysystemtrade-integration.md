@@ -20,7 +20,10 @@ amended in Task 20 (Ruling 67): §6.7, the order processes start through the gua
 the guard runs once, at the start;
 amended in the fix wave after the whole-change review of Tasks 18–22 (Ruling 72): §6.6 step 5
 states the freshness check's limits and a warning on every run while the override is above 0;
-§6.7 names the unguarded order menus of `interactive_order_stack`.
+§6.7 names the unguarded order menus of `interactive_order_stack`;
+amended in Task 25 (Rulings 78–79): §6.7, the guarded entry point refuses to start
+`update_strategy_orders` or `run_strategy_order_generator` while an AFTS3 band is older than its
+session's cutoff (the band-age check, after the guard and before the process).
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
@@ -554,6 +557,30 @@ pysystemtrade's interactive tools are not guarded: in `interactive_order_stack` 
 and try to execute IB broker orders) and 16 (cash FX trade) send orders to IB and 15 (manual
 trade) creates orders for execution, so the runbook uses only its menus 0 (View) and 4 (Delete
 and clean) (amended in the fix wave, Ruling 72).
+
+**Band age** (amended in Task 25). The order generator trades each instrument's last band, however
+old, and a hook run that is refused or not run (daily-cycle step 7) writes no band: step 9 would
+trade the previous session's bands. So for `update_strategy_orders` and
+`run_strategy_order_generator`, after the guard passes and before the process is resolved, the
+guarded entry point runs the band-age check (`afts3_bridge/band_age.py`) on a `dataBlob` of its
+own, closed before the process starts; `run_stack_handler`, which sends only the orders already
+on the stack, is not checked. For each strategy whose `run_systems` entry (pysystemtrade's control
+config, the private one included) names `afts3_bridge.run_system_afts3.runSystemAFTS3`, the band
+of every instrument of its AFTS3 config, and of every other instrument the strategy holds a band
+for, must be a `bufferedOptimalPositions` whose `date` (naive machine-local time, as the hook
+writes it) is at or after the cutoff of the expected session: the session of the hook's freshness
+check (§6.6 step 5; the entry's `price_date_timezone` and `price_date_cutoff`, the hook's
+defaults), its cutoff read in the stamp zone (`run_system_afts3.stamp_zone`, the one definition
+the hook uses too). A band before the cutoff, an instrument without a band, a band that is not
+buffered or has no usable date, an entry or AFTS3 config that cannot be read, and a strategy in
+`run_strategy_order_generator` without a `run_systems` entry each refuse: `FAIL: Band-age check
+refused: …` naming the strategy, the instruments, the band dates and the cutoff, logged as
+critical, exit 1, nothing started. A strategy whose `run_systems` entry names another object is
+not checked. There is no override: after a missed cycle, the one-run
+`max_price_age_business_days` override is for the hook's prices only, and the bands it lets the
+hook write pass this check. The check reads the configuration pysystemtrade reads; an unparseable
+private control config is read by pysystemtrade as absent, which lists no strategy for either
+process, so nothing is checked and the order generator has nothing to trade.
 
 ### 6.8 Daily cycle and reconciliation (FR-I13)
 

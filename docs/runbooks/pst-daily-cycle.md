@@ -531,21 +531,56 @@ Brakes, in `.venv/bin/python -m sysproduction.interactive_controls` (Return exit
 - a manual instrument lock (`interactive_order_stack` → `3` → `33`) is **not** a brake: the
   handler clears every lock that has no position break (`checks.py:54-66`).
 
-Then create the orders. The bridge's guarded entry point runs the paper-account guard (step 1's
-check) in this Python process first and starts pysystemtrade's `update_strategy_orders` only on a
-pass:
+Then create the orders. The bridge's guarded entry point runs two checks in this Python process
+and starts pysystemtrade's `update_strategy_orders` only if both pass: first the paper-account
+guard (step 1's check), then the **band-age check** (`afts3_bridge/band_age.py`):
 
 ```bash
 .venv/bin/python -m afts3_bridge.run_guarded update_strategy_orders
 echo "exit status: $?"
 ```
 
-**Pass:** the line `PASS: the Gateway session is on paper accounts only; starting
-update_strategy_orders`, then pysystemtrade's prompt; once the process returns, exit status 0.
-**Fail:** a line `FAIL: ...` with one of step 1's reasons, exit status 1, nothing started and no
-order created: stop the cycle, as in step 1. `--help`, a mistyped option or a mistyped process
-name also exit 1 and start nothing. Never start `sysproduction.update_strategy_orders` directly:
-it has no guard of its own.
+Why the band-age check: the order generator trades each instrument's last band, however old. A
+step 7 that was refused, not run or run on an old store writes no band, so without the check this
+step would trade the previous session's bands. For each strategy whose `run_systems` entry is the
+AFTS3 hook (`afts3_trend_carry`), every instrument of its AFTS3 config, and any other instrument
+the strategy holds a band for, must hold a `bufferedOptimalPositions` written at or after the
+cutoff of the expected session. That is the session of step 7's freshness check: the last Monday to
+Friday whose `price_date_cutoff` in `price_date_timezone` had passed when you start this step (the
+`run_systems` entry's keys, defaults 17:00 New York; no holiday calendar). The hook stamps each
+band with the Mac's local time, so the cutoff is read in the Mac's local zone. After step 7 has
+run after the cutoff, this step passes until the next session's cutoff: run before the cutoff or at
+the weekend, it accepts the previous session's (Friday's) bands. A strategy whose `run_systems`
+entry names another object is not checked. The check reads the control config and the band store
+on a `dataBlob` of its own (MongoDB and the Parquet store), closed before the process starts.
+
+**Pass:** the line `PASS: the Gateway session is on paper accounts only and no AFTS3 band is older
+than its session's cutoff; starting update_strategy_orders`, then pysystemtrade's prompt; once the
+process returns, exit status 0.
+**Fail (guard):** a line `FAIL: ...` with one of step 1's reasons, exit status 1, nothing started
+and no order created: stop the cycle, as in step 1. The band-age check does not run.
+**Fail (band age):** a line `FAIL: Band-age check refused: <strategy>: <one entry per instrument>
+(the cutoff of session <date> at 17:00 America/New_York is <date time> in the stamp zone
+machine-local (+08, UTC+0800)). …`, exit status 1, nothing started and no order created;
+pysystemtrade also logs it as critical, which can send an email. For example, step 9 started on
+this Mac at 07:30 on Wednesday 9 December (Tuesday 18:30 in New York) when Tuesday's step 7 was
+refused, so the last bands are Monday's, written at 06:31 on Tuesday, Mac time:
+
+```
+FAIL: Band-age check refused: afts3_trend_carry: GAS_US band dated 2026-12-08 06:31:02.114000, before the cutoff; SP500_micro band dated 2026-12-08 06:31:02.114000, before the cutoff; US10 band dated 2026-12-08 06:31:02.114000, before the cutoff (the cutoff of session 2026-12-08 at 17:00 America/New_York is 2026-12-09 06:00:00 in the stamp zone machine-local (+08, UTC+0800)). The order generator trades each instrument's last band however old: …
+```
+
+`--help`, a mistyped option or a mistyped process name also exit 1 and start nothing. Never start
+`sysproduction.update_strategy_orders` directly: it has neither check.
+
+| Reason contains | Do |
+|---|---|
+| `<code> band dated <time>, before the cutoff` | Step 7 wrote no band for this session: it was refused, not run, or run before the cutoff. Read step 7's output (its critical), fix the cause, run step 7 after the cutoff, then this step again. After a missed cycle whose step 7 was refused for stale prices, the one-run override `max_price_age_business_days: 1` (step 7) is for the prices only: it lets step 7 write this session's bands, which then pass here; set it back to `0` after that run. The band age has no override, and a band is never edited. |
+| `<code> has no band` | No band was ever written for that instrument (a new instrument, or no step 7 has completed since it was added): run step 7, then this step. |
+| `band could not be read`, `is not a bufferedOptimalPositions`, `is not a time without a zone` | The band store holds something the hook does not write: stop, keep the output and ask. |
+| `<strategy>: could not check (…)` | The strategy's `run_systems` entry, its AFTS3 config, the clock or the band store could not be read; the reason names the error, as step 7's would (`is not an absolute path`, `could not read the AFTS3 config`, `is not a known time zone`, `is not a 24-hour time`, an unexpected keyword argument). Correct it, run step 7, then this step. |
+| `in run_strategy_order_generator but not in run_systems` | The order generator trades a strategy that no `run_systems` entry writes bands for: add its entry, or take the strategy out of `run_strategy_order_generator`. |
+| `could not read the strategies` / `could not set up pysystemtrade's data for the band-age check` | The control config or MongoDB could not be read (the reason names the error): fix it and run this step again. |
 
 After the PASS line comes the same prompt as step 7 (`Which strategy?`, `0: afts3_trend_carry`,
 `1: ALL`, `Your choice? <RETURN for ALL>`): type `0`. The order generator
