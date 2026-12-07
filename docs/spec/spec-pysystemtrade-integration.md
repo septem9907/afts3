@@ -27,7 +27,14 @@ session's cutoff (the band-age check, after the guard and before the process);
 amended in Task 25 fix round 1 (Rulings 84–86): §6.7, a `run_systems` object is resolved as
 `run_systems` resolves it (the hook or a subclass is checked, an object that does not resolve to a
 class refuses), a band dated after the time now refuses, and the check guards the launch of
-`run_strategy_order_generator`, not its trade.
+`run_strategy_order_generator`, not its trade;
+amended in Task 26 (Rulings 75, 78, 79, 81): §6.6 step 5 and §6.7, one stamp zone: the private-config
+key `price_stamp_timezone` (an IANA name, required, no default) names the zone every pysystemtrade
+process on this machine stamps prices in; the hook refuses when the process's local zone has another
+UTC offset at the time now or at 00:00 UTC of any day 400 days either side (before AFTS3 runs;
+Ruling 87) or at an instrument's last price stamp, and the guarded entry point checks it first,
+before the guard and over the same days, for every process it starts, now including the price
+update `update_historical_prices`.
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
@@ -482,15 +489,37 @@ process_configuration_methods:
      if it is Monday to Friday and `price_date_cutoff` (default `"17:00"`, the end of the CME
      Globex day of MES, ZN and NG, after which that session's daily bar is complete) has passed,
      otherwise the last Monday to Friday before it;
-   - the expected stamp date is the calendar date of S's cutoff in the stamp zone, the machine's
-     local zone as pysystemtrade's IB client reads it (`dateutil.tz.tzlocal()`; not a config
-     key). pysystemtrade stamps IB's hourly bars in that zone with the zone stripped, and daily
-     bars at 23:00 of the session date;
+   - the expected stamp date is the calendar date of S's cutoff in the stamp zone, the process's
+     local zone as pysystemtrade's IB client reads it (`dateutil.tz.tzlocal()`), which the
+     private-config key `price_stamp_timezone` must match (the stamp-zone check below).
+     pysystemtrade stamps IB's hourly bars in that zone with the zone stripped, and daily bars at
+     23:00 of the session date;
    - for each instrument, the hook takes the last finite **raw** adjusted-price stamp, before any
      business-day binning, and stops the run when its calendar date is more than
      `max_price_age_business_days` (default `0`) business days (`numpy.busday_count`) before the
      expected stamp date, with a `critical` naming each instrument's last stamp, the expected
      stamp date, S, the time zone, the cutoff and the stamp zone. A later stamp passes.
+
+   **One stamp zone** (amended in Task 26). pysystemtrade stamps IB's hourly bars in the local
+   zone of the process that writes them, so a price update and a hook run in different zones (a
+   launchd or cron job in UTC, a shell with another `TZ`, travel) date the same bar differently.
+   With the hook west of the price update, the expected stamp date is earlier than the dates the
+   bars carry, and a store one session stale passes silently; east of it, a fresh store is refused
+   (loud). So the private config's `price_stamp_timezone` (an IANA name such as `Asia/Singapore`,
+   the machine's own zone; required, no default) names the zone every pysystemtrade process on this
+   machine runs in, and the hook refuses (critical, nothing written) when the key is missing,
+   empty, not a known zone or unreadable, or when its UTC offset differs from the process's local
+   zone: at the time now and at 00:00 UTC of every day from 400 days before to 400 days after it
+   (`targets.stamp_zone_check_instants`, Ruling 87), checked with the freshness keys before AFTS3
+   runs, so a zone with the key's offset today but other daylight-saving rules (`America/Panama`
+   for `America/New_York` in December) is refused whatever the season; and again at each
+   instrument's last adjusted-price stamp read in `price_stamp_timezone`, before the stamps are
+   compared with the expected stamp date, so a stamp from the other side of a daylight-saving
+   change is checked at its own offset. Only offsets are compared: two zones with the same offset
+   at an instant stamp a bar of that instant alike. A refusal names the first instant that
+   differs, both offsets, and how many of the instants checked differ. The price update starts
+   through the guarded entry point, which checks the zone first (§6.7); the bootstrap's seeding has
+   no entry point and keeps a runbook check of the shell's zone.
 
    Why the raw stamp: on a machine 8 h or more ahead of New York (this Mac, Singapore: 12–13 h)
    a session's afternoon bars carry the next local date, so `price_date` (the business-day bin)
@@ -550,7 +579,9 @@ The scheduled and runbook processes that create or send orders (`update_strategy
 cannot find its private config. A separate check in the same shell cannot see what the process then
 reads. So they are started through the bridge's guarded entry point
 `python -m afts3_bridge.run_guarded <process>` (amended in Task 20; the daily-cycle runbook's steps
-9 and 10 start `update_strategy_orders` and `run_stack_handler` this way). It runs the guard on its own
+9 and 10 start `update_strategy_orders` and `run_stack_handler` this way, and, amended in Task 26,
+step 3 starts the price update `update_historical_prices`, the process that writes the price
+stamps). It runs the guard on its own
 `dataBlob` and closes it, which releases the guard's IB client id. Only on a pass does it call the
 pysystemtrade process function, in the same Python process, so the process reads its private config
 from where the guard read it. A refusal, `--help`, a usage error or an unknown process exits 1 and
@@ -561,6 +592,27 @@ pysystemtrade's interactive tools are not guarded: in `interactive_order_stack` 
 and try to execute IB broker orders) and 16 (cash FX trade) send orders to IB and 15 (manual
 trade) creates orders for execution, so the runbook uses only its menus 0 (View) and 4 (Delete
 and clean) (amended in the fix wave, Ruling 72).
+
+**Stamp zone** (amended in Task 26). Before the guard, for every process it starts, the guarded
+entry point checks the stamp zone (§6.6 step 5) from the configuration alone: it reads
+`price_stamp_timezone` from the config the process reads (`get_production_config`, the object
+`dataBlob.config` returns; no `dataBlob`, no connection) and refuses when the key is missing,
+empty or not a known zone, when the config cannot be read, or when its UTC offset differs from the
+process's local zone at the time now or at 00:00 UTC of any day 400 days either side (Ruling 87):
+`FAIL: Stamp-zone check refused: …`, logged as critical,
+exit 1, nothing started and no guard connection opened. So the order is stamp zone → paper-account
+guard → band age (the two order-generating processes) → process, and the PASS line names the zone
+(`PASS: the local time zone matches price_stamp_timezone <zone> and the Gateway session is on paper
+accounts only; starting <process>`). The price update runs the paper-account guard too (not the
+band age): while `PAPER_ACCOUNT_PREFIXES` is empty the guarded price update refuses, like every
+order process, until the owner confirms the rule. Residuals: the zone is checked once, at the start;
+a local zone that differs from `price_stamp_timezone` only for hours around a daylight-saving
+change, between the midnights checked, passes (the hook's check at the last stamps tests the
+hook's own zone at those instants, not the zone a stamp was written in); the
+bootstrap's `seed_price_data_from_IB(instrument_code)` has no entry point (its module prompts for
+the code), so the bootstrap runbook checks the shell's zone before seeding; pysystemtrade's
+scheduled price process `run_daily_prices_updates` (`sysproduction/run_daily_price_updates.py`,
+Stage D) is not guarded.
 
 **Band age** (amended in Task 25). The order generator trades each instrument's last band, however
 old, and a hook run that is refused or not run (daily-cycle step 7) writes no band: step 9 would

@@ -15,8 +15,9 @@ copy them into a file, an issue or a commit.
 
 Checks that the IB Gateway session belongs to a paper account before anything writes optimal
 positions or starts an order process (FR-I12, spec §6.7). The `run_systems` hook runs the same
-guard again as its first step, and steps 9 and 10 start the order processes through
-`afts3_bridge.run_guarded`, which runs it again in the process itself.
+guard again as its first step, and step 3 (the price update) and steps 9 and 10 (the order
+processes) start through `afts3_bridge.run_guarded`, which checks the stamp zone and runs the guard
+again in the process itself.
 
 Needs: IB Gateway running and logged in to the paper account, MongoDB running (pysystemtrade
 takes the IB client id from it), `broker_account` set in pysystemtrade's private config.
@@ -93,8 +94,10 @@ Until this is done the guard refuses every account (`rule is unconfirmed`), so n
   (`run_systems` → `runSystemAFTS3`, `run_strategy_order_generator` →
   `orderGeneratorForBufferedPositions`) are in `private_control_config.yaml`, with `afts3_root` the
   absolute path of the AFTS3 checkout, and those of `private_config.yaml.example` are in
-  `private_config.yaml` (strategy weight, `strategy_list` entry). The same
+  `private_config.yaml` (strategy weight, `strategy_list` entry, `price_stamp_timezone`). The same
   `PYSYS_PRIVATE_CONFIG_DIR` (if you use it) is exported in every shell below.
+- `price_stamp_timezone` in `private_config.yaml` names this Mac's zone, and every shell below runs
+  in it: see "The stamp zone" below.
 - The IB paper account holds **no positions** pysystemtrade does not know about. The stack
   handler compares its records with the broker's contract positions and, on a difference, logs
   `Break for …: locking instrument` (critical) and refuses to trade that instrument
@@ -126,6 +129,52 @@ Until this is done the guard refuses every account (`rule is unconfirmed`), so n
   `sysproduction/linux/scripts` wrappers, which need `~/.profile` and `$SCRIPT_PATH`). Every
   command below was checked at the pin (`e70f2c8`); prompts are quoted from the code.
 
+### The stamp zone (`price_stamp_timezone`)
+
+pysystemtrade stamps IB's hourly bars in the local time zone of **the process that writes them**
+(it converts IB's time to local time and strips the zone), and the hook and the band-age check read
+the stamps and the band dates in their own process's zone. Two processes in different zones date
+the same bar differently: with the hook west of the price update (the price update on Singapore
+time and the hook in a launchd or cron job on UTC, or after travel), a store one session stale
+passes the freshness check silently. So every pysystemtrade process of the cycle runs in one zone,
+the one `price_stamp_timezone` in `private_config.yaml` names.
+
+- **Set it** (required, no default): the IANA name of this Mac's zone. `readlink /etc/localtime`
+  prints `/var/db/timezone/zoneinfo/<name>` (on this Mac `Asia/Singapore`). The fork's
+  `afts3_bridge/examples/private_config.yaml.example` shows the key.
+- **Every shell** of the cycle: `echo "TZ=[$TZ]"` prints `TZ=[]` (the process takes the Mac's
+  zone) or `TZ=[<that name>]`. A scheduled job (Stage D: launchd, cron) does not get your login
+  shell's settings: give it `TZ=<that name>` explicitly.
+- **Who checks.** The guarded entry point (steps 3, 9 and 10) checks it first, from the config
+  alone, before the paper-account guard opens an IB connection. The hook (step 7) checks it before
+  AFTS3 runs, and again at each instrument's last adjusted-price stamp. Both compare the UTC
+  offsets at the time now and at 00:00 UTC of every day from 400 days before to 400 days after it,
+  so a zone with the key's offset today but other daylight-saving rules (`America/Panama` for
+  `America/New_York` in December) is refused whatever the season. Step 4's
+  script reads the stamps in its shell's zone: run it in the same zone. The bootstrap's seeding has
+  no entry point, so bootstrap step 3 checks the shell by hand.
+- **A refusal** reads `Stamp-zone check refused: <reason>. …` (a `FAIL:` line from the guarded
+  entry point, a critical from the hook; nothing started, nothing written). The reasons:
+
+| Reason contains | Do |
+|---|---|
+| `price_stamp_timezone is not set in the private config` | Add the key. A private config pysystemtrade cannot find counts as not set (`Private configuration '…' is missing` above it): fix the folder first (bootstrap step 1.3). |
+| `price_stamp_timezone '…' is not a known time zone` | Correct the name: an IANA name, as `readlink /etc/localtime` prints it after `zoneinfo/`. |
+| `could not read price_stamp_timezone from pysystemtrade's config` | The private config does not parse as a mapping: fix the YAML (bootstrap step 1.3's read-back). |
+| `the process's local time zone is not price_stamp_timezone '<name>': at <time> UTC the process's local zone is UTC±hhmm (…) and <name> is UTC±hhmm (…); offsets differ at N of M instants checked` (the first instant that differs; M is 802, the time now and the 801 midnights) | This process runs in another zone: check `echo "TZ=[$TZ]"` and the Mac's zone, fix them, and start the step again (or start it with `TZ=<name>`). When `<time>` is not today, the zone agrees with the key today but has other daylight-saving rules: use the key's zone itself, not one that only has the same offset now. |
+| the same, ending `(checked at the last adjusted-price stamps, read in price_stamp_timezone: …)` (step 7 only) | The process's zone agrees with the key at the time now and every midnight checked, but not at a last stamp's instant (hours around a daylight-saving change): run step 7 in the configured zone itself (`TZ=<name>`). |
+
+**Never change `price_stamp_timezone` to make a refused process pass.** The stamps already in the
+store were written in the configured zone. Change the key only when the Mac's own zone changes for
+good (a move), and ask first. While travelling, start every step with `TZ=<the configured name>`
+in front of the command, for example `TZ=Asia/Singapore .venv/bin/python -m afts3_bridge.run_guarded
+update_historical_prices`.
+
+Limit: the offsets are compared at the time now and at midnight UTC of each day in the window
+(and, in the hook, also at the last stamps), so a zone that differs from the key only for hours
+around a daylight-saving change, between those midnights, passes. It matters only when one of the
+two zones has daylight saving: `Asia/Singapore` has none.
+
 ## Step 2: the AFTS3 checkout and `uv` (owner, no IB)
 
 The hook runs `uv run --project <afts3_root> afts3 pst positions …` with the AFTS3 checkout as its
@@ -151,17 +200,36 @@ uv run afts3 pst check                 # pinned: yes (the pin, or a bridge-branc
 
 ## Step 3: update the prices (owner, IB)
 
+The price update writes the price stamps, in its own process's zone, so it starts through the
+bridge's guarded entry point: it checks the stamp zone (see "The stamp zone" above; from the config
+alone, before any connection), then runs the paper-account guard (step 1's check), and only then
+starts pysystemtrade's `update_historical_prices` in the same Python process, which reads the
+private config the checks read and stamps in the zone the check saw.
+
 ```bash
-.venv/bin/python -m sysproduction.update_historical_prices
+.venv/bin/python -m afts3_bridge.run_guarded update_historical_prices
+echo "exit status: $?"
 ```
+
+Never start `sysproduction.update_historical_prices` directly: it has neither check. Until the
+paper-account rule is confirmed ("Confirming the paper-account rule", step 1) the guard refuses this
+step too, as it refuses step 1: no cycle runs before that.
+
+**Pass:** the line `PASS: the local time zone matches price_stamp_timezone <your zone> and the
+Gateway session is on paper accounts only; starting update_historical_prices`, then the process's
+own output; once it returns, exit status 0. **Fail:** `FAIL: Stamp-zone check refused: …` (no IB
+connection was opened; see "The stamp zone") or `FAIL: …` with one of step 1's reasons, exit status
+1, nothing downloaded: stop the cycle, fix the cause and run step 3 again. `--help` or a mistyped
+process name also exits 1 and starts nothing.
 
 No prompt. For every contract marked as sampling it downloads recent hourly and daily bars from IB,
 merges them into the store, and writes the merged contract prices
 (`sysproduction/update_historical_prices.py:35-44`, `:236-330`). Needs the Gateway on the paper
 account and MongoDB.
 
-**Check:** lines `Added N rows at frequency … for …` per contract and no traceback. Then look at
-the newest row of each instrument (step 4 does the multiple and adjusted prices).
+**Check:** the PASS line, then lines `Added N rows at frequency … for …` per contract and no
+traceback. Then look at the newest row of each instrument (step 4 does the multiple and adjusted
+prices).
 
 **On failure:**
 
@@ -253,7 +321,8 @@ finite adjusted-price stamp is dated more than `max_price_age_business_days` (de
 business days (Monday to Friday) before the expected stamp date; a later stamp passes. The
 critical names each instrument's last stamp, the expected stamp date, the session, the time zone,
 the cutoff and the stamp zone. The three keys sit in the strategy's `run_systems` entry of the
-private control config (the fork's example shows them); the stamp zone is not a key.
+private control config (the fork's example shows them); the stamp zone is the process's local zone,
+which must match `price_stamp_timezone` in the private config (see "The stamp zone").
 
 - **Holidays.** There is no holiday calendar: on an exchange holiday no new bar arrives, so the
   hook refuses until the next session's bar is in the store, and there is nothing new to trade.
@@ -286,7 +355,8 @@ instrument's last adjusted-price stamp reaches the New York session you expect (
 updated; for a run on Tuesday evening after the close, Tuesday). The script reads the stamps from
 the store's Parquet files (`<store>/futures_adjusted_prices/<CODE>.parquet`, pandas only) and
 applies the hook's rule at the 17:00 New York cutoff. Run it **on the machine that updated the
-store**, since the stamps are in its local time. Save the script below as `check_fresh.py` in
+store**, in a shell in `price_stamp_timezone` (see "The stamp zone"), since the stamps are in that
+local time. Save the script below as `check_fresh.py` in
 your scratch folder (outside both repositories) and run it in the AFTS3 checkout:
 
 <!-- freshness-check-script -->
@@ -403,8 +473,10 @@ give a wrong share once a second strategy exists. The hook refuses a missing or 
 
 ## Step 7: the systems run, through the hook (owner, IB for the guard)
 
-The paper-account guard runs again as the hook's first step. Then the hook asks AFTS3 for the
-targets and writes the buffered optimal positions.
+The paper-account guard runs again as the hook's first step, and the hook checks the stamp zone
+itself (`update_system_backtests` is started directly, not through the guarded entry point): run
+this step in a shell in `price_stamp_timezone` (see "The stamp zone"). Then the hook asks AFTS3 for
+the targets and writes the buffered optimal positions.
 
 ```bash
 .venv/bin/python -m sysproduction.update_system_backtests
@@ -426,14 +498,17 @@ the list prints `Not a valid option` and asks again.) Needs `uv` on this process
 
 What the hook does, in this order (`afts3_bridge/run_system_afts3.py`, `_run_backtest`): the
 paper-account guard; the strategy capital and base currency (USD only); the timeout, the freshness
-keys (`price_date_timezone`, `price_date_cutoff`, `max_price_age_business_days`) and the AFTS3
+keys (`price_date_timezone`, `price_date_cutoff`, `max_price_age_business_days`), the **stamp
+zone** at the time now and the days around it (`price_stamp_timezone` against this process's local
+zone) and the AFTS3
 config (`afts3_root` absolute; the config's instruments and its SHA-256); a refusal when
 pysystemtrade holds an optimal position for this strategy for an instrument that is not in the
 AFTS3 config (see "Retiring an instrument" below); `uv run --project <afts3_root> afts3 pst
 positions …` writing a temporary targets file; checks of that file against pysystemtrade's data
 (the strategy's three instruments exactly, finite numbers, `lower ≤ upper`, each `price_date`
 equal to pysystemtrade's latest adjusted-price date and each `price` to that day's adjusted
-price, the capital passed, the config's SHA-256); the **freshness check**, each instrument's last
+price, the capital passed, the config's SHA-256); the stamp zone again, at each instrument's last
+adjusted-price stamp read in `price_stamp_timezone`; the **freshness check**, each instrument's last
 adjusted-price stamp against the expected stamp date from the clock (see "The hook's freshness
 check" in step 4); each instrument's priced contract; a **copy of the file kept** in the
 strategy's backtest folder; and only then one `bufferedOptimalPositions` per instrument.
@@ -477,6 +552,8 @@ critical line. Causes:
 | Message contains | Do |
 |---|---|
 | `Paper-account guard refused: …` and `PaperAccountError` (the guard logs its own critical and the hook adds none) | Return to step 1. |
+| `Stamp-zone check refused: …` (before AFTS3 runs: the key is missing, empty, unknown or unreadable, or this process's zone has another offset now or on a day within 400 days) | See "The stamp zone": set or correct `price_stamp_timezone`, or start this step in the configured zone (`TZ`). Nothing was run. |
+| `Stamp-zone check refused: …` ending `(checked at the last adjusted-price stamps, read in price_stamp_timezone: …)` (after AFTS3 ran) | This process's zone has the key's offset now but not at a last stamp's date (a daylight-saving change between them): run step 7 in the configured zone itself (`TZ=<name>`). Nothing was written. |
 | `[Errno 2] … 'uv'` or `No such file` | `uv` is not on the PATH of this process (step 2). |
 | `timed out` | AFTS3 took longer than `timeout_seconds` (default 120): run the command by hand to see why; set `timeout_seconds` in the control config entry if justified. |
 | `timeout_seconds … is not a positive number of seconds` | The `timeout_seconds` of the control config entry is not a finite positive number (`inf`, `0`, text): correct it. Nothing was run. |
@@ -531,9 +608,10 @@ Brakes, in `.venv/bin/python -m sysproduction.interactive_controls` (Return exit
 - a manual instrument lock (`interactive_order_stack` → `3` → `33`) is **not** a brake: the
   handler clears every lock that has no position break (`checks.py:54-66`).
 
-Then create the orders. The bridge's guarded entry point runs two checks in this Python process
-and starts pysystemtrade's `update_strategy_orders` only if both pass: first the paper-account
-guard (step 1's check), then the **band-age check** (`afts3_bridge/band_age.py`):
+Then create the orders. The bridge's guarded entry point runs three checks in this Python process
+and starts pysystemtrade's `update_strategy_orders` only if all pass: first the stamp zone (see
+"The stamp zone"; from the config alone), then the paper-account guard (step 1's check), then the
+**band-age check** (`afts3_bridge/band_age.py`):
 
 ```bash
 .venv/bin/python -m afts3_bridge.run_guarded update_strategy_orders
@@ -561,9 +639,11 @@ scheduled `run_strategy_order_generator` (Stage D) waits for its start time, 20:
 default, and trades the bands it finds then, so start it only after step 7 has written this
 session's bands, inside its start window.
 
-**Pass:** the line `PASS: the Gateway session is on paper accounts only and no AFTS3 band is older
-than its session's cutoff; starting update_strategy_orders`, then pysystemtrade's prompt; once the
-process returns, exit status 0.
+**Pass:** the line `PASS: the local time zone matches price_stamp_timezone <your zone>, the Gateway
+session is on paper accounts only and no AFTS3 band is older than its session's cutoff; starting
+update_strategy_orders`, then pysystemtrade's prompt; once the process returns, exit status 0.
+**Fail (stamp zone):** a line `FAIL: Stamp-zone check refused: …`, exit status 1, nothing started,
+no IB connection opened: see "The stamp zone". The guard and the band-age check do not run.
 **Fail (guard):** a line `FAIL: ...` with one of step 1's reasons, exit status 1, nothing started
 and no order created: stop the cycle, as in step 1. The band-age check does not run.
 **Fail (band age):** a line `FAIL: Band-age check refused: <strategy>: <one entry per instrument
@@ -636,8 +716,9 @@ and `broker_account` its process reads from private config. If pysystemtrade doe
 private config it prints `Private configuration '…' is missing or misconfigured` and silently
 falls back to `ib_port: 4001` (`sysdata/config/private_config.py:24-29`, `defaults.yaml:41`),
 which is IB's live default. So the handler is started through the bridge's guarded entry point,
-which runs the paper-account guard in the same Python process and starts the handler only on a
-pass: the handler then reads its private config from where the guard read it (the same
+which checks the stamp zone (from the config alone; a missing private config refuses there, before
+any connection) and runs the paper-account guard in the same Python process and starts the handler
+only on a pass: the handler then reads its private config from where the guard read it (the same
 `PYSYS_PRIVATE_CONFIG_DIR` and folder). In **the shell you will start the handler from**,
 immediately before it:
 
@@ -664,10 +745,11 @@ whole duration.
 echo "exit status: $?"
 ```
 
-The guard's verdict comes before anything the handler prints. `FAIL: ...` with one of step 1's
-reasons and exit status 1: nothing started and nothing was sent; stop the cycle, as in step 1.
-`PASS: the Gateway session is on paper accounts only; starting run_stack_handler`: the handler
-starts in this process. Never start `sysproduction.run_stack_handler` directly: it has no guard of
+The checks' verdict comes before anything the handler prints. `FAIL: Stamp-zone check refused: …`
+(see "The stamp zone") or `FAIL: ...` with one of step 1's reasons, and exit status 1: nothing
+started and nothing was sent; stop the cycle, as in step 1. `PASS: the local time zone matches
+price_stamp_timezone <your zone> and the Gateway session is on paper accounts only; starting
+run_stack_handler`: the handler starts in this process. Never start `sysproduction.run_stack_handler` directly: it has no guard of
 its own.
 
 After the PASS line there is no prompt. **If the prompt comes back within seconds, it did not
@@ -888,6 +970,15 @@ first run; write what you saw (never an account id) in the ADR-001 evidence.
     `price_date_cutoff` or `price_date_timezone`. After an evening price update, also look for a
     23:00 row dated the next session: a next-session daily bar would let a machine in New York
     pass a store one session stale (on this Mac it is still refused); keep those rows and ask.
+15. **The stamp zone.** `price_stamp_timezone` in `private_config.yaml` equals this Mac's zone
+    (`readlink /etc/localtime`), every shell of the cycle prints `TZ=[]` (or that name) for
+    `echo "TZ=[$TZ]"`, and the PASS lines of steps 3, 9 and 10 name it. Note the zone name (never
+    an account id) in the ADR-001 evidence. The check compares UTC offsets, measured at the pin with
+    `dateutil.tz.tzlocal()` against the IANA zone of the same name; no run has yet compared it with
+    the stamps IB bars actually get: on the first run, check that step 3 passes and that the newest
+    hourly stamps step 4 shows are in this zone (on this Mac, Wednesday about 05:00 for Tuesday's
+    session). Before any scheduled run (Stage D), give the launchd or cron job `TZ=<that name>` and
+    check its first PASS line: a job on UTC is refused.
 
 ## Evidence for ADR-001 (first supervised cycles)
 

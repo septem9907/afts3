@@ -164,6 +164,7 @@ name), set it in every shell, and check the read-back below in each one before a
 | `broker_account` | the paper account id, from the Gateway's login window. Never put it anywhere but this file |
 | `parquet_store` | absolute path of a new folder for the store, for example `/Users/you/pst-data/parquet` (create it: `mkdir -p`). The default `/home/me/data/parquet` does not exist on this Mac |
 | `base_currency` | `USD` (the template has it; the hook supports nothing else) |
+| `price_stamp_timezone` | the IANA name of this Mac's time zone: `readlink /etc/localtime` prints `/var/db/timezone/zoneinfo/<name>` (on this Mac `Asia/Singapore`). Required, no default: pysystemtrade stamps IB's bars in the local zone of the process that writes them, so the hook and `afts3_bridge.run_guarded` refuse to run in any other zone (daily-cycle runbook, "The stamp zone") |
 
 `private_control_config.yaml` needs `afts3_root` set to the absolute path of the AFTS3 checkout
 (the hook runs `uv run --project <afts3_root> afts3 pst positions …` with that folder as its working
@@ -176,13 +177,13 @@ cd ../pysystemtrade
 .venv/bin/python -c "
 from sysdata.config.production_config import get_production_config as g
 c = g()
-for k in ('ib_ipaddress', 'ib_port', 'parquet_store', 'base_currency', 'mongo_host'):
+for k in ('ib_ipaddress', 'ib_port', 'parquet_store', 'base_currency', 'mongo_host', 'price_stamp_timezone'):
     print(k, c.get_element_or_default(k, '<unset>'))
 print('broker_account', 'set' if c.get_element_or_default('broker_account', None) else 'NOT SET')
 "
 ```
 
-Expected: your paper port, your store path, `USD`, and `broker_account set`. The line
+Expected: your paper port, your store path, `USD`, your zone's name, and `broker_account set`. The line
 `Private configuration '…' is missing or misconfigured` means the file was not found or did not
 parse: the values printed are then pysystemtrade's defaults (port 4001, store `/home/me/…`), which
 you must not use. Fix the path or the YAML and repeat.
@@ -258,6 +259,28 @@ before its expiry (or before today, for an active one). Expect it to be slow: IB
 historical data can be asked for, and pysystemtrade waits to avoid pacing violations.
 
 Needs: Gateway logged in to the paper account on the configured port, MongoDB running, step 1 done.
+
+**First, the shell's zone.** The seeding stamps every hourly bar in the local zone of the shell it
+runs in, and it has no guarded entry point (`seed_price_data_from_IB(instrument_code)` takes the
+code as an argument and the module prompts for it), so nothing checks the zone for it. Check it by
+hand, in the shell you will seed from, with the bridge's own stamp-zone check, over the same days
+as the guarded entry point (it reads the config only, no IB):
+
+```bash
+cd ../pysystemtrade
+echo "TZ=[$TZ]"      # TZ=[] (the Mac's zone) or TZ=[<your price_stamp_timezone>]
+.venv/bin/python -c "
+from afts3_bridge.run_system_afts3 import require_stamp_zone, utc_now
+from afts3_bridge.targets import stamp_zone_check_instants
+from sysdata.config.production_config import get_production_config
+print('PASS: this shell runs in price_stamp_timezone', require_stamp_zone(get_production_config, stamp_zone_check_instants(utc_now())))
+"
+```
+
+Pass: the last line is `PASS: this shell runs in price_stamp_timezone <your zone>`. Fail: a
+traceback ending in `AFTS3TargetsError: Stamp-zone check refused: …` and exit status 1: set or
+correct `price_stamp_timezone` (step 1.3) or this shell's `TZ` (daily-cycle runbook, "The stamp
+zone"), and check again. Seed only from a shell that passed; check again in any new shell.
 
 Run once per instrument, from `../pysystemtrade`:
 
