@@ -142,17 +142,22 @@ the one `price_stamp_timezone` in `private_config.yaml` names.
 - **Set it** (required, no default): the IANA name of this Mac's zone. `readlink /etc/localtime`
   prints `/var/db/timezone/zoneinfo/<name>` (on this Mac `Asia/Singapore`). The fork's
   `afts3_bridge/examples/private_config.yaml.example` shows the key.
-- **Every shell** of the cycle: `echo "TZ=[$TZ]"` prints `TZ=[]` (the process takes the Mac's
-  zone) or `TZ=[<that name>]`. A scheduled job (Stage D: launchd, cron) does not get your login
-  shell's settings: give it `TZ=<that name>` explicitly.
+- **Every shell** of the cycle: `echo "TZ=[${TZ-unset}]"` prints `TZ=[unset]` (`TZ` not set: the
+  process takes the Mac's zone) or `TZ=[<that name>]`. `TZ=[]` means `TZ` is set but empty, which
+  is UTC: wrong (`unset TZ`, or set the name). A scheduled job (Stage D: launchd, cron) does not get
+  your login shell's settings: give it `TZ=<that name>` explicitly.
 - **Who checks.** The guarded entry point (steps 3, 9 and 10) checks it first, from the config
   alone, before the paper-account guard opens an IB connection. The hook (step 7) checks it before
   AFTS3 runs, and again at each instrument's last adjusted-price stamp. Both compare the UTC
   offsets at the time now and at 00:00 UTC of every day from 400 days before to 400 days after it,
   so a zone with the key's offset today but other daylight-saving rules (`America/Panama` for
   `America/New_York` in December) is refused whatever the season. Step 4's
-  script reads the stamps in its shell's zone: run it in the same zone. The bootstrap's seeding has
-  no entry point, so bootstrap step 3 checks the shell by hand.
+  script reads the stamps in its shell's zone: run it in the same zone. These stamp writers have
+  neither check: the bootstrap's seeding, which has no entry point, so bootstrap step 3 checks the
+  shell by hand; `interactive_manual_check_historical_prices`, step 3's remedy for a price spike,
+  which downloads from IB and writes stamps, so run it only in the shell where step 3 has just
+  passed, or with `TZ=<that name>` in front of the command; and pysystemtrade's scheduled
+  `run_daily_prices_updates` (Stage D, not part of this cycle).
 - **A refusal** reads `Stamp-zone check refused: <reason>. …` (a `FAIL:` line from the guarded
   entry point, a critical from the hook; nothing started, nothing written). The reasons:
 
@@ -161,7 +166,7 @@ the one `price_stamp_timezone` in `private_config.yaml` names.
 | `price_stamp_timezone is not set in the private config` | Add the key. A private config pysystemtrade cannot find counts as not set (`Private configuration '…' is missing` above it): fix the folder first (bootstrap step 1.3). |
 | `price_stamp_timezone '…' is not a known time zone` | Correct the name: an IANA name, as `readlink /etc/localtime` prints it after `zoneinfo/`. |
 | `could not read price_stamp_timezone from pysystemtrade's config` | The private config does not parse as a mapping: fix the YAML (bootstrap step 1.3's read-back). |
-| `the process's local time zone is not price_stamp_timezone '<name>': at <time> UTC the process's local zone is UTC±hhmm (…) and <name> is UTC±hhmm (…); offsets differ at N of M instants checked` (the first instant that differs; M is 802, the time now and the 801 midnights) | This process runs in another zone: check `echo "TZ=[$TZ]"` and the Mac's zone, fix them, and start the step again (or start it with `TZ=<name>`). When `<time>` is not today, the zone agrees with the key today but has other daylight-saving rules: use the key's zone itself, not one that only has the same offset now. |
+| `the process's local time zone is not price_stamp_timezone '<name>': at <time> UTC the process's local zone is UTC±hhmm (…) and <name> is UTC±hhmm (…); offsets differ at N of M instants checked` (the first instant that differs; M is 802, the time now and the 801 midnights) | This process runs in another zone: check `echo "TZ=[${TZ-unset}]"` and the Mac's zone, fix them, and start the step again (or start it with `TZ=<name>`). When `<time>` is not today, the zone agrees with the key today but has other daylight-saving rules: use the key's zone itself, not one that only has the same offset now. |
 | the same, ending `(checked at the last adjusted-price stamps, read in price_stamp_timezone: …)` (step 7 only) | The process's zone agrees with the key at the time now and every midnight checked, but not at a last stamp's instant (hours around a daylight-saving change): run step 7 in the configured zone itself (`TZ=<name>`). |
 
 **Never change `price_stamp_timezone` to make a refused process pass.** The stamps already in the
@@ -173,7 +178,11 @@ update_historical_prices`.
 Limit: the offsets are compared at the time now and at midnight UTC of each day in the window
 (and, in the hook, also at the last stamps), so a zone that differs from the key only for hours
 around a daylight-saving change, between those midnights, passes. It matters only when one of the
-two zones has daylight saving: `Asia/Singapore` has none.
+two zones has daylight saving: `Asia/Singapore` has none. pysystemtrade stores each stamp with the
+offset the C library gives at that instant, while the check reads the process's zone with this
+year's offsets: in a zone whose standard offset changes within the window the check can refuse the
+right key (a refusal, never a pass: keep the message and ask). For `Asia/Singapore`,
+`America/New_York` and `Europe/London` the two agree over the window (spec §6.6 step 5).
 
 ## Step 2: the AFTS3 checkout and `uv` (owner, no IB)
 
@@ -238,6 +247,9 @@ prices).
   `max_price_spike` (8 standard deviations, `defaults.yaml:60`). That contract is not updated.
   Run `.venv/bin/python -m sysproduction.interactive_manual_check_historical_prices`, look at the rows
   it shows, accept the real ones. Do not go on to step 4 for that instrument until it is clean.
+  That tool downloads from IB and writes price stamps with neither the stamp-zone check nor the
+  guard (pysystemtrade's own tool, not the entry point): run it only in the shell where step 3 has
+  just passed, or with `TZ=<price_stamp_timezone>` in front of the command (see "The stamp zone").
 - `No contracts marked for sampling for <instrument>`: the bootstrap's `update_sampled_contracts`
   was not run (or the instrument's contracts have all expired). Run
   `.venv/bin/python -m sysproduction.update_sampled_contracts` (press Return for ALL).
@@ -298,10 +310,10 @@ the New York session **you** type, and the hook's freshness check in step 7, aga
 Both read the stamps as stored, not the business-day dates.
 
 **Why the stamps, not `price_date`.** pysystemtrade stamps IB's hourly bars in this machine's
-local time (it converts IB's time with `tz.tzlocal()` and strips the zone) and each daily bar at
-23:00 of its session date, and the adjusted prices keep every stamp. On a machine 8 h or more
-ahead of New York (this Mac, `Asia/Singapore`: 12–13 h) a session's afternoon bars carry the next
-local date: on this Mac the bars from 11:00 (12:00 in summer) to 16:00 New York of Tuesday's
+local time (it converts IB's time with `tz.tzlocal()` and stores `datetime.fromtimestamp` of it,
+without the zone) and each daily bar at 23:00 of its session date, and the adjusted prices keep
+every stamp. On a machine 8 h or more ahead of New York (this Mac, `Asia/Singapore`: 12–13 h) a
+session's afternoon bars carry the next local date: on this Mac the bars from 11:00 (12:00 in summer) to 16:00 New York of Tuesday's
 session are stamped Wednesday morning. So the last
 business-day bin, the `price_date` of the targets file, is the day **after** the New York session
 (Monday to Thursday; a Friday session's Saturday stamps fold back into Friday). That is
@@ -553,7 +565,7 @@ critical line. Causes:
 |---|---|
 | `Paper-account guard refused: …` and `PaperAccountError` (the guard logs its own critical and the hook adds none) | Return to step 1. |
 | `Stamp-zone check refused: …` (before AFTS3 runs: the key is missing, empty, unknown or unreadable, or this process's zone has another offset now or on a day within 400 days) | See "The stamp zone": set or correct `price_stamp_timezone`, or start this step in the configured zone (`TZ`). Nothing was run. |
-| `Stamp-zone check refused: …` ending `(checked at the last adjusted-price stamps, read in price_stamp_timezone: …)` (after AFTS3 ran) | This process's zone has the key's offset now but not at a last stamp's date (a daylight-saving change between them): run step 7 in the configured zone itself (`TZ=<name>`). Nothing was written. |
+| `Stamp-zone check refused: …` ending `(checked at the last adjusted-price stamps, read in price_stamp_timezone: …)` (after AFTS3 ran) | This process's zone agrees with the key at the time now and every midnight checked (other daylight-saving rules were refused before AFTS3 ran), but not at a last stamp's instant: hours around a daylight-saving change. Run step 7 in the configured zone itself (`TZ=<name>`). Nothing was written. |
 | `[Errno 2] … 'uv'` or `No such file` | `uv` is not on the PATH of this process (step 2). |
 | `timed out` | AFTS3 took longer than `timeout_seconds` (default 120): run the command by hand to see why; set `timeout_seconds` in the control config entry if justified. |
 | `timeout_seconds … is not a positive number of seconds` | The `timeout_seconds` of the control config entry is not a finite positive number (`inf`, `0`, text): correct it. Nothing was run. |
@@ -667,7 +679,7 @@ FAIL: Band-age check refused: afts3_trend_carry: GAS_US band dated 2026-12-08 06
 | `<code> has no band` | No band was ever written for that instrument (a new instrument, or no step 7 has completed since it was added): run step 7, then this step. |
 | `band could not be read`, `is not a bufferedOptimalPositions`, `is not a time without a zone` | The band store holds something the hook does not write: stop, keep the output and ask. |
 | `<strategy>: could not check (…)` | The strategy's `run_systems` entry, its AFTS3 config, the clock or the band store could not be read; the reason names the error, as step 7's would (`is not an absolute path`, `could not read the AFTS3 config`, `is not a known time zone`, `is not a 24-hour time`, an unexpected keyword argument). Correct it, run step 7, then this step. |
-| `<strategy>: object '…' does not resolve …, so the check cannot tell whether it writes AFTS3 bands` (also `its run_systems entry has no object`, `is not a mapping`) | The strategy's `run_systems` `object` is mistyped (name or module) or missing, so step 7 cannot run it and wrote no band: correct it to `afts3_bridge.run_system_afts3.runSystemAFTS3` in the private control config, run step 7, then this step. |
+| `<strategy>: object '…' does not resolve …, so the check cannot tell whether it writes AFTS3 bands` (also `its run_systems entry has no object`, `is not a mapping`) | The strategy's `run_systems` `object` is mistyped (name or module) or missing, so step 7 cannot run it and wrote no band: correct the object in the private control config (for the AFTS3 strategy, `afts3_bridge.run_system_afts3.runSystemAFTS3`), run step 7, then this step. |
 | `in run_strategy_order_generator but not in run_systems` | The order generator trades a strategy that no `run_systems` entry writes bands for: add its entry, or take the strategy out of `run_strategy_order_generator`. |
 | `could not read the strategies` / `could not set up pysystemtrade's data for the band-age check` | The control config or MongoDB could not be read (the reason names the error): fix it and run this step again. |
 
@@ -698,13 +710,17 @@ minus the current position. On the first cycle every position is 0. **An order y
 stop.** The brakes above do not remove it. Do one of these before anything else:
 
 - delete it: `interactive_order_stack` → `4` "Delete and clean" → `41` "Delete specific order ID",
-  or `40` "Delete entire stack" (both say CAREFUL; `42` is the end-of-day process);
+  or `40` "Delete entire stack" (both say CAREFUL; they delete from the stack in MongoDB and send
+  nothing to IB). Never `42`, the end-of-day process (below);
 - set a trade limit as above (checked at step 10);
 - do not start step 10 at all, and leave the stack as it is until the cause is found.
 
-Use only menus `0` (View) and `4` (Delete and clean) of `interactive_order_stack`: menus `12`
-("Create (and try to execute...) IB broker orders") and `16` ("Cash FX trade") send orders to IB
-and `15` ("Manual trade") creates orders for execution, all without the guard.
+Use only menu `0` (View) of `interactive_order_stack` and, under menu `4` (Delete and clean), only
+`40` and `41`. These menus run without the guard: `12` ("Create (and try to execute...) IB broker
+orders") and `16` ("Cash FX trade") send orders to IB, `15` ("Manual trade") creates orders for
+execution, and `42` ("End of day process (cancel orders, mark all orders as complete, delete
+orders)") cancels the unfilled broker orders through the tool's own connection after a `Y` to
+`Are you sure?`. Never use them: an order you want cancelled at IB, cancel in the Gateway or TWS.
 
 **On failure:** a `critical` or traceback from the generator: stop, keep the output.
 
@@ -765,7 +781,8 @@ its own.
 After the PASS line there is no prompt. **If the prompt comes back within seconds, it did not
 start: that is a failure, not "waiting".** The exit status after a PASS is 1 when the bridge's
 handler refused to start or ended on a guard refusal (a traceback ending in
-`GuardedStackHandlerError: …`, logged as critical), and 0 when the handler returned otherwise:
+`GuardedStackHandlerError: …`; a refusal to start is logged as critical with it, a refusal while
+running was logged when it happened), and 0 when the handler returned otherwise:
 after a normal day, but also when pysystemtrade did not start it, so 0 does not mean it ran. Look
 at the lines it printed:
 
@@ -800,7 +817,8 @@ longest method later.
   broker's differ; that instrument is locked and not traded. Investigate before anything else
   (`interactive_diagnostics` → `5` → `52`, and the Gateway's positions);
 - the orders and fills in the Gateway/TWS (paper) against the order stack: `interactive_order_stack`
-  → `0` → `2` (contract order stack), `3` (broker order stack), `4` (IB orders and fills);
+  → `0` → `2` (contract order stack), `3` (broker order stack), `4` (IB orders and fills); the view
+  menu only (step 9: never `12`, `15`, `16` or `42`, and cancel in the Gateway);
 - after the fills the strategy position (`interactive_diagnostics` → `5` → `51`) is inside the band;
 - the Gateway: the handler runs the guard every N minutes on its own connection while it is not
   paused. A Gateway restart or re-login closes that connection; the guard is expected to refuse at
@@ -879,7 +897,8 @@ a new start through the guarded entry point, under Go, resumes. In order:
    were neither cancelled nor modified by the handler afterwards. Cancel there, on the account
    they were placed on, any you do not want to keep working, and note it in the evidence.
 4. Compare the order stacks with the Gateway's orders and fills (`interactive_order_stack` → `0` →
-   `2`, `3`, `4`); never edit the database by hand. Note any difference before restarting.
+   `2`, `3`, `4`, the view menu only: never `42`, which cancels through its own unguarded
+   connection); never edit the database by hand. Note any difference before restarting.
 5. Fix the cause (log the Gateway in to the paper account) and run step 1's check: it must print
    `PASS`.
 6. Set `run_stack_handler` back to Go (step 10, item 2): this clears the STOP.
@@ -1052,14 +1071,16 @@ first run; write what you saw (never an account id) in the ADR-001 evidence.
     23:00 row dated the next session: a next-session daily bar would let a machine in New York
     pass a store one session stale (on this Mac it is still refused); keep those rows and ask.
 15. **The stamp zone.** `price_stamp_timezone` in `private_config.yaml` equals this Mac's zone
-    (`readlink /etc/localtime`), every shell of the cycle prints `TZ=[]` (or that name) for
-    `echo "TZ=[$TZ]"`, and the PASS lines of steps 3, 9 and 10 name it. Note the zone name (never
-    an account id) in the ADR-001 evidence. The check compares UTC offsets, measured at the pin with
-    `dateutil.tz.tzlocal()` against the IANA zone of the same name; no run has yet compared it with
-    the stamps IB bars actually get: on the first run, check that step 3 passes and that the newest
-    hourly stamps step 4 shows are in this zone (on this Mac, Wednesday about 05:00 for Tuesday's
-    session). Before any scheduled run (Stage D), give the launchd or cron job `TZ=<that name>` and
-    check its first PASS line: a job on UTC is refused.
+    (`readlink /etc/localtime`), every shell of the cycle prints `TZ=[unset]` (or that name, never
+    `TZ=[]`) for `echo "TZ=[${TZ-unset}]"`, and the PASS lines of steps 3, 9 and 10 name it. Note
+    the zone name (never an account id) in the ADR-001 evidence. The check compares UTC offsets,
+    measured at the pin with `dateutil.tz.tzlocal()` against the IANA zone of the same name
+    (pysystemtrade stores each stamp as `datetime.fromtimestamp`, the C library's offset at that
+    instant; for `Asia/Singapore` the two agree over the window, spec §6.6 step 5); no run has yet
+    compared it with the stamps IB bars actually get: on the first run, check that step 3 passes
+    and that the newest hourly stamps step 4 shows are in this zone (on this Mac, Wednesday about
+    05:00 for Tuesday's session). Before any scheduled run (Stage D), give the launchd or cron job
+    `TZ=<that name>` and check its first PASS line: a job on UTC is refused.
 16. **The periodic guard.** The guard's entry is in the private control config (step 10, item 4).
     Once, on the paper account with no order on the stack and the market closed (or before the
     first order), restart the Gateway while the handler runs and check, within N minutes, the two

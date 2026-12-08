@@ -268,7 +268,7 @@ as the guarded entry point (it reads the config only, no IB):
 
 ```bash
 cd ../pysystemtrade
-echo "TZ=[$TZ]"      # TZ=[] (the Mac's zone) or TZ=[<your price_stamp_timezone>]
+echo "TZ=[${TZ-unset}]"   # TZ=[unset] (the Mac's zone) or TZ=[<your price_stamp_timezone>]; TZ=[] is UTC: wrong
 .venv/bin/python -c "
 from afts3_bridge.run_system_afts3 import require_stamp_zone, utc_now
 from afts3_bridge.targets import stamp_zone_check_instants

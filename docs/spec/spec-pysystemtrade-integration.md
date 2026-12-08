@@ -41,7 +41,13 @@ control config, 0 to 60) and right before each method that runs on completion (t
 clean-up that cancels broker orders); it starts only under process-control GO; a refusal stops it
 sending for the rest of the process (every stack-handler method refuses, the clean-up included),
 sets process control to STOP before the next method, ends the process and makes the guarded entry
-point exit non-zero; the guard runs once, at the start, only for the other processes.
+point exit non-zero; the guard runs once, at the start, only for the other processes;
+amended in the final fix wave after the whole-change review of Tasks 23a–28 (Ruling 95): §6.7 names
+`interactive_order_stack` menu 42 (the end-of-day process, which cancels broker orders) among the
+unguarded menus and `interactive_manual_check_historical_prices` among the unguarded stamp writers;
+§6.6 step 5 states that pysystemtrade stores `datetime.fromtimestamp` stamps, with the residual of
+a zone whose standard offset changes; §13 C9 names the band-age check, the stamp zone and the
+handler's repeated guard.
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
@@ -497,10 +503,15 @@ process_configuration_methods:
      Globex day of MES, ZN and NG, after which that session's daily bar is complete) has passed,
      otherwise the last Monday to Friday before it;
    - the expected stamp date is the calendar date of S's cutoff in the stamp zone, the process's
-     local zone as pysystemtrade's IB client reads it (`dateutil.tz.tzlocal()`), which the
-     private-config key `price_stamp_timezone` must match (the stamp-zone check below).
-     pysystemtrade stamps IB's hourly bars in that zone with the zone stripped, and daily bars at
-     23:00 of the session date;
+     local zone, which the bridge reads as `dateutil.tz.tzlocal()` (`stamp_zone()`, the call
+     pysystemtrade's IB client converts IB's times with) and which the private-config key
+     `price_stamp_timezone` must match (the stamp-zone check below). pysystemtrade stamps IB's
+     hourly bars in that zone with the zone stripped: it converts each bar's time with
+     `tz.tzlocal()` and stores `datetime.fromtimestamp` of it (`syscore/dateutils.py:660-663`),
+     which takes the C library's local offset at that instant, whereas `tzlocal()` applies the
+     current year's standard and daylight-saving offsets to every instant (amended in the final
+     fix wave, Ruling 95; the residual is under "One stamp zone" below). Daily bars are stamped
+     at 23:00 of the session date;
    - for each instrument, the hook takes the last finite **raw** adjusted-price stamp, before any
      business-day binning, and stops the run when its calendar date is more than
      `max_price_age_business_days` (default `0`) business days (`numpy.busday_count`) before the
@@ -526,7 +537,16 @@ process_configuration_methods:
    at an instant stamp a bar of that instant alike. A refusal names the first instant that
    differs, both offsets, and how many of the instants checked differ. The price update starts
    through the guarded entry point, which checks the zone first (§6.7); the bootstrap's seeding has
-   no entry point and keeps a runbook check of the shell's zone.
+   no entry point and keeps a runbook check of the shell's zone, and the manual price check after a
+   spike (`interactive_manual_check_historical_prices`) runs in the shell where step 3 has just
+   passed (§6.7). Residual (amended in the final fix wave, Ruling 95): the stamps pysystemtrade
+   stores take the C library's offset at each instant (`datetime.fromtimestamp`), the bridge's
+   stamp zone `tzlocal()` the current year's offsets, so in a zone whose standard offset changes
+   within the 400 days either side of the time now the check can refuse a correct configuration
+   (under the right key and `TZ`: a refusal, never a pass). Measured on 2026-12-09 at every hour
+   from 400 days before to 400 days after (19 201 instants): `tzlocal()`, `fromtimestamp` and the
+   IANA zone agree everywhere for `Asia/Singapore`, `America/New_York`, `Europe/London` and
+   `Asia/Almaty` (whose 2024 change is outside that window).
 
    Why the raw stamp: on a machine 8 h or more ahead of New York (this Mac, Singapore: 12–13 h)
    a session's afternoon bars carry the next local date, so `price_date` (the business-day bin)
@@ -612,7 +632,7 @@ order) after one more method, `afts3_paper_guard`, first. The guard runs on the 
   stop time or on STOP, whatever its status; `safe_stack_removal` cancels every unfilled broker
   order through the session.
 
-The handler refuses to start (critical, nothing started, no connection opened) unless
+The handler refuses to start (critical, nothing started, no IB connection opened) unless
 `run_stack_handler`'s process-control status is GO: under PAUSE no guard would run before the
 clean-up's own. It also refuses unless the entry repeats the guard, with N from 0 to 60 (a method
 missing from the control config would run once).
@@ -646,9 +666,14 @@ Limits that remain:
 
 The runbook still runs the standalone check after any Gateway restart or re-login.
 pysystemtrade's interactive tools are not guarded: in `interactive_order_stack` menus 12 (create
-and try to execute IB broker orders) and 16 (cash FX trade) send orders to IB and 15 (manual
-trade) creates orders for execution, so the runbook uses only its menus 0 (View) and 4 (Delete
-and clean) (amended in the fix wave, Ruling 72).
+and try to execute IB broker orders) and 16 (cash FX trade) send orders to IB, 15 (manual trade)
+creates orders for execution, and 42 under menu 4 ("End of day process (cancel orders, mark all
+orders as complete, delete orders)") cancels the unfilled broker orders of pysystemtrade's stack
+through the tool's own connection (`stackHandler.safe_stack_removal`, after a `Y` to `Are you
+sure?`). So the runbook uses only its menu 0 (View) and, under menu 4 (Delete and clean), only 40
+and 41, which delete orders from the stack in MongoDB and send nothing to IB; never 42: an order
+to cancel is cancelled in the Gateway (amended in the fix wave, Ruling 72; menu 42 named in the
+final fix wave, Ruling 95).
 
 **Stamp zone** (amended in Task 26). Before the guard, for every process it starts, the guarded
 entry point checks the stamp zone (§6.6 step 5) from the configuration alone: it reads
@@ -667,9 +692,13 @@ a local zone that differs from `price_stamp_timezone` only for hours around a da
 change, between the midnights checked, passes (the hook's check at the last stamps tests the
 hook's own zone at those instants, not the zone a stamp was written in); the
 bootstrap's `seed_price_data_from_IB(instrument_code)` has no entry point (its module prompts for
-the code), so the bootstrap runbook checks the shell's zone before seeding; pysystemtrade's
-scheduled price process `run_daily_prices_updates` (`sysproduction/run_daily_price_updates.py`,
-Stage D) is not guarded.
+the code), so the bootstrap runbook checks the shell's zone before seeding;
+`interactive_manual_check_historical_prices`, the tool the price update names after a spike,
+downloads from IB and writes stamps (`update_historical_prices_for_instrument`) with neither the
+zone check nor the guard, so the daily-cycle runbook runs it only in the shell where step 3 has
+just passed, or with `TZ=<price_stamp_timezone>` (the hook's check at the last stamps tests the
+hook's zone, not this writer's); pysystemtrade's scheduled price process
+`run_daily_prices_updates` (`sysproduction/run_daily_price_updates.py`, Stage D) is not guarded.
 
 **Band age** (amended in Task 25). The order generator trades each instrument's last band, however
 old, and a hook run that is refused or not run (daily-cycle step 7) writes no band: step 9 would
@@ -804,7 +833,7 @@ v3.0 unchanged (NFR-I10); docs and the map updated; its notebooks executing; a p
 | C6 | **macOS.** pysystemtrade's scripts and crontab assume Linux. | Stage C runs the one-shot `update_*` scripts by hand; scheduling (launchd or cron) is Stage D. |
 | C7 | **Dynamic optimisation (ch25) cannot run in this slice.** It needs actual broker positions as an input. | Refused by `latest_targets`; a later intent can pass current positions to AFTS3. |
 | C8 | **Capital.** pysystemtrade's strategy capital comes from the paper account's value and strategy weights, not from the AFTS3 config. | The hook passes it with `--capital`; the config's `capital` is a placeholder for production. |
-| C9 | **Orders reach IB.** Even on paper, a wrong position is a real order. | Guard (§6.7); the hook's checks of the targets file against the store (§6.6), which catch a store that changed under the file but not one stale everywhere; the hook's freshness check against the wall clock (§6.6 step 5): each instrument's last raw adjusted-price stamp against the date the expected session's cutoff carries in the machine's zone, which refuses a store stale everywhere after the cutoff, with the limits §6.6 step 5 states (amended 2026-12-07, plan Task 18, and in fix round 1, Ruling 70; limits amended in the fix wave, Ruling 72); the runbook's freshness check, the same rule against the New York session the owner types, the earlier check before capital and systems (amended in Stage C); first cycles supervised; reconciliation every day. |
+| C9 | **Orders reach IB.** Even on paper, a wrong position is a real order. | Guard (§6.7), with the guarded entry point's stamp-zone check before it and band-age check after it, and the guard repeated inside the stack handler (§6.7, amended in Tasks 25–27); the hook's checks of the targets file against the store (§6.6), which catch a store that changed under the file but not one stale everywhere; the hook's freshness check against the wall clock (§6.6 step 5): each instrument's last raw adjusted-price stamp against the date the expected session's cutoff carries in the machine's zone, which refuses a store stale everywhere after the cutoff, with the limits §6.6 step 5 states (amended 2026-12-07, plan Task 18, and in fix round 1, Ruling 70; limits amended in the fix wave, Ruling 72); the runbook's freshness check, the same rule against the New York session the owner types, the earlier check before capital and systems (amended in Stage C); first cycles supervised; reconciliation every day. |
 | C10 | **Natural gas is a large contract** (NG, 10 000 MMBtu). | Fine with a paper account's capital; for real money it would be replaced by a smaller contract. Owner may swap it. |
 | C11 | **pysystemtrade's configuration files** (instrument, roll and spread-cost config) come from its repository. | Treated as configuration, not market data, so allowed under D6. Confirm. |
 
