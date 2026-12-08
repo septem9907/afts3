@@ -17,8 +17,7 @@ Checks that the IB Gateway session belongs to a paper account before anything wr
 positions or starts an order process (FR-I12, spec §6.7). The `run_systems` hook runs the same
 guard again as its first step, and step 3 (the price update) and steps 9 and 10 (the order
 processes) start through `afts3_bridge.run_guarded`, which checks the stamp zone and runs the guard
-again in the process itself. The stack handler (step 10) also repeats the guard every few minutes
-while it runs.
+again in the process itself. The stack handler (step 10) also repeats the guard while it runs.
 
 Needs: IB Gateway running and logged in to the paper account, MongoDB running (pysystemtrade
 takes the IB client id from it), `broker_account` set in pysystemtrade's private config.
@@ -721,17 +720,20 @@ which checks the stamp zone (from the config alone; a missing private config ref
 any connection) and runs the paper-account guard in the same Python process and starts the handler
 only on a pass: the handler then reads its private config from where the guard read it (the same
 `PYSYS_PRIVATE_CONFIG_DIR` and folder). The handler it starts is the bridge's
-(`afts3_bridge.guarded_stack_handler`): pysystemtrade's stack handler with the guard repeated every
-N minutes on the handler's own IB connection (spec §6.7). In **the shell you will start the handler
-from**, immediately before it:
+(`afts3_bridge.guarded_stack_handler`): pysystemtrade's stack handler with the guard repeated on the
+handler's own IB connection, first, then every N minutes while the process is not paused, and right
+before its end-of-day clean-up (spec §6.7). In **the shell you will start the handler from**,
+immediately before it:
 
 1. confirm which config this shell loads (the read-back of bootstrap step 1.3: it must print your
    paper port, your store, `broker_account set`, and not the line `Private configuration …
    missing`). Do it again whenever the handler is restarted, however short the time since step 9;
-2. check the process status and set it to Go. Step 11's STOP persists after the process ends, so
-   the next day's start returns at once. In `interactive_controls`: `4` → `40` (View process
-   controls and status): if `run_stack_handler` is not on Go, `4` → `41` (Change status of process
-   control) → `run_stack_handler` → `1` (Go);
+2. check the process status and set it to Go. The bridge's handler starts only on Go: on PAUSE,
+   STOP or NO-RUN it refuses to start (below). Step 11's STOP persists after the process ends, and
+   a guard refusal leaves STOP too: if the last day ended on a guard refusal (step 10, "A guard
+   refusal while it runs"), follow step 11's "After a guard refusal" before setting Go. In
+   `interactive_controls`: `4` → `40` (View process controls and status): if `run_stack_handler` is
+   not on Go, `4` → `41` (Change status of process control) → `run_stack_handler` → `1` (Go);
 3. check the window. The process runs only between its start and stop times in the Mac's local
    time, by default `00:01` and `19:45` (`syscontrol/control_config.yaml:3,15`). Started before
    `00:01` it waits; started **after `19:45` it returns at once** (`syscontrol/run_process.py:98-101,
@@ -740,10 +742,10 @@ from**, immediately before it:
    (it merges with the defaults) and confirm it with `interactive_controls` → `4` → `45` (View
    process configuration).
 4. check the guard's entry in the private control config: `process_configuration_methods:
-   run_stack_handler: afts3_paper_guard:` with `frequency: 5` (N, in minutes) and
+   run_stack_handler: afts3_paper_guard:` with `frequency: 5` (N, in minutes, 0 to 60) and
    `max_executions: -1`, as in the bridge's `afts3_bridge/examples/private_control_config.yaml.example`
-   (it merges with pysystemtrade's own methods). Without it the handler refuses to start
-   (below).
+   (it merges with pysystemtrade's own methods). Without it, or with a frequency above 60, the
+   handler refuses to start (below).
 
 Then start it, with the stack checked and you watching. The first cycles are supervised for their
 whole duration.
@@ -761,23 +763,33 @@ run_stack_handler`: the handler starts in this process. Never start `sysproducti
 its own.
 
 After the PASS line there is no prompt. **If the prompt comes back within seconds, it did not
-start: that is a failure, not "waiting".** After a PASS the exit status is 0 either way. Look at
-the lines it printed: `Passed finish time of process` (outside the window), `Process control
-marked as STOP` or `Can't start process run_stack_handler at all since STOPPED by control` (status
-not Go), `because process NO RUN status`, `because already running` (see below). Fix the cause
-and start again; nothing was sent. A traceback ending in `GuardedStackHandlerError: Paper-account
-guard not scheduled to repeat: …` (exit status 1, logged as critical) means item 4: the guard's
-entry is missing or would not repeat (the message names the values it read); add the entry and
-start again; nothing was sent. A started handler stays in the foreground and prints a line every
-minute or so; it runs the loop described next.
+start: that is a failure, not "waiting".** The exit status after a PASS is 1 when the bridge's
+handler refused to start or ended on a guard refusal (a traceback ending in
+`GuardedStackHandlerError: …`, logged as critical), and 0 when the handler returned otherwise:
+after a normal day, but also when pysystemtrade did not start it, so 0 does not mean it ran. Look
+at the lines it printed:
 
-It loops, every half second, over `afts3_paper_guard` (first, every N minutes: the paper-account
-guard on the handler's own connection), then pysystemtrade's methods in their order:
+- `GuardedStackHandlerError: run_stack_handler's process-control status is PAUSE, not GO: …` (or
+  `STOP`, `NO-RUN`; exit status 1): item 2. On STOP after a guard refusal, step 11's "After a
+  guard refusal" first;
+- `GuardedStackHandlerError: Paper-account guard not scheduled to repeat: …` (exit status 1): item
+  4, the guard's entry is missing or would not repeat (the message names the values it read);
+- `Passed finish time of process` (outside the window, item 3), `because already running` (see
+  below; both exit status 0).
+
+Fix the cause and start again; nothing was sent. A started handler stays in the foreground and
+prints a line every minute or so; it runs the loop described next.
+
+It loops, every half second, over `afts3_paper_guard` (first in the first pass, then every N
+minutes: the paper-account guard on the handler's own connection), then pysystemtrade's methods in
+their order:
 `check_external_position_break`, `spawn_children_from_new_instrument_orders` (contract orders from
 the instrument orders), `generate_force_roll_orders`, `create_broker_orders_from_contract_orders`
 (**this sends orders to IB**), `process_fills_stack`, `handle_completed_orders` and
 `refresh_additional_sampling_all_instruments` (`sysproduction/run_stack_handler.py:14-28`);
-`safe_stack_removal` runs once, when the process ends (step 11). The guard runs between methods,
+`safe_stack_removal` runs once, when the process ends (step 11), right after a guard run of its
+own, and only if that passes. Under PAUSE no method runs, the guard included. The guard runs
+between methods,
 not inside one: `create_broker_orders_from_contract_orders` with an order algo managing its orders
 (up to ten minutes each) finishes first, so a session change is seen up to N minutes plus the
 longest method later.
@@ -790,23 +802,31 @@ longest method later.
 - the orders and fills in the Gateway/TWS (paper) against the order stack: `interactive_order_stack`
   → `0` → `2` (contract order stack), `3` (broker order stack), `4` (IB orders and fills);
 - after the fills the strategy position (`interactive_diagnostics` → `5` → `51`) is inside the band;
-- the Gateway: the handler runs the guard every N minutes on its own connection. A Gateway restart
-  or re-login closes that connection, and the next guard run refuses (below); an account change
-  that kept the connection open would not be seen. After any Gateway restart or re-login, also run
-  step 1's check (another shell is fine, same `PYSYS_PRIVATE_CONFIG_DIR`). On `FAIL`, stop the
-  handler (step 11); on `not a paper account`, log the Gateway out first, as in step 1.
+- the Gateway: the handler runs the guard every N minutes on its own connection while it is not
+  paused. A Gateway restart or re-login closes that connection; the guard is expected to refuse at
+  its next run (`reports no accounts`), but no run has shown yet whether it sees the closed
+  connection before another method fails on it (checklist item 16); an account change that kept
+  the connection open would not be seen. After any Gateway restart or re-login, also run step 1's
+  check (another shell is fine, same `PYSYS_PRIVATE_CONFIG_DIR`). On `FAIL`, stop the handler (step
+  11); on `not a paper account`, log the Gateway out first, as in step 1.
 
 **A guard refusal while it runs.** The handler logs two criticals (each can send an email):
 `Paper-account guard refused: <reason>` (one of step 1's reasons; after a Gateway restart, `the
 Gateway session reports no accounts`) or nothing before the second when the guard could not run,
 then `run_stack_handler stopped sending: <reason>. No stack-handler method runs again in this
 process, so no broker order and no cancellation goes through this session (orders already working
-at IB stay working); process control set to PAUSE. Resume by hand only: AFTS3 runbook
-pst-daily-cycle, step 11`. If it says `process control could not be set to PAUSE (…)` instead,
-the handler still sends nothing. From then on the process keeps running and sends nothing:
-`interactive_controls` → `4` → `40` shows `run_stack_handler` on `PAUSE`, and a method it is asked
-to run logs `<method> not run: run_stack_handler stopped sending (…)` once. It does not resume on
-its own, nor when you set it back to Go: follow step 11, "After a guard refusal".
+at IB stay working); process control set to STOP. Resume by hand only: AFTS3 runbook
+pst-daily-cycle, step 11`. The handler then ends at once, before its next method, without its
+clean-up (`safe_stack_removal not run: …`, a warning): `Process control run_stack_handler marked
+close`, then a traceback ending in `GuardedStackHandlerError: run_stack_handler ended after the
+paper-account guard refused: …`, and exit status 1. `interactive_controls` → `4` → `40` shows
+`run_stack_handler` on `STOP`, so it does not start again until you set Go. A refusal right before
+the end-of-day clean-up (at the stop time or on your STOP) looks the same. If the critical says
+`process control could not be set to STOP (…)` instead, the handler still sends nothing but keeps
+running until its stop time: each method it is asked to run logs `<method> not run:
+run_stack_handler stopped sending (…)` once, and process control still records each method's start
+and end and shows the status Go, though nothing ran; stop it as in step 11. Either way: step 11,
+"After a guard refusal".
 
 **On failure:**
 
@@ -825,14 +845,18 @@ Stop it from process control, not with Control-C:
 - `.venv/bin/python -m sysproduction.interactive_controls` → `4` → `41` (Change status of process
   control) → choose `run_stack_handler` → `3` ("Stop (and don't run if not started)").
 - Or `4` (Pause) to keep the process alive but run no methods, which holds orders as they are
-  until the process ends: at its stop time (or on a later STOP) it still runs `safe_stack_removal`
-  (below), as pysystemtrade does not check PAUSE then.
+  until the process ends. The guard does not run while paused either. At the stop time (or on a
+  later STOP) pysystemtrade still runs `safe_stack_removal` (below), as it does not check PAUSE
+  then; the bridge runs the guard on the handler's connection right before it, and the clean-up
+  runs only if the guard passes. A paused handler cannot be started again: the next start is
+  refused until the status is Go (step 10, item 2).
 
-On STOP the handler finishes its loop and runs `safe_stack_removal` on exit: it cancels unfilled
-broker orders, processes fills and completions and clears the stack
-(`sysexecution/stack_handler/stack_handler.py:23-52`). After a guard refusal it does not: the line
-`safe_stack_removal not run: …` means the unfilled broker orders stay working at IB. Wait for
-`Process control run_stack_handler marked close`, or for the process to exit. **STOP stays set after the process has ended: before
+On STOP the handler finishes its loop and runs `safe_stack_removal` on exit, after a guard run on
+its connection: it cancels unfilled broker orders, processes fills and completions and clears the
+stack (`sysexecution/stack_handler/stack_handler.py:23-52`). After a guard refusal, earlier or in
+that last guard run, it does not: the line `safe_stack_removal not run: …` means the unfilled
+broker orders stay working at IB. Wait for `Process control run_stack_handler marked close`, or for
+the process to exit. **STOP stays set after the process has ended: before
 the next cycle's step 10, set it back to Go** (step 10, item 2). Control-C instead skips
 `safe_stack_removal`: broker orders **stay working at IB** (cancel them in the Gateway), orders
 stay on the stack, and the process stays marked running (see the `already running` fix above).
@@ -840,15 +864,17 @@ Unfilled orders at the end of a clean day are cancelled by that clean-up: they a
 
 ### After a guard refusal (owner)
 
-The refused handler sends nothing more, whatever its process status: only a new start through the
-guarded entry point resumes. In order:
+The refusal set `run_stack_handler` to STOP and ended the handler; it sends nothing more, and only
+a new start through the guarded entry point, under Go, resumes. In order:
 
 1. Read the reason in the first critical (step 1's table). On `not a paper account`, or a
    `broker_account` that is not among the session's accounts, log the Gateway out before anything
    else.
-2. Stop the refused handler: `interactive_controls` → `4` → `41` → `run_stack_handler` → `3`
-   (Stop). It exits at its next pass without its clean-up (`safe_stack_removal not run: …`); wait
-   for `Process control run_stack_handler marked close` or for the prompt.
+2. Check that the handler has ended: the prompt is back (exit status 1) and `interactive_controls`
+   → `4` → `40` shows `run_stack_handler` on STOP and not running. If the critical said `process
+   control could not be set to STOP`, the handler is still running and sending nothing: stop it
+   (`4` → `41` → `run_stack_handler` → `3`) and wait for `Process control run_stack_handler marked
+   close` or the prompt.
 3. Look at the orders still working at IB in the Gateway or TWS: orders placed before the refusal
    were neither cancelled nor modified by the handler afterwards. Cancel there, on the account
    they were placed on, any you do not want to keep working, and note it in the evidence.
@@ -856,10 +882,9 @@ guarded entry point resumes. In order:
    `2`, `3`, `4`); never edit the database by hand. Note any difference before restarting.
 5. Fix the cause (log the Gateway in to the paper account) and run step 1's check: it must print
    `PASS`.
-6. Set `run_stack_handler` back to Go (step 10, item 2): this clears both the guard's PAUSE and your
-   STOP.
-7. Start it again with step 10, all its items; its start checks and its first guard run come
-   before any method.
+6. Set `run_stack_handler` back to Go (step 10, item 2): this clears the STOP.
+7. Start it again with step 10, all its items: its start checks come first, and its first guard
+   run, on its own connection, comes before any other method.
 
 ## Step 12: reconcile
 
@@ -1038,11 +1063,12 @@ first run; write what you saw (never an account id) in the ADR-001 evidence.
 16. **The periodic guard.** The guard's entry is in the private control config (step 10, item 4).
     Once, on the paper account with no order on the stack and the market closed (or before the
     first order), restart the Gateway while the handler runs and check, within N minutes, the two
-    criticals of step 10 ("A guard refusal while it runs", `reports no accounts`),
-    `run_stack_handler` on `PAUSE` in `interactive_controls` → `4` → `40`, nothing sent after it,
-    and that step 11's "After a guard refusal" brings it back. Note the times (never an account id)
-    in the ADR-001 evidence. No run has yet shown how `ib_async` reports the closed connection on
-    this Gateway; the guard refuses on an empty account list or on any error reading it.
+    criticals of step 10 ("A guard refusal while it runs", `reports no accounts`), the handler
+    ending with exit status 1, `run_stack_handler` on `STOP` in `interactive_controls` → `4` → `40`,
+    nothing sent after it, and that step 11's "After a guard refusal" brings it back. Note the
+    times (never an account id) in the ADR-001 evidence. No run has yet shown how `ib_async`
+    reports the closed connection on this Gateway, or whether another method fails on it first;
+    the guard refuses on an empty account list or on any error reading it.
 
 ## Evidence for ADR-001 (first supervised cycles)
 

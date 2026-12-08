@@ -35,11 +35,13 @@ UTC offset at the time now or at 00:00 UTC of any day 400 days either side (befo
 Ruling 87) or at an instrument's last price stamp, and the guarded entry point checks it first,
 before the guard and over the same days, for every process it starts, now including the price
 update `update_historical_prices`;
-amended in Task 27 (Rulings 76, 78): §6.7, the stack handler repeats the guard every N minutes on
-its own connection (N is the guard method's frequency in the private control config) and a refusal
-stops it sending for the rest of the process: every stack-handler method refuses, the end-of-day
-clean-up that cancels broker orders included, and process control is set to PAUSE before the next
-method; the guard runs once, at the start, only for the other processes.
+amended in Task 27 (Rulings 76, 78, 89–92): §6.7, the stack handler repeats the guard on its own
+connection: first, every N minutes while not paused (N, the guard method's frequency in the private
+control config, 0 to 60) and right before each method that runs on completion (the end-of-day
+clean-up that cancels broker orders); it starts only under process-control GO; a refusal stops it
+sending for the rest of the process (every stack-handler method refuses, the clean-up included),
+sets process control to STOP before the next method, ends the process and makes the guarded entry
+point exit non-zero; the guard runs once, at the start, only for the other processes.
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
@@ -597,26 +599,52 @@ at the start.
 and sends the orders and cancellations, so it repeats the guard. `run_guarded run_stack_handler`
 starts `afts3_bridge.guarded_stack_handler.run_stack_handler`: pysystemtrade's stack-handler
 process, whose timer list is upstream's (`get_list_of_timer_functions_for_stack_handler()`, in its
-order) after one more method, `afts3_paper_guard`, first. That method runs the guard on the stack
-handler's own `dataBlob`, the IB connection orders and cancellations go through, every N minutes:
-N is its `frequency` under `process_configuration_methods: run_stack_handler: afts3_paper_guard`
-in the private control config, with `max_executions: -1` (the bridge's example sets N = 5). A
-method missing from the control config would run once, so the handler refuses to start
-(critical, nothing started) unless the entry repeats the guard. At the pin, process-control PAUSE
-and STOP stop the next method but not `safe_stack_removal`, which runs when the process ends (stop
-time or STOP) and cancels every unfilled broker order through the session; a method that raises
-ends the process without it but leaves process control marked running. So a refusal (any
-exception from the guard counts) stops sending in the bridge: every stack-handler method, the
-clean-up included, refuses for the rest of the process; the guard sets process control to PAUSE
-before the next method runs; the refusal is logged as critical (`run_stack_handler stopped
-sending: …`). A later pass does not resume: the owner stops the process, sets it back to Go and
-starts it again through the guarded entry point (daily-cycle runbook, step 11). Residuals: the
-guard runs between methods, not inside one, so a session change is seen up to N minutes plus the
-longest method later (the default order algo manages an order for up to ten minutes and may modify
-or cancel it meanwhile); it reads the account list `ib_async` holds for the connection, which a
-Gateway restart or re-login clears by closing the connection (refused), so an account change that
-kept the connection open would not be seen; orders already working at IB when it refuses stay
-working. The runbook still runs the standalone check after any Gateway restart or re-login.
+order) after one more method, `afts3_paper_guard`, first. The guard runs on the stack handler's own
+`dataBlob`, the IB connection orders and cancellations go through:
+
+- on the first pass, before any other method;
+- then every N minutes while the process is not paused. N is the method's `frequency` under
+  `process_configuration_methods: run_stack_handler: afts3_paper_guard` in the private control
+  config, with `max_executions: -1`; the bridge's example sets N = 5. pysystemtrade's PAUSE skips
+  the guard like every other method;
+- and immediately before each method that runs on completion only (`safe_stack_removal` at the
+  pin), as the control config marks them. pysystemtrade runs these when the process ends, at its
+  stop time or on STOP, whatever its status; `safe_stack_removal` cancels every unfilled broker
+  order through the session.
+
+The handler refuses to start (critical, nothing started, no connection opened) unless
+`run_stack_handler`'s process-control status is GO: under PAUSE no guard would run before the
+clean-up's own. It also refuses unless the entry repeats the guard, with N from 0 to 60 (a method
+missing from the control config would run once).
+
+A refusal (any exception from the guard counts) stops sending for the rest of the process: every
+stack-handler method refuses, the clean-up included. The guard sets process control to STOP before
+the next method runs. pysystemtrade checks STOP before each method, so the process ends at once,
+and it refuses a later start while STOP is set (PAUSE would neither end the process nor block a
+start). The refusal is logged as critical (`run_stack_handler stopped sending: …`), and the handler
+raises when the process returns, so the guarded entry point exits non-zero. A later pass does not
+resume: the owner follows the daily-cycle runbook, step 11, sets the process back to Go and starts
+it again through the guarded entry point.
+
+Limits that remain:
+
+- The guard runs between methods, not inside one. A session change is seen up to N minutes plus
+  the longest method later (the default order algo manages each order for up to ten minutes and may
+  modify or cancel it meanwhile).
+- While the owner has the process paused, no method runs and the guard does not run until the
+  clean-up's own guard run.
+- The guard reads the account list `ib_async` holds for the connection. ib_async clears it when it
+  processes the connection's close, so a Gateway restart or re-login is expected to be refused
+  ("reports no accounts"). No run has shown yet whether the guard sees that before another method
+  fails on the closed connection (runbook checklist item 16), and an account change that kept the
+  connection open would not be seen.
+- Orders already working at IB when the guard refuses stay working.
+- If the STOP write fails, the latch still holds, but the refused process runs on, sending nothing,
+  until its stop time or the owner's STOP, and keeps its IB connection.
+- A message from a guard that could not run carries the exception's text, as paper_guard's own
+  readers do.
+
+The runbook still runs the standalone check after any Gateway restart or re-login.
 pysystemtrade's interactive tools are not guarded: in `interactive_order_stack` menus 12 (create
 and try to execute IB broker orders) and 16 (cash FX trade) send orders to IB and 15 (manual
 trade) creates orders for execution, so the runbook uses only its menus 0 (View) and 4 (Delete
