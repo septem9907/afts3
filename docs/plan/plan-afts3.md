@@ -10,7 +10,13 @@ chapter, golden-master regression tests, bug log, chapter map and the AFTS3 Book
 **Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md) (accepted 2026-11-22), from
 [`docs/intent/intent-afts3.md`](../intent/intent-afts3.md) rev 2.
 
-Date: 2026-11-22. Status: **accepted; M0, M1, M2 (2026-11-22), M3 (2026-11-23), M4 (2026-11-25), M5 (2026-11-26), M6 and M7 (2026-11-27) complete. v3.0 is complete, pending the owner's decision on merging `develop` into `main` (see `docs/handover/HANDOVER.md`).**
+Date: 2026-11-22. Status: **accepted; M0, M1, M2 (2026-11-22), M3 (2026-11-23), M4 (2026-11-25), M5 (2026-11-26), M6 and M7 (2026-11-27) complete. v3.0 is complete; `develop` was merged into `main` on 2026-11-27 with the owner's approval (see `docs/handover/HANDOVER.md`).** Work after v3.0 has its own intent, spec and plan (section "After v3.0" below).
+
+## After v3.0
+
+| Work | Documents | Status (2026-12-09) |
+|---|---|---|
+| AFTS3 × pysystemtrade integration, milestones M8–M10 (Stages A–C), branch `feature/pysystemtrade-integration` | `docs/intent/intent-pysystemtrade-integration.md`, `docs/spec/spec-pysystemtrade-integration.md`, `plan-pysystemtrade-integration.md` | Stages A and B complete; Stage C's agent work complete, its gate waiting on the owner's IB steps; not yet merged into `develop`. What remains: `docs/handover/merge-readiness.md`. |
 
 ## Why several plans
 
