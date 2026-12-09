@@ -7,6 +7,7 @@ at the Stage A gate (§4.2, §4.3, §7) to the implemented daily rule; amended a
 (§4.2, §4.4, §7: pysystemtrade's business-day rule for prices, the pin accepts the bridge branch);
 amended at the M9 gate (§4.2, §4.4, §7: carry follows pysystemtrade's per-business-day mean of the
 annualised roll, the pin also refuses modified tracked `*.yaml`, `*.yml` and `*.csv` files);
+amended 2026-12-09 (owner decision, plan Task 29): §4.4, the pin check accepts the fork's root `.gitignore` and a deleted root `CLAUDE.md`;
 amended in Stage C (§6.3: `update_sampled_contracts` runs after the multiple prices exist, the
 scripts are called as functions, `pst-bootstrap.md`; §6.6 and §13 C3: the report entry point is
 `python -m afts3_bridge.report`, `strategy_report` is left out of `run_reports` for this strategy;
@@ -310,8 +311,11 @@ checkout needed; the existing hourly test skips because `available("hourly")` is
   `uv pip install -e ".[parquet,dev]"` inside the checkout (no lock file is written into the fork).
 - `afts3.integrations.pysystemtrade.PINNED_COMMIT` holds the commit AFTS3 was verified against;
   `runner.py` compares it with `git -C <root> rev-parse HEAD` before every driver call. HEAD may be
-  the pin, or a descendant of it whose `git diff --name-only <pin> HEAD` touches only `afts3_bridge/`
-  and `AFTS3-PATCHES.md` (the fork's bridge branch); anything else stops with HEAD, the pin and the
+  the pin, or a descendant of it whose `git diff --name-status --no-renames -z <pin> HEAD` lists only paths under
+  `afts3_bridge/`, `AFTS3-PATCHES.md`, the root `.gitignore` (added or modified) and the root
+  `CLAUDE.md` with status `D` (the fork's bridge branch and the owner's housekeeping commit of
+  2026-12-09: neither file is pysystemtrade code); anything else, a modified or re-added `CLAUDE.md`
+  and a nested `.gitignore` included, stops with HEAD, the pin and the
   offending paths in the message, and so does a tracked `*.py`, `*.yaml`, `*.yml` or `*.csv` file
   with a staged or unstaged change, a deletion included (`git status --porcelain`): pysystemtrade's
   defaults, system configs and `csvconfig` files change parity runs and production. The owner's

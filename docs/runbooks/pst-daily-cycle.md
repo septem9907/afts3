@@ -80,10 +80,10 @@ Until this is done the guard refuses every account (`rule is unconfirmed`), so n
 
    Left uncommitted, the edit makes `afts3 pst check` and the hook fail: AFTS3's pin check refuses
    a checkout with a modified tracked `*.py` file and names it. The pin check also refuses any
-   commit since the pin that changes a file outside `afts3_bridge/` and `AFTS3-PATCHES.md`, which
-   a plain `git commit` (it takes everything already staged, such as the owner's staged deletion
-   of `CLAUDE.md`) or `git commit -a` (every modified tracked file, such as `.gitignore`) would
-   make: bootstrap step 0 explains the pathspec form. Then run `uv run afts3 pst check` in the
+   commit since the pin that changes a file other than `afts3_bridge/`, `AFTS3-PATCHES.md`, the root
+   `.gitignore` or a deleted root `CLAUDE.md`, which a plain `git commit` (it takes everything
+   already staged) or `git commit -a` (every modified tracked file) could make: bootstrap step 0
+   explains the pathspec form, which stays the advice. Then run `uv run afts3 pst check` in the
    AFTS3 checkout (`pinned: yes`) and step 1 again: it should pass.
 6. Record the observed id form (never the id itself) in the plan and ADR-001.
 

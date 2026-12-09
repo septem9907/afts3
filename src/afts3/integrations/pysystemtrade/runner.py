@@ -2,7 +2,8 @@
 
 Drivers (``tools/pst/*.py``) run with the sibling's own interpreter
 (``<root>/.venv/bin/python``), never in AFTS3's. AFTS3 refuses to run them unless the
-checkout is at ``PINNED_COMMIT`` or on a bridge branch descending from it, with no
+checkout is at ``PINNED_COMMIT`` or on a bridge branch descending from it (the fork's
+housekeeping files are accepted, see ``check_pin``), with no
 tracked code or configuration file (``*.py``, ``*.yaml``, ``*.yml``, ``*.csv``)
 modified (``check_pin``).
 """
@@ -71,6 +72,12 @@ def run_git(root: Path, args: Sequence[str]) -> str:
 
 _BRIDGE_DIR = "afts3_bridge/"
 _BRIDGE_NOTES = "AFTS3-PATCHES.md"
+_IGNORE_FILE = ".gitignore"
+_NOTES_FILE = "CLAUDE.md"
+_ACCEPTED = (
+    f"{_BRIDGE_DIR}, {_BRIDGE_NOTES}, the root {_IGNORE_FILE} added or modified, "
+    f"and the root {_NOTES_FILE} deleted"
+)
 
 
 def _refusal(root: Path, head: str, problem: str, remedy: str) -> PstError:
@@ -129,11 +136,50 @@ def _modified_guarded_files(status: str) -> list[str]:
     return paths
 
 
+def _accepted_change(status: str, path: str) -> bool:
+    """Whether one ``--name-status`` entry is a change the pin check accepts."""
+    if path.startswith(_BRIDGE_DIR) or path == _BRIDGE_NOTES:
+        return True
+    if path == _IGNORE_FILE:
+        return status in ("A", "M")
+    return path == _NOTES_FILE and status == "D"
+
+
+def pin_foreign_changes(root: Path, git: GitFn | None = None) -> list[str]:
+    """Paths that ``PINNED_COMMIT..HEAD`` changes beyond what the pin check accepts.
+
+    Accepted: anything under ``afts3_bridge/``, ``AFTS3-PATCHES.md``, the root
+    ``.gitignore`` (added or modified) and the root ``CLAUDE.md`` with status ``D``
+    (deleted), as ``git diff --name-status --no-renames -z <pin> HEAD`` lists them.
+    A modified or re-added ``CLAUDE.md``, a type-changed ``.gitignore`` and any
+    nested ``.gitignore`` or ``CLAUDE.md`` are foreign. Paths come in git's order.
+
+    AFTS: new
+    """
+    git = run_git if git is None else git
+    # --no-renames: a file moved into afts3_bridge/ lists its old path too;
+    # -z: unquoted paths, parsed from the unstripped output (run_git keeps NULs)
+    out = git(
+        root, ["diff", "--name-status", "--no-renames", "-z", PINNED_COMMIT, "HEAD"]
+    )
+    fields = out.split("\0")
+    if fields and fields[-1] == "":
+        fields.pop()
+    if len(fields) % 2:
+        raise PstError(f"cannot parse git diff --name-status output: {out!r}")
+    return [
+        path
+        for status, path in zip(fields[0::2], fields[1::2], strict=True)
+        if not _accepted_change(status, path)
+    ]
+
+
 def check_pin(root: Path, git: GitFn | None = None) -> str:
     """Return the checkout's HEAD; raise ``PstError`` unless it matches the pin.
 
-    HEAD is ``PINNED_COMMIT``, or descends from it by commits that touch only
-    ``afts3_bridge/`` and ``AFTS3-PATCHES.md`` (the bridge branch of the fork). A
+    HEAD is ``PINNED_COMMIT``, or descends from it by commits that change only
+    ``afts3_bridge/``, ``AFTS3-PATCHES.md``, the root ``.gitignore`` (added or
+    modified) and the root ``CLAUDE.md`` (deleted); see ``pin_foreign_changes``. A
     tracked ``*.py``, ``*.yaml``, ``*.yml`` or ``*.csv`` file with a staged or
     unstaged change (a deletion included) is refused: pysystemtrade's code, its
     defaults and system configs and its ``csvconfig`` files change parity runs and
@@ -150,19 +196,12 @@ def check_pin(root: Path, git: GitFn | None = None) -> str:
     if head != PINNED_COMMIT:
         if not _is_ancestor(root, git):
             raise _refusal(root, head, "HEAD does not descend from the pin.", _CHECKOUT)
-        # --no-renames: a file moved into afts3_bridge/ lists its old path too
-        diff = ["diff", "--name-only", "--no-renames", PINNED_COMMIT, "HEAD"]
-        changed = git(root, diff).splitlines()
-        foreign = [
-            path
-            for path in changed
-            if not (path.startswith(_BRIDGE_DIR) or path == _BRIDGE_NOTES)
-        ]
+        foreign = pin_foreign_changes(root, git)
         if foreign:
             raise _refusal(
                 root,
                 head,
-                f"HEAD changes files outside {_BRIDGE_DIR} and {_BRIDGE_NOTES}: "
+                f"HEAD changes files outside what the pin check accepts ({_ACCEPTED}): "
                 f"{', '.join(foreign)}.",
                 _CHECKOUT + " " + _PIN_MOVE,
             )

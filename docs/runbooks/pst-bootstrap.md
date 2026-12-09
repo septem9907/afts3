@@ -99,12 +99,15 @@ Why the pathspec: a plain `git commit` records everything already staged, not on
 just added, and `git commit -a` also records every modified tracked file. The fork checkout carries
 changes of its own that are not the bridge (when this was written, a staged deletion of
 `CLAUDE.md` and a modified `.gitignore`). AFTS3's pin check, which `afts3 pst check`,
-`afts3 pst positions` (so the hook) and the parity drivers run, refuses a HEAD whose commits since
-the pin change any file outside `afts3_bridge/` and `AFTS3-PATCHES.md`, and names it (`HEAD changes
-files outside afts3_bridge/ and AFTS3-PATCHES.md: CLAUDE.md`). `git commit -- <paths>` records only
+`afts3 pst positions` (so the hook) and the parity drivers run, accepts a HEAD whose commits since
+the pin change only `afts3_bridge/`, `AFTS3-PATCHES.md`, the root `.gitignore` (added or modified)
+and the root `CLAUDE.md` (deleted), so the owner's housekeeping commit does no harm; it refuses any
+other changed file and names it (`HEAD changes files outside <the accepted list>: README.md`),
+a modified `CLAUDE.md` and a nested `.gitignore` included. A bridge commit should still carry
+nothing else, so the pathspec form stays the advice. `git commit -- <paths>` records only
 those paths and leaves every other staged or modified file as it was. If `git show --stat HEAD`
-lists any other file, run no cycle: AFTS3 refuses the checkout until a new commit restores that
-file as it is at the pin. Record the commit in the `Committed` table of `AFTS3-PATCHES.md` (in a
+lists any file the pin check does not accept, run no cycle: AFTS3 refuses the checkout until a
+new commit restores that file as it is at the pin. Record the commit in the `Committed` table of `AFTS3-PATCHES.md` (in a
 later commit of the same form).
 
 ## Step 1: environment (owner)

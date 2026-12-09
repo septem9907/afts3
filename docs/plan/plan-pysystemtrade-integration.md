@@ -527,6 +527,16 @@ Found by Task 23 (2026-12-08): with the fork at the owner's bridge commit `f2b3b
 
 - [ ] **Step 1:** the notebooks and the manual follow Tasks 25–27 (band-age refusal, `price_stamp_timezone`, the periodic guard; guarded `update_historical_prices`); nbmake on both notebooks; the handover lists what the owner commits next.
 
+### Task 29: The pin check accepts the fork's housekeeping files (owner decision of 2026-12-09)
+
+On 2026-12-09 the owner committed `59543267` on `feature-afts3-bridge`, after the bridge commits: `.gitignore` gains `.venv/` and `notebooks/`, and `CLAUDE.md` is deleted. Neither file is pysystemtrade code, so the owner chose (in chat, 2026-12-09: "Widen the check") to widen the pin check rather than undo the commit. The pin still guarantees that the bridge runs against the pinned pysystemtrade code.
+
+**Files:** `src/afts3/integrations/pysystemtrade/runner.py` (`check_pin`, and `same_pysystemtrade_code` of Task 23a wherever it lives), `tests/unit/test_pst_runner.py` (and the Task 23a unit test if it states the rule), `docs/spec/spec-pysystemtrade-integration.md` (status line, §4.4, and §7 if it states the rule), `AGENTS.md`, `docs/runbooks/pst-bootstrap.md` and `docs/runbooks/pst-daily-cycle.md` where they state the rule, this plan's status line.
+
+- **Rule:** HEAD is the pin, or descends from it by commits whose `git diff --name-status --no-renames <pin> HEAD` lists only paths under `afts3_bridge/`, `AFTS3-PATCHES.md`, the root `.gitignore` (added or modified), and the root `CLAUDE.md` with status `D` (deleted). Anything else is refused and named, a modified or re-added `CLAUDE.md` and a nested `.gitignore` included. The rule for uncommitted files is unchanged. `same_pysystemtrade_code` follows the same rule.
+- [ ] **Step 1: Failing tests** against real git (a temporary repository): a `.gitignore` change is accepted; a `CLAUDE.md` deletion is accepted; both together with bridge files are accepted; a modified `CLAUDE.md` is refused; a nested `sub/.gitignore` is refused; another root file is refused; the refusal message names what is accepted. **Step 2–4:** RED, implement, GREEN; mutation evidence; `AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q` passes with the fork at `59543267`; the full suite and the linters.
+- [ ] **Step 5: Docs:** spec §4.4 (and its status line), `AGENTS.md`, the runbooks where they state the rule (the pathspec commit stays the advice: a bridge commit should carry nothing else). Commit `fix(integrations): the pin check accepts the fork's .gitignore and a deleted CLAUDE.md (owner decision)`.
+
 ---
 
 ## Requirement coverage

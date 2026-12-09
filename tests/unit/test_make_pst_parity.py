@@ -279,8 +279,8 @@ def _checkout_git(head: str, changed: list[str]):
             return head
         if args[:2] == ["merge-base", "--is-ancestor"]:
             return ""
-        if args[:2] == ["diff", "--name-only"]:
-            return "\n".join(changed)
+        if args[:2] == ["diff", "--name-status"]:
+            return "".join(f"M\0{path}\0" for path in changed)
         if args == ["status", "--porcelain", "-z"]:
             return ""
         raise AssertionError(args)
@@ -314,3 +314,23 @@ def test_same_pst_code_refuses_committed_value_other_than_the_pin(tmp_path):
     assert not make_pst_parity.same_pysystemtrade_code(
         BRIDGE_HEAD, BRIDGE_HEAD, tmp_path, git
     )
+
+
+def test_same_pst_code_accepts_the_fork_housekeeping_commit(tmp_path):
+    def git(root, args):
+        args = list(args)
+        if args[:2] == ["diff", "--name-status"]:
+            return "M\0.gitignore\0D\0CLAUDE.md\0A\0afts3_bridge/x.py\0"
+        return _checkout_git(BRIDGE_HEAD, [])(root, args)
+
+    assert make_pst_parity.same_pysystemtrade_code(PIN, BRIDGE_HEAD, tmp_path, git)
+
+
+def test_same_pst_code_refuses_a_modified_claude_md(tmp_path):
+    def git(root, args):
+        args = list(args)
+        if args[:2] == ["diff", "--name-status"]:
+            return "M\0CLAUDE.md\0"
+        return _checkout_git(BRIDGE_HEAD, [])(root, args)
+
+    assert not make_pst_parity.same_pysystemtrade_code(PIN, BRIDGE_HEAD, tmp_path, git)

@@ -149,7 +149,16 @@ def test_cli_pst_check_wrong_commit_exits_2(tmp_path, monkeypatch, capsys):
 
 
 BRIDGE = ["afts3_bridge/a.py", "AFTS3-PATCHES.md"]
-DIFF = ["diff", "--name-only", "--no-renames", PINNED_COMMIT, "HEAD"]
+DIFF = ["diff", "--name-status", "--no-renames", "-z", PINNED_COMMIT, "HEAD"]
+
+
+def _name_status(changed) -> str:
+    """`git diff --name-status -z` output; a bare path has status M."""
+    out = ""
+    for item in changed:
+        status, path = item if isinstance(item, tuple) else ("M", item)
+        out += f"{status}\0{path}\0"
+    return out
 
 
 def _status(*entries: str) -> str:
@@ -168,7 +177,7 @@ def _fake(head, ancestor_code=0, changed=BRIDGE, status=""):
                 raise GitError("git merge-base failed", ancestor_code)
             return ""
         if args == DIFF:  # a rename must list its old path too
-            return "\n".join(changed)
+            return _name_status(changed)
         if args == ["status", "--porcelain", "-z"]:
             return status
         raise AssertionError(args)
@@ -493,3 +502,189 @@ def test_run_git_timeout_raises_pst_error_naming_the_command(tmp_path, monkeypat
     assert f"{runner.GIT_TIMEOUT:g} s" in message
     assert isinstance(exc.value.__cause__, subprocess.TimeoutExpired)
     assert seen["timeout"] == runner.GIT_TIMEOUT and 0 < runner.GIT_TIMEOUT <= 60
+
+
+class _Repo:
+    """A real git repository; its first commit is the pin."""
+
+    def __init__(self, path: Path):
+        self.path = path
+
+    def run(self, *args: str) -> str:
+        done = subprocess.run(
+            [
+                "git",
+                "-C",
+                str(self.path),
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                *args,
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return done.stdout.strip()
+
+    def head(self) -> str:
+        return self.run("rev-parse", "HEAD")
+
+
+def _real_repo(tmp_path: Path, monkeypatch) -> _Repo:
+    """A real git repository whose first commit is the pin."""
+    path = tmp_path / "real"
+    path.mkdir()
+    repo = _Repo(path)
+
+    run = repo.run
+    run("init", "-q")
+    (path / "CLAUDE.md").write_text("notes\n")
+    (path / ".gitignore").write_text("a\n")
+    (path / "sysdata").mkdir()
+    (path / "sysdata" / "x.py").write_text("x = 1\n")
+    (path / "sub").mkdir()
+    (path / "sub" / ".gitignore").write_text("b\n")
+    (path / "sub" / "CLAUDE.md").write_text("n\n")
+    (path / "README.md").write_text("r\n")
+    run("add", "-A")
+    run("commit", "-qm", "pin")
+    monkeypatch.setattr(runner, "PINNED_COMMIT", repo.head())
+    return repo
+
+
+def _commit(repo: _Repo, **files: str | None) -> None:
+    """Commit files given as path=text; None deletes (path uses ``__`` for ``/``)."""
+    for name, text in files.items():
+        path = repo.path / name.replace("__", "/")
+        if text is None:
+            path.unlink()
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+    repo.run("add", "-A")
+    repo.run("commit", "-qm", "change")
+
+
+def test_real_git_accepts_a_changed_root_gitignore(tmp_path, monkeypatch):
+    repo = _real_repo(tmp_path, monkeypatch)
+    _commit(repo, **{".gitignore": "a\n.venv/\nnotebooks/\n"})
+    assert check_pin(repo.path) == repo.head()
+
+
+def test_real_git_accepts_a_deleted_root_claude_md(tmp_path, monkeypatch):
+    repo = _real_repo(tmp_path, monkeypatch)
+    _commit(repo, **{"CLAUDE.md": None})
+    check_pin(repo.path)
+
+
+def test_real_git_accepts_housekeeping_together_with_bridge_files(
+    tmp_path, monkeypatch
+):
+    repo = _real_repo(tmp_path, monkeypatch)
+    _commit(
+        repo,
+        **{
+            "afts3_bridge__a.py": "a = 1\n",
+            "AFTS3-PATCHES.md": "p\n",
+            ".gitignore": "z\n",
+            "CLAUDE.md": None,
+        },
+    )
+    check_pin(repo.path)
+
+
+def test_real_git_accepts_a_root_gitignore_added_after_deletion(tmp_path, monkeypatch):
+    repo = _real_repo(tmp_path, monkeypatch)
+    _commit(repo, **{".gitignore": None})
+    _commit(repo, **{".gitignore": "again\n"})  # net change against the pin: M
+    check_pin(repo.path)
+
+
+def test_real_git_refuses_a_modified_root_claude_md(tmp_path, monkeypatch):
+    repo = _real_repo(tmp_path, monkeypatch)
+    _commit(repo, **{"CLAUDE.md": "changed\n"})
+    with pytest.raises(PstError, match=r"CLAUDE\.md") as exc:
+        check_pin(repo.path)
+    assert "deleted" in str(exc.value) and ".gitignore" in str(exc.value)
+
+
+def test_real_git_refuses_claude_md_deleted_then_re_added_differently(
+    tmp_path, monkeypatch
+):
+    repo = _real_repo(tmp_path, monkeypatch)
+    _commit(repo, **{"CLAUDE.md": None})
+    _commit(repo, **{"CLAUDE.md": "new\n"})
+    with pytest.raises(PstError, match=r"CLAUDE\.md"):
+        check_pin(repo.path)
+
+
+def test_real_git_refuses_a_deleted_root_gitignore(tmp_path, monkeypatch):
+    repo = _real_repo(tmp_path, monkeypatch)
+    _commit(repo, **{".gitignore": None})
+    with pytest.raises(PstError, match=r"\.gitignore"):
+        check_pin(repo.path)
+
+
+def test_real_git_refuses_a_nested_gitignore(tmp_path, monkeypatch):
+    repo = _real_repo(tmp_path, monkeypatch)
+    _commit(repo, **{"sub__.gitignore": "c\n"})
+    with pytest.raises(PstError, match=r"sub/\.gitignore"):
+        check_pin(repo.path)
+
+
+def test_real_git_refuses_a_nested_claude_md_deletion(tmp_path, monkeypatch):
+    repo = _real_repo(tmp_path, monkeypatch)
+    _commit(repo, **{"sub__CLAUDE.md": None})
+    with pytest.raises(PstError, match=r"sub/CLAUDE\.md"):
+        check_pin(repo.path)
+
+
+def test_real_git_refuses_a_lookalike_of_the_bridge_directory(tmp_path, monkeypatch):
+    repo = _real_repo(tmp_path, monkeypatch)
+    _commit(repo, **{"afts3_bridge_x__a.py": "a = 1\n"})
+    with pytest.raises(PstError, match=r"afts3_bridge_x/a\.py"):
+        check_pin(repo.path)
+
+
+def test_real_git_refuses_a_lookalike_of_the_patches_file(tmp_path, monkeypatch):
+    repo = _real_repo(tmp_path, monkeypatch)
+    _commit(repo, **{"AFTS3-PATCHES.md.bak": "p\n"})
+    with pytest.raises(PstError, match=r"AFTS3-PATCHES\.md\.bak"):
+        check_pin(repo.path)
+
+
+def test_real_git_names_a_path_with_a_newline_whole(tmp_path, monkeypatch):
+    repo = _real_repo(tmp_path, monkeypatch)
+    _commit(repo, **{"odd\nname.txt": "x\n"})
+    with pytest.raises(PstError) as exc:
+        check_pin(repo.path)
+    assert "odd\nname.txt" in str(exc.value)
+
+
+def test_real_git_refuses_another_root_file_and_names_only_it(tmp_path, monkeypatch):
+    repo = _real_repo(tmp_path, monkeypatch)
+    _commit(repo, **{"README.md": "changed\n", ".gitignore": "q\n", "CLAUDE.md": None})
+    with pytest.raises(PstError) as exc:
+        check_pin(repo.path)
+    message = str(exc.value)
+    assert "README.md" in message
+    assert "HEAD changes files outside" in message
+    assert "CLAUDE.md:" not in message and ".gitignore:" not in message
+
+
+def test_real_git_names_a_path_with_spaces_and_unicode_whole(tmp_path, monkeypatch):
+    repo = _real_repo(tmp_path, monkeypatch)
+    _commit(repo, **{"my file é.txt": "x\n"})
+    with pytest.raises(PstError, match="my file é.txt"):
+        check_pin(repo.path)
+
+
+def test_refusal_message_names_what_is_accepted(tmp_path):
+    git = _fake(OTHER, changed=["sysdata/x.py"])
+    with pytest.raises(PstError) as exc:
+        check_pin(_root(tmp_path), git)
+    message = str(exc.value)
+    for accepted in ("afts3_bridge/", "AFTS3-PATCHES.md", ".gitignore", "CLAUDE.md"):
+        assert accepted in message
