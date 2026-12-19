@@ -1,0 +1,105 @@
+# Performance
+
+A repeatable benchmark of the daily engine: `tools/bench.py`. It times the public
+stages of `afts3.backtest.engine` on a deterministic synthetic repository, so a change
+to the optimiser, the covariance matrices or the rules can be measured before and after.
+
+## How to run it
+
+```
+uv run python tools/bench.py                      # list the cases
+uv run python tools/bench.py engine-100 dynopt-10 # one line per case, seconds
+```
+
+An unknown case name prints the list of cases and exits with status 2.
+
+Every stage is timed once with `time.perf_counter`. To repeat, run the command again
+(or call `bench.run_case(name)` in a loop) and take the median: the baseline below is
+the median of three runs per stage. Check that the machine is quiet first (`uptime`,
+`ps`). **Timings are never asserted in CI**: shared runners vary too much. The unit tests
+only check the structure of the result and that the benchmark's stages give the same
+positions and returns as `run_backtest`.
+
+## What is timed
+
+| Key | Engine stage |
+|---|---|
+| `inputs` | `prepare_inputs` (vol, average position, carry) |
+| `forecasts` | `build_universe` plus `compute_forecasts` |
+| `positions` | `compute_positions` |
+| `manage` | `manage_positions` (buffering, or the greedy optimiser) |
+| `returns` | `compute_returns` |
+| `total` | the sum of the five stages above |
+| `covariance` | dynamic-optimisation cases only, see below |
+
+- `build_universe` belongs to `forecasts`: it only collects each instrument's rule
+  inputs for the asset-class rules (nothing happens without such a rule), so its cost is
+  a cost of those rules.
+- `covariance` is `covariance_matrices` timed on the same inputs after the run, as a
+  separate call. **It is already included in `manage`** (the engine computes it inside
+  the optimiser), and `total` does not add it again. The optimiser's own share is
+  therefore `manage - covariance`.
+- Building the synthetic repository and the config is not timed.
+
+## The data and the cases
+
+`synthetic_repository(n, years=25, seed=1)`: `n` random-walk futures (`SYN000`, ...),
+business days ending 2025-12-31 (about 6,500 rows for 25 years), own volatility (8% to
+30%), start price (50 to 500), cost per contract, quarterly carry contracts, and
+USD, EUR or GBP in turn. A contract is worth about $2,000 to $20,000 at the start: small
+contracts make the greedy search buy many of them, which sets the `dynopt` time (with
+$10,000 to $100,000 contracts `dynopt-10` took 14 s instead of 58 s). Four asset classes
+(`Class00` to `Class03`) share the instruments in turn (instrument `i` is in class
+`i % 4`), so they hold 10 members at 40 instruments and 25 at 100; the work of the class
+rules therefore grows faster than the number of instruments. Same arguments, same frames; no data file is read.
+
+| Case | Instruments | Rules | Position management | Capital |
+|---|---|---|---|---|
+| `engine-N` (10, 40, 100) | N | 7: ewmac spans 2, 4, 8, 16, 32, 64 and carry (span 60) | buffering 10% | $10M |
+| `class-rules-N` (40, 100) | N, in 4 asset classes | 6: asset_class_trend 16, 32, 64; cross_sectional_momentum 32, 64; cross_sectional_carry 90 | buffering 10% | $10M |
+| `dynopt-N` (10, 40) | N | 3: ewmac 16, 32, 64 | dynamic optimisation, cost multiplier 50, buffer 0.01 | $1M |
+
+`class-rules-40` does 2,080 price normalisations (52 per instrument; an earlier
+measurement counted 2,040) and `class-rules-100` does 12,700 (127 per instrument).
+
+## Baseline
+
+Date 2026-12-20. Commit `9655666` (plus the uncommitted `tools/bench.py`). Machine: Apple
+M1, 8 cores, 16 GB, macOS 27.3, Python 3.12.11, pandas 3.1.1, numpy 2.5.5. Command: for
+each case, `bench.run_case(name)` three times, median of each column. The machine was
+**not quiet**: other agents were running work, and the load average was 4 to 7 (8 cores)
+during the runs, so the figures are probably a little high (the three totals of a case
+agree within about 5%, except `engine-10`, 0.074 to 0.107 s). The two `class-rules` rows
+were measured again later, with a load average of 2 and the four-class layout. Seconds.
+
+| Case | inputs | forecasts | positions | manage | returns | total | covariance |
+|---|---|---|---|---|---|---|---|
+| `engine-10` | 0.012 | 0.048 | 0.000 | 0.013 | 0.005 | 0.079 | |
+| `engine-40` | 0.044 | 0.184 | 0.002 | 0.052 | 0.020 | 0.304 | |
+| `engine-100` | 0.110 | 0.469 | 0.004 | 0.123 | 0.047 | 0.765 | |
+| `class-rules-40` | 0.037 | 1.119 | 0.002 | 0.046 | 0.018 | 1.221 | |
+| `class-rules-100` | 0.094 | 6.231 | 0.004 | 0.114 | 0.045 | 6.490 | |
+| `dynopt-10` | 0.010 | 0.016 | 0.000 | 58.186 | 0.005 | 58.217 | 2.022 |
+| `dynopt-40` | 0.042 | 0.067 | 0.002 | 250.145 | 0.024 | 250.277 | 5.129 |
+
+Against the earlier measurement on this Mac (engine 10/40/100: 0.11/0.40/0.98 s; class
+rules 40/100: 1.28/6.34 s; dynopt 10/40: 51/196 s) the figures are of the same order:
+
+- Engine cases are 22% to 28% faster (7 rules here; the earlier rule set is not
+  recorded).
+- `class-rules-40` and `-100` match (1.22 against 1.28 s, 6.49 against 6.34 s). With four
+  classes the work grows faster than the number of instruments: 5.3 times the time for
+  2.5 times the instruments, as before.
+- `dynopt` is 14% and 28% above the earlier figures; the number of contracts the greedy
+  search buys (contract size, price level and capital) drives it, see above. The
+  covariance matrices take 2.0 s and 5.1 s of it, so the greedy search is about 96% and
+  98% of `manage`.
+
+## History
+
+Each row names the commit it was measured at and what changed. Add rows, do not edit
+old ones. Use the same command and say how many runs the figures are from.
+
+| Date | Commit | What changed | engine-100 | class-rules-100 | dynopt-10 | dynopt-40 |
+|---|---|---|---|---|---|---|
+| 2026-12-20 | `9655666` | baseline (median of 3, machine busy) | 0.765 | 6.490 | 58.217 | 250.277 |
