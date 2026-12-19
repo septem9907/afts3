@@ -48,7 +48,7 @@ def median_class_carry(universe: Universe, code: str, span: int) -> pd.Series:
     skipped. ``span`` is forwarded (the original's median helpers drop it and use
     their default of 90, the same at the recipe's span).
 
-    Computed once per run for each class and span (shared: do not change).
+    Computed once per run for each class and span.
 
     AFTS: ch20 · original: chapter20.median_carry_for_asset_class
     """

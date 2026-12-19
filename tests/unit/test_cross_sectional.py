@@ -374,8 +374,9 @@ def test_once_computes_a_key_once_and_stores_nothing_on_error():
         return pd.Series([1.0])
 
     first = universe.once(("k", 1), compute)
-    assert universe.once(("k", 1), compute) is first
-    assert universe.once(("k", 2), compute) is not first
+    again = universe.once(("k", 1), compute)
+    assert len(calls) == 1 and again.equals(first)
+    assert universe.once(("k", 2), compute).equals(first)
     assert len(calls) == 2
 
     def boom() -> pd.Series:
@@ -431,10 +432,8 @@ def test_each_input_is_computed_once_per_run(monkeypatch):
         for span in (90, 90.0, 30):
             cross_sectional_carry(_inputs_of(universe, code), span=span)
     assert counts["carry"] == 12  # 6 instruments x 2 spans (90 and 90.0 are one key)
-    for code in classes:  # the class median is one object per class and span
-        assert median_class_carry(universe, code, 90) is median_class_carry(
-            universe, "A" if classes[code] == "x" else "D", 90
-        )
+    for code in classes:  # the class median is computed once per class and span
+        median_class_carry(universe, code, 90)
     assert counts["carry"] == 12 and counts["norm"] == 6
 
 
@@ -446,7 +445,6 @@ def test_keys_of_different_kinds_spans_and_classes_never_collide():
         cross_sectional_carry(inputs, span=90)
         cross_sectional_carry(inputs, span=30)
     keys = list(universe._store)
-    assert len(keys) == len(set(keys))
     kinds = {k[0] for k in keys}
     assert kinds == {
         "normalised_price",
@@ -457,7 +455,6 @@ def test_keys_of_different_kinds_spans_and_classes_never_collide():
     assert ("asset_class_price", "x") in keys and ("asset_class_price", "y") in keys
     assert ("median_class_carry", "x", 90) in keys
     assert ("median_class_carry", "x", 30) in keys
-    assert not any(k[1:] == ("x", 90) and k[0] == "carry_forecast" for k in keys)
 
 
 def test_forecasts_equal_those_of_a_fresh_universe_per_call_exactly(monkeypatch):
@@ -641,3 +638,110 @@ def test_a_failing_class_price_stores_nothing_and_every_member_gets_the_error():
     assert ("asset_class_price", "x") not in broken._store
     assert ("normalised_price", "B") not in broken._store
     assert asset_class_trend(_inputs_of(broken, "D"), fast_span=16).notna().any()
+
+
+def test_a_class_named_like_an_instrument_code_does_not_mix_up_values(monkeypatch):
+    classes = {"A": "B", "B": "B", "C": "A", "D": "A", "E": "C"}
+    universe = _world(14, classes)
+    shared = _run_all(universe, fresh=False)
+    with monkeypatch.context() as m:
+        m.setattr(Universe, "once", lambda self, key, compute: compute())
+        fresh = _run_all(_world(14, classes), fresh=True)
+    for key in fresh:
+        pd.testing.assert_series_equal(shared[key], fresh[key], check_exact=True)
+    assert ("asset_class_price", "B") in universe._store
+    assert ("normalised_price", "B") in universe._store
+
+
+def test_cross_sectional_momentum_own_price_needs_both_price_and_vol_to_match():
+    universe = _world(15)
+    m = universe.members["A"]
+    cross_sectional_momentum(_inputs_of(universe, "A"), fast_span=16)  # warm the store
+    other_price = m.adjusted_price * 1.5
+    other_vol = VolEstimate(m.vol.daily_price_terms() * 2, m.adjusted_price, True, True)
+    norm = {
+        c: normalised_price(x.adjusted_price, x.vol)
+        for c, x in universe.members.items()
+    }
+    cls_price = asset_class_price({c: norm[c] for c in universe.peers("A")})
+    for price, vol in ((other_price, m.vol), (m.adjusted_price, other_vol)):
+        inputs = RuleInputs(
+            price, m.current_price, vol, m.carry, code="A", universe=universe
+        )
+        want = trend_forecast_of(
+            relative_price(normalised_price(price, vol), cls_price), inputs, 16
+        )
+        got = cross_sectional_momentum(inputs, fast_span=16)
+        pd.testing.assert_series_equal(got, want, check_exact=True)
+        assert not got.equals(cross_sectional_momentum(_inputs_of(universe, "A"), 16))
+
+
+def test_writing_into_a_returned_series_never_changes_the_stored_value():
+    universe = _world(16)
+    before = cross_sectional_carry(_inputs_of(universe, "A"), span=90)
+    median = median_class_carry(universe, "A", 90)
+    stored = universe._store[("median_class_carry", "x", 90)].copy()
+    median.iloc[:] = 123.0  # write into the returned median
+    median.loc[median.index[5]] = -7.0
+    once_series = universe.once(("median_class_carry", "x", 90), lambda: median)
+    once_series.iloc[:] = 55.0  # and into a Series returned by once
+    for series in (median, once_series):
+        with pytest.raises(ValueError, match="read-only"):
+            series.to_numpy()[0] = 1.0  # pandas 3: a read-only view
+        with pytest.raises(ValueError, match="read-only"):
+            series.values[0] = 1.0  # noqa: PD011
+    pd.testing.assert_series_equal(
+        universe._store[("median_class_carry", "x", 90)], stored, check_exact=True
+    )
+    after = cross_sectional_carry(_inputs_of(universe, "A"), span=90)
+    pd.testing.assert_series_equal(after, before, check_exact=True)
+    again = median_class_carry(universe, "B", 90)
+    pd.testing.assert_series_equal(again, stored, check_exact=True)
+
+
+def test_compute_forecasts_computes_each_input_once_for_the_whole_run(
+    fake_repo, monkeypatch
+):
+    import afts3.forecasts.rules.cross_sectional as cs
+    import afts3.forecasts.rules.prices as prices
+    from afts3.backtest.engine import (
+        build_universe,
+        compute_forecasts,
+        prepare_inputs,
+    )
+
+    counts = {"norm": 0, "cls": 0, "carry": 0}
+    real = (prices.normalised_price, prices.asset_class_price, cs.carry_forecast)
+
+    def counted(name, func):
+        def wrapper(*a, **k):
+            counts[name] += 1
+            return func(*a, **k)
+
+        return wrapper
+
+    monkeypatch.setattr(prices, "normalised_price", counted("norm", real[0]))
+    monkeypatch.setattr(prices, "asset_class_price", counted("cls", real[1]))
+    monkeypatch.setattr(cs, "carry_forecast", counted("carry", real[2]))
+    config = StrategyConfig(
+        name="t",
+        capital=1e6,
+        risk_target=0.2,
+        idm=1.0,
+        forecast_mode="rules",
+        fdm=1.0,
+        asset_classes={"AAA": "x", "BBB": "x"},
+        instruments={"AAA": {"weight": 0.5}, "BBB": {"weight": 0.5}},
+        rules=[
+            {"rule": "asset_class_trend", "fast_span": 16},
+            {"rule": "cross_sectional_momentum", "fast_span": 16},
+            {"rule": "cross_sectional_carry", "span": 90},
+        ],
+    )
+    inputs = prepare_inputs(config, fake_repo)
+    universe = build_universe(config, inputs)
+    forecasts = compute_forecasts(config, inputs, universe)
+    assert set(forecasts) == {"AAA", "BBB"}
+    # 2 instruments in one class: one normalised price each, one class price, one
+    # carry forecast each (the own value and the median share them)
+    assert counts == {"norm": 2, "cls": 1, "carry": 2}

@@ -32,19 +32,21 @@ class Universe:
         """Return the value stored under ``key``, computing and storing it first time.
 
         The store belongs to this Universe, so it lives as long as one run and no
-        value is shared between runs. If ``compute`` raises, nothing is stored. The
-        returned Series is shared by every caller and must not be changed in place.
-        Start each key with a fixed name for its kind, so kinds never collide.
+        value is shared between runs. If ``compute`` raises, nothing is stored. Each
+        caller gets a shallow copy: with pandas copy-on-write, writing into it (or
+        through ``to_numpy``, which is then read-only) never changes the stored
+        value or another caller's Series. Start each key with a fixed name for its
+        kind, so kinds never collide.
 
         AFTS: new
         """
         try:
-            return self._store[key]
+            return self._store[key].copy(deep=False)
         except KeyError:
             pass
         value = compute()
         self._store[key] = value
-        return value
+        return value.copy(deep=False)
 
     def peers(self, code: str) -> list[str]:
         """Codes sharing ``code``'s asset class, in member order, including ``code``.

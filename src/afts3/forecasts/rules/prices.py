@@ -93,7 +93,7 @@ def _universe_of(inputs: RuleInputs, rule: str) -> tuple[Universe, str]:
 
 
 def _member_normalised(universe: Universe, code: str) -> pd.Series:
-    """A member's normalised price, computed once per run (shared: do not change)."""
+    """A member's normalised price, computed once per run."""
     member = universe.members[code]
     return universe.once(
         ("normalised_price", code),
@@ -105,7 +105,7 @@ def _class_price(inputs: RuleInputs, rule: str) -> pd.Series:
     """Asset class price of the instrument's class, computed once per run.
 
     Every member of a class gets the same peers in the same order, so one value
-    serves them all (shared: do not change).
+    serves them all.
     """
     universe, code = _universe_of(inputs, rule)
     peers = universe.peers(code)
