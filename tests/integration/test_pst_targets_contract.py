@@ -108,16 +108,57 @@ def _drop(key: str):
     return change
 
 
-# name, edit, the field both messages must name
+# name: (edit, the field both messages name, AFTS3's phrase, the bridge's phrase);
+# the phrases are the rule's own wording, so a rejection for another reason fails
 CASES = {
-    "wrong_schema_id": (_top("schema", "afts3.targets/2"), "schema"),
-    "missing_key": (_drop("capital"), "capital"),
-    "lower_above_upper": (_swap_bounds, "lower"),
-    "nan_price": (_set("AAA", "price", float("nan")), "price"),
-    "boolean_for_number": (_set("AAA", "optimal", True), "optimal"),
-    "price_date_not_iso": (_set("AAA", "price_date", "18/12/2026"), "price_date"),
-    "base_currency_not_usd": (_top("base_currency", "EUR"), "base_currency"),
-    "no_instruments": (_top("instruments", {}), "instruments"),
+    "wrong_schema_id": (
+        _top("schema", "afts3.targets/2"),
+        "schema",
+        "schema must be 'afts3.targets/1'",
+        "schema 'afts3.targets/2' is not 'afts3.targets/1'",
+    ),
+    "missing_key": (
+        _drop("capital"),
+        "capital",
+        "missing key 'capital'",
+        "missing keys capital",
+    ),
+    "lower_above_upper": (
+        _swap_bounds,
+        "lower",
+        "is above upper",
+        "AAA: lower 3.9 is above upper 2.9",
+    ),
+    "nan_price": (
+        _set("AAA", "price", float("nan")),
+        "price",
+        "non-finite number NaN",  # the reader; the validator is checked below
+        "AAA: price nan is not a finite number",
+    ),
+    "boolean_for_number": (
+        _set("AAA", "optimal", True),
+        "optimal",
+        "optimal must be a number, got True",
+        "AAA: optimal True is not a finite number",
+    ),
+    "price_date_not_iso": (
+        _set("AAA", "price_date", "18/12/2026"),
+        "price_date",
+        "price_date must be YYYY-MM-DD",
+        "AAA: price_date '18/12/2026' is not YYYY-MM-DD",
+    ),
+    "base_currency_not_usd": (
+        _top("base_currency", "EUR"),
+        "base_currency",
+        "base_currency must be 'USD'",
+        "base_currency 'EUR' is not 'USD'",
+    ),
+    "no_instruments": (
+        _top("instruments", {}),
+        "instruments",
+        "instruments must be a non-empty mapping",
+        "instruments is not a non-empty mapping",
+    ),
 }
 
 
@@ -127,7 +168,10 @@ def test_bridge_accepts_the_file_write_targets_wrote(good):
 
 
 def test_bridge_refuses_a_file_whose_price_date_is_not_the_latest(good, tmp_path):
-    """The driver reports a refusal as ``ok: false``, so the cases below can fail."""
+    """The driver reports a refusal as ``ok: false``.
+
+    So a refusal in the cases below is a real one.
+    """
     path, _ = _damage(good, tmp_path, _set("AAA", "price_date", "2026-12-17"))
     verdict = _bridge(path)
     assert verdict["ok"] is False
@@ -136,7 +180,7 @@ def test_bridge_refuses_a_file_whose_price_date_is_not_the_latest(good, tmp_path
 
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_both_sides_refuse_the_damaged_file_naming_the_field(good, tmp_path, case):
-    change, field = CASES[case]
+    change, field, afts3_phrase, bridge_phrase = CASES[case]
     path, text = _damage(good, tmp_path, change)
     if case == "nan_price":
         assert "NaN" in text  # the token itself, not a quoted string
@@ -152,13 +196,13 @@ def test_both_sides_refuse_the_damaged_file_naming_the_field(good, tmp_path, cas
     if case == "nan_price":
         # the reader refuses the token without naming the field; the validator, given
         # the parsed document, names it
-        assert "NaN" in afts3_problem
-        with pytest.raises(ValueError, match=field):
+        with pytest.raises(ValueError, match="price must be finite"):
             validate_targets(json.loads(text))
-    else:
-        assert field in afts3_problem, afts3_problem
+    assert field in afts3_problem or case == "nan_price", afts3_problem
+    assert afts3_phrase in afts3_problem, afts3_problem
 
     # the bridge, on the same bytes
     verdict = _bridge(path)
     assert verdict["ok"] is False, f"the bridge accepted the {case} file"
     assert field in verdict["problem"], verdict["problem"]
+    assert bridge_phrase in verdict["problem"], verdict["problem"]

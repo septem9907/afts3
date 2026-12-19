@@ -1,10 +1,13 @@
-"""Check AFTS3 targets files with pysystemtrade's own checker, as the hook does.
+"""Check AFTS3 targets files with pysystemtrade's own file and strategy checks.
 
-Usage: validate_targets.py --file F [--file G ...] --instruments A,B --dates JSON
+The hook also checks each price, the capital and the config hash against its own data;
+this driver does not cover those.
+
+Usage: validate_targets.py --file F --instruments A,B --dates JSON
 
 ``--dates`` is a JSON object of instrument code to ``YYYY-MM-DD``, standing in for
-pysystemtrade's latest daily adjusted-price date of each instrument. For each file,
-in order, reads it with ``afts3_bridge.targets.read_targets_file`` and checks it with
+pysystemtrade's latest daily adjusted-price date of each instrument. Reads the file
+with ``afts3_bridge.targets.read_targets_file``, checks it with
 ``validate_targets_for_strategy`` and prints one JSON line
 ``{"ok": bool, "problem": str | null}``. A refusal (``AFTS3TargetsError``) is
 ``ok: false`` with its message; any other exception is not a refusal and ends the
@@ -27,7 +30,10 @@ from afts3_bridge.targets import (
 
 
 def check(path: str, instruments: list[str], dates: dict[str, datetime.date]) -> dict:
-    """The bridge's verdict on one file, as the line the driver prints."""
+    """The bridge's verdict on one file, as the line the driver prints.
+
+    AFTS: new
+    """
     try:
         doc = read_targets_file(path)
         validate_targets_for_strategy(doc, instruments, dates)
@@ -37,8 +43,12 @@ def check(path: str, instruments: list[str], dates: dict[str, datetime.date]) ->
 
 
 def main() -> None:
+    """Parse the arguments, check the file and print the verdict.
+
+    AFTS: new
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--file", action="append", required=True)
+    parser.add_argument("--file", required=True)
     parser.add_argument("--instruments", required=True)
     parser.add_argument("--dates", required=True)
     args = parser.parse_args()
@@ -47,8 +57,7 @@ def main() -> None:
         code: datetime.date.fromisoformat(day)
         for code, day in json.loads(args.dates).items()
     }
-    for path in args.file:
-        print(json.dumps(check(path, instruments, dates)))
+    print(json.dumps(check(args.file, instruments, dates)))
 
 
 if __name__ == "__main__":
