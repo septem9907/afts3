@@ -36,17 +36,25 @@ def test_market_order_has_no_limit_price():
 
 
 def test_drop_buy_limits_keeps_markets_and_sells():
-    orders = ListOfOrders([limit(1, 99.0), limit(-1, 101.0), market(1)])
+    buy, sell, mkt = limit(1, 99.0), limit(-1, 101.0), market(1)
+    orders = ListOfOrders([buy, sell, mkt])
     kept = orders.drop_buy_limits()
     assert isinstance(kept, ListOfOrders)
-    assert kept == [limit(-1, 101.0), market(1)]
+    # identity, not equality: a market order's limit price is NaN, and NaN != NaN
+    # in a field-by-field dataclass comparison (Python 3.13)
+    assert len(kept) == 2 and kept[0] is sell and kept[1] is mkt
     assert len(orders) == 3  # the original list is untouched
 
 
 def test_drop_sell_limits_keeps_markets_and_buys():
-    orders = ListOfOrders([limit(1, 99.0), limit(-1, 101.0), market(-1)])
-    assert orders.drop_sell_limits() == [limit(1, 99.0), market(-1)]
-    assert orders.drop_signed_limit_orders(-1) == [limit(1, 99.0), market(-1)]
+    buy, sell, mkt = limit(1, 99.0), limit(-1, 101.0), market(-1)
+    orders = ListOfOrders([buy, sell, mkt])
+    kept = orders.drop_sell_limits()
+    assert isinstance(kept, ListOfOrders)
+    assert len(kept) == 2 and kept[0] is buy and kept[1] is mkt
+    again = orders.drop_signed_limit_orders(-1)
+    assert len(again) == 2 and again[0] is buy and again[1] is mkt
+    assert len(orders) == 3
 
 
 @pytest.mark.parametrize("price", [float("nan"), float("inf"), -float("inf")])
