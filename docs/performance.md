@@ -29,7 +29,7 @@ positions and returns as `run_backtest`.
 | `positions` | `compute_positions` |
 | `manage` | `manage_positions` (buffering, or the greedy optimiser) |
 | `returns` | `compute_returns` |
-| `total` | the sum of the five stages above |
+| `total` | the sum of the five stages above (not the time of `run_backtest`, see below) |
 | `covariance` | dynamic-optimisation cases only, see below |
 
 - `build_universe` belongs to `forecasts`: it only collects each instrument's rule
@@ -40,18 +40,25 @@ positions and returns as `run_backtest`.
   the optimiser), and `total` does not add it again. The optimiser's own share is
   therefore `manage - covariance`.
 - Building the synthetic repository and the config is not timed.
+- `total` is **not the time of a backtest**. `run_backtest` also builds the result
+  frames, aggregates the returns and computes the statistics, which `total` leaves out:
+  about 20% more on the engine cases (median of 7, load about 5: `engine-10` 0.083 s
+  against 0.068, `engine-40` 0.321 / 0.271, `engine-100` 0.802 / 0.677, `class-rules-40`
+  1.392 / 1.340). Compare `total` with `total`, never with a stopwatch on `run_backtest`.
 
 ## The data and the cases
 
 `synthetic_repository(n, years=25, seed=1)`: `n` random-walk futures (`SYN000`, ...),
 business days ending 2025-12-31 (about 6,500 rows for 25 years), own volatility (8% to
 30%), start price (50 to 500), cost per contract, quarterly carry contracts, and
-USD, EUR or GBP in turn. A contract is worth about $2,000 to $20,000 at the start: small
+USD, EUR or GBP in turn. A contract is worth about 2,000 to 20,000 in the instrument's own currency at the start: small
 contracts make the greedy search buy many of them, which sets the `dynopt` time (with
 $10,000 to $100,000 contracts `dynopt-10` took 14 s instead of 58 s). Four asset classes
 (`Class00` to `Class03`) share the instruments in turn (instrument `i` is in class
 `i % 4`), so they hold 10 members at 40 instruments and 25 at 100; the work of the class
-rules therefore grows faster than the number of instruments. Same arguments, same frames; no data file is read.
+rules therefore grows faster than the number of instruments. The same arguments give the same frames on one numpy version and platform (the last digit
+of `np.exp` can differ elsewhere); a history row notes a changed machine or numpy. No data
+file is read.
 
 | Case | Instruments | Rules | Position management | Capital |
 |---|---|---|---|---|
@@ -68,8 +75,7 @@ Date 2026-12-20. Commit `9655666` (plus the uncommitted `tools/bench.py`). Machi
 M1, 8 cores, 16 GB, macOS 27.3, Python 3.12.11, pandas 3.1.1, numpy 2.5.5. Command: for
 each case, `bench.run_case(name)` three times, median of each column. The machine was
 **not quiet**: other agents were running work, and the load average was 4 to 7 (8 cores)
-during the runs, so the figures are probably a little high (the three totals of a case
-agree within about 5%, except `engine-10`, 0.074 to 0.107 s). The two `class-rules` rows
+during the runs, so the figures are probably a little high. The two `class-rules` rows
 were measured again later, with a load average of 2 and the four-class layout. Seconds.
 
 | Case | inputs | forecasts | positions | manage | returns | total | covariance |
@@ -85,10 +91,11 @@ were measured again later, with a load average of 2 and the four-class layout. S
 Against the earlier measurement on this Mac (engine 10/40/100: 0.11/0.40/0.98 s; class
 rules 40/100: 1.28/6.34 s; dynopt 10/40: 51/196 s) the figures are of the same order:
 
-- Engine cases are 22% to 28% faster (7 rules here; the earlier rule set is not
-  recorded).
+- Engine cases are 22% to 28% lower; not a speed-up: the earlier figures may have
+  included the work after the stages (see above). The earlier measurement also used 7
+  rules with buffering.
 - `class-rules-40` and `-100` match (1.22 against 1.28 s, 6.49 against 6.34 s). With four
-  classes the work grows faster than the number of instruments: 5.3 times the time for
+  classes the work grows faster than the number of instruments: about 5 times the time for
   2.5 times the instruments, as before.
 - `dynopt` is 14% and 28% above the earlier figures; the number of contracts the greedy
   search buys (contract size, price level and capital) drives it, see above. The

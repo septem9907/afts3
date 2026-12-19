@@ -6,7 +6,9 @@ Each case builds a deterministic synthetic repository, then times the public
 stages of ``afts3.backtest.engine`` once with ``time.perf_counter``: ``inputs``
 (``prepare_inputs``), ``forecasts`` (``build_universe`` plus ``compute_forecasts``),
 ``positions`` (``compute_positions``), ``manage`` (``manage_positions``) and
-``returns`` (``compute_returns``). ``total`` is the sum of those five. A case with
+``returns`` (``compute_returns``). ``total`` is the sum of those five. It is not the
+time of ``run_backtest``, which also builds the result frames, aggregates the returns
+and computes the statistics (about 20% more on the engine cases). A case with
 dynamic optimisation also reports ``covariance``: ``covariance_matrices`` timed on
 the same inputs after the run. That time is already inside ``manage``, so ``total``
 does not add it. Building the repository is not timed. Timings are never asserted
@@ -348,12 +350,15 @@ def main(argv: Sequence[str] | None = None) -> int:
         for case in CASES.values():
             print(f"{case.name}  {case.instruments} instruments, {case.years} years")
         return 0
+    unknown = [name for name in args.cases if name not in CASES]
+    if unknown:
+        print(
+            f"bench: unknown case(s) {unknown}; cases: {', '.join(CASES)}",
+            file=sys.stderr,
+        )
+        return 2
     for name in args.cases:
-        try:
-            timings = run_case(name)
-        except KeyError as error:
-            print(f"bench: {error.args[0]}", file=sys.stderr)
-            return 2
+        timings = run_case(name)
         stages = " ".join(f"{k}={v:.3f}" for k, v in timings.items())
         print(f"{name}  {stages}", flush=True)
     return 0
