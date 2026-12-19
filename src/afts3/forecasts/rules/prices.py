@@ -10,7 +10,7 @@ from collections.abc import Mapping
 import numpy as np
 import pandas as pd
 
-from afts3.forecasts.registry import RuleInputs, register
+from afts3.forecasts.registry import RuleInputs, Universe, register
 from afts3.forecasts.rules.carry import annualised_carry
 from afts3.forecasts.rules.trend import ewmac
 from afts3.forecasts.scaling import EWMAC_SCALARS, cap
@@ -85,15 +85,46 @@ def relative_price(normalised: pd.Series, class_price: pd.Series) -> pd.Series:
     return relative.mask(relative == 0, np.nan)
 
 
-def _normalised_for_peers(inputs: RuleInputs, rule: str) -> dict[str, pd.Series]:
-    """Normalised price of every member of the instrument's asset class."""
+def _universe_of(inputs: RuleInputs, rule: str) -> tuple[Universe, str]:
+    """The run's universe and the instrument's code, or an error naming ``rule``."""
     if inputs.universe is None or inputs.code is None:
         raise ValueError(f"{rule} rule needs the universe of instruments")
-    members = inputs.universe.members
-    return {
-        code: normalised_price(members[code].adjusted_price, members[code].vol)
-        for code in inputs.universe.peers(inputs.code)
-    }
+    return inputs.universe, inputs.code
+
+
+def _member_normalised(universe: Universe, code: str) -> pd.Series:
+    """A member's normalised price, computed once per run (shared: do not change)."""
+    member = universe.members[code]
+    return universe.once(
+        ("normalised_price", code),
+        lambda: normalised_price(member.adjusted_price, member.vol),
+    )
+
+
+def _class_price(inputs: RuleInputs, rule: str) -> pd.Series:
+    """Asset class price of the instrument's class, computed once per run.
+
+    Every member of a class gets the same peers in the same order, so one value
+    serves them all (shared: do not change).
+    """
+    universe, code = _universe_of(inputs, rule)
+    peers = universe.peers(code)
+    return universe.once(
+        ("asset_class_price", universe.asset_classes[code]),
+        lambda: asset_class_price({p: _member_normalised(universe, p) for p in peers}),
+    )
+
+
+def _own_normalised(inputs: RuleInputs, universe: Universe, code: str) -> pd.Series:
+    """Own normalised price: the stored one if ``inputs`` are the member's data."""
+    member = universe.members.get(code)
+    if (
+        member is not None
+        and member.adjusted_price is inputs.adjusted_price
+        and member.vol is inputs.vol
+    ):
+        return _member_normalised(universe, code)
+    return normalised_price(inputs.adjusted_price, inputs.vol)
 
 
 def universe_relative_price(inputs: RuleInputs, rule: str) -> pd.Series:
@@ -103,13 +134,14 @@ def universe_relative_price(inputs: RuleInputs, rule: str) -> pd.Series:
 
     The class price is built from the members' own normalised prices (each with its
     own vol) and includes the instrument itself; exact zeros become NaN, so a
-    one-member class has an all-NaN relative price.
+    one-member class has an all-NaN relative price. Normalised and class prices are
+    computed once per run.
 
     AFTS: ch19 · original: chapter19.relative_price_for_instrument
     """
-    peers = _normalised_for_peers(inputs, rule)
-    own = normalised_price(inputs.adjusted_price, inputs.vol)
-    return relative_price(own, asset_class_price(peers))
+    universe, code = _universe_of(inputs, rule)
+    class_price = _class_price(inputs, rule)
+    return relative_price(_own_normalised(inputs, universe, code), class_price)
 
 
 def trend_forecast_of(
@@ -163,5 +195,5 @@ def asset_class_trend(
     AFTS: ch18 · original: chapter11.calculate_forecast_for_ewmac applied to
     chapter18.get_normalised_price_for_asset_class
     """
-    price = asset_class_price(_normalised_for_peers(inputs, "asset_class_trend"))
+    price = _class_price(inputs, "asset_class_trend")
     return trend_forecast_of(price, inputs, fast_span, scalar)
