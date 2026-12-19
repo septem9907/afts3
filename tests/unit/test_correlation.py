@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from afts3.portfolio import correlation
 from afts3.portfolio.correlation import (
     DATA_START,
     CovarianceList,
@@ -215,3 +216,164 @@ def test_covariance_nan_diagonal_stays_nan_without_spreading():
     cov = covariance_from_correlation(c, pd.Series(0.1, index=names))
     assert cov.loc["B"].isna().all() and cov["B"].isna().all()
     assert np.isfinite(cov.loc[["A", "C"], ["A", "C"]].to_numpy()).all()
+
+
+def _four_instruments():
+    """Four walks with a common factor and gaps, by name in configuration order.
+
+    Z runs from 2000 to 2005, alone for the first three months. M starts in April
+    2000; its vol starts ten weeks later and is missing in March 2004. A starts in
+    October 2000 and ends in June 2002. B starts in January 2003, three years late,
+    so it never overlaps A.
+    """
+    rng = np.random.default_rng(11)
+    days = pd.bdate_range("2000-01-03", "2005-12-30")
+    common = rng.normal(size=len(days))
+    spans = {
+        "Z": ("2000-01-03", "2005-12-30"),
+        "M": ("2000-04-03", "2005-12-30"),
+        "A": ("2000-10-02", "2002-06-28"),
+        "B": ("2003-01-06", "2005-12-30"),
+    }
+    adj, cur, vols = {}, {}, {}
+    for name, (first, last) in spans.items():
+        steps = 0.5 * common + rng.normal(size=len(days))
+        walk = pd.Series(200 + 0.5 * steps.cumsum(), index=days)
+        adj[name] = walk.loc[first:last]
+        cur[name] = adj[name] + 50
+        vol = pd.Series(rng.uniform(0.1, 0.3, size=len(days)), index=days)
+        vols[name] = vol.loc[first:last]
+    vols["M"].loc[:"2000-06-09"] = np.nan
+    vols["M"].loc["2004-03"] = np.nan
+    vols = {name: VolEstimate(vol, cur[name], True, True) for name, vol in vols.items()}
+    return adj, cur, vols
+
+
+def _per_date(vols, exp_corr):
+    """Shrunk correlation, sigma and covariance of every week, one date at a time.
+
+    The slow way, from the three public functions; sigma is the last vol strictly
+    before the date.
+    """
+    names = list(vols)
+    out = []
+    for date in exp_corr.index.unique(level=0):
+        corr = shrink_correlation(
+            correlation_at_date(exp_corr, date, names), offdiag=0.0, shrinkage=0.5
+        )
+        sigma = pd.Series(np.nan, index=names)
+        for name in names:
+            vol = vols[name].values  # noqa: PD011
+            known = vol[vol.index < date]
+            if len(known):
+                sigma[name] = known.iloc[-1]
+        out.append((corr, sigma, covariance_from_correlation(corr, sigma)))
+    return out
+
+
+def _assert_equal_to_per_date(got, per_date):
+    """Same labels, same missing entries, values within a relative 1e-12."""
+    assert len(got.matrices) == len(got.fit_dates) == len(per_date) > 0
+    for matrix, (_, _, want) in zip(got.matrices, per_date, strict=True):
+        pd.testing.assert_frame_equal(matrix, want, rtol=1e-12, atol=0)
+
+
+def test_covariance_matrices_match_the_per_date_functions():
+    adj, cur, vols = _four_instruments()
+    weekly = weekly_percentage_returns(adj, cur)
+    per_date = _per_date(vols, exponential_correlations(weekly))
+
+    # the data really holds every case, otherwise the comparison proves little
+    known_corr = pd.DataFrame([c.notna().sum() for c, _, _ in per_date])
+    sigma = pd.DataFrame([s for _, s, _ in per_date])
+    has_data = pd.DataFrame([np.diag(m) for _, _, m in per_date]).notna()
+    has_data.columns = list(adj)
+    assert set(has_data.sum(axis=1)) == {0, 1, 2, 3, 4}
+    assert not has_data.iloc[0].any()
+    alone = (known_corr["Z"] == 1) & sigma["Z"].notna()
+    assert alone.any() and not has_data.loc[alone, "Z"].any()
+    no_vol = (known_corr["M"] >= 2) & sigma["M"].isna()
+    middle = no_vol & has_data["M"].cummax()
+    assert middle.any() and has_data["M"].iloc[-1]
+    pair = pd.Series([c.loc["A", "B"] for c, _, _ in per_date])
+    missing_pair = pair.isna() & has_data["A"] & has_data["B"]
+    assert missing_pair.any()
+
+    got = covariance_matrices(adj, cur, vols)
+    assert got.fit_dates.equals(weekly.index)
+    _assert_equal_to_per_date(got, per_date)
+    for week in np.flatnonzero(missing_pair):
+        assert got.matrices[week].loc["A", "B"] == 0.0
+
+
+def test_covariance_matrices_of_one_instrument_are_nan():
+    """One instrument never has two correlations, so it never has data (NOTE-016)."""
+    adj, cur, vols = ({"Z": one["Z"]} for one in _cov_inputs())
+    exp_corr = exponential_correlations(weekly_percentage_returns(adj, cur))
+    assert (exp_corr["Z"].dropna() == 1).all() and exp_corr["Z"].notna().sum() > 50
+    got = covariance_matrices(adj, cur, vols)
+    _assert_equal_to_per_date(got, _per_date(vols, exp_corr))
+    for matrix in got.matrices:
+        assert list(matrix.index) == list(matrix.columns) == ["Z"]
+        assert np.isnan(matrix.loc["Z", "Z"])
+
+
+def test_covariance_matrices_treat_odd_values_like_the_per_date_functions(monkeypatch):
+    """Infinite and zero vols, an infinite correlation and a missing diagonal."""
+    adj, cur, vols = _cov_inputs()
+    vol = {name: one.values.copy() for name, one in vols.items()}  # noqa: PD011
+    vol["Z"].iloc[300:340] = np.inf
+    vol["A"].iloc[320:360] = 0.0
+    vols = {name: VolEstimate(vol[name], cur[name], True, True) for name in vol}
+    exp_corr = exponential_correlations(weekly_percentage_returns(adj, cur))
+    weeks = exp_corr.index.unique(level=0)
+    exp_corr.loc[(weeks[60], "M"), "M"] = np.nan
+    exp_corr.loc[(weeks[70], "Z"), "M"] = np.inf
+    exp_corr.loc[(weeks[70], "M"), "Z"] = np.inf
+    monkeypatch.setattr(correlation, "exponential_correlations", lambda _: exp_corr)
+
+    with np.errstate(invalid="ignore"):  # infinity times zero
+        per_date = _per_date(vols, exp_corr)
+        got = covariance_matrices(adj, cur, vols)
+    _assert_equal_to_per_date(got, per_date)
+    # week 61 reads the correlations of week 60: only the diagonal entry is missing
+    no_diagonal = got.matrices[61]
+    assert np.isnan(no_diagonal.loc["M", "M"])
+    assert no_diagonal.isna().sum().sum() == 1
+    assert np.isinf(got.matrices[71].loc["Z", "M"])
+    both = [
+        week
+        for week, (_, sigma, _) in enumerate(per_date)
+        if np.isinf(sigma["Z"]) and sigma["A"] == 0
+    ]
+    assert both
+    for week in both:
+        assert np.isinf(got.matrices[week].loc["Z", "Z"])
+        assert got.matrices[week].loc["Z", "A"] == 0
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        lambda exp_corr: exp_corr.drop(index=exp_corr.index[30:33]),
+        lambda exp_corr: exp_corr.sort_index(level=1),
+    ],
+    ids=["one week missing", "sorted by instrument"],
+)
+def test_covariance_matrices_need_one_block_per_week(monkeypatch, broken):
+    adj, cur, vols = _cov_inputs()
+    exp_corr = broken(exponential_correlations(weekly_percentage_returns(adj, cur)))
+    monkeypatch.setattr(correlation, "exponential_correlations", lambda _: exp_corr)
+    with pytest.raises(ValueError, match="one block per week"):
+        covariance_matrices(adj, cur, vols)
+
+
+def test_covariance_matrices_can_be_changed_one_at_a_time():
+    adj, cur, vols = _cov_inputs()
+    untouched = covariance_matrices(adj, cur, vols).matrices
+    got = covariance_matrices(adj, cur, vols).matrices
+    got[60].loc["Z", "A"] = 99.0
+    got[60].index.name = "mine"
+    assert got[60].loc["Z", "A"] == 99.0
+    for week in (59, 61):
+        pd.testing.assert_frame_equal(got[week], untouched[week], check_exact=True)

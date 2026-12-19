@@ -180,7 +180,10 @@ def covariance_matrices(
     """Weekly covariance matrices from exponential correlations and vols.
 
     Correlations are shrunk 0.5 towards zero off-diagonals; sigma is each
-    instrument's annualised volatility strictly before the fit date.
+    instrument's annualised volatility strictly before the fit date. The result is
+    that of ``correlation_at_date``, ``shrink_correlation`` and
+    ``covariance_from_correlation`` applied to one date after the other; here all
+    weeks are calculated together, as arrays.
 
     Units contract: every ``VolEstimate`` must be annualised and in
     percentage-return terms, so the covariance is of annualised fractional
@@ -200,16 +203,52 @@ def covariance_matrices(
         raise ValueError("adjusted, current and vols must have the same keys")
     weekly = weekly_percentage_returns(adjusted, current)
     exp_corr = exponential_correlations(weekly)
-    columns = list(adjusted.keys())
-    matrices = []
+    names = list(adjusted.keys())
     sigmas = pd.DataFrame(
-        {c: values_before(vols[c].values, weekly.index) for c in columns}
+        {name: values_before(vols[name].values, weekly.index) for name in names}
     )
-    for date in weekly.index:
-        corr = correlation_at_date(exp_corr, date, columns)
-        corr = shrink_correlation(corr, offdiag=0.0, shrinkage=0.5)
-        sigma = sigmas.loc[date]
-        matrices.append(covariance_from_correlation(corr, sigma))
+    if not exp_corr.index.equals(pd.MultiIndex.from_product([weekly.index, names])):
+        raise ValueError(
+            "the weekly correlations must hold one block per week, in date order, "
+            "with one row per instrument"
+        )
+
+    # Every array has one entry per week on its first axis: correlations and
+    # covariances are (weeks, n, n), one n by n matrix per week; sigma is (weeks, n).
+    weeks, n = weekly.shape
+    fitted = exp_corr.to_numpy(dtype=float).reshape(weeks, n, n)
+    sigma = sigmas.to_numpy(dtype=float)
+
+    # A week uses the correlations of the week before it, so it never looks ahead;
+    # nothing comes before the first week, which stays NaN.
+    corr = np.full((weeks, n, n), np.nan)
+    corr[1:] = fitted[:-1]
+
+    shrinkage = 0.5
+    corr = shrinkage * np.eye(n) + (1 - shrinkage) * corr
+
+    # The two rules of ``covariance_from_correlation``, written again for all weeks at
+    # once (a unit test compares the two). Rule 1: an asset has data when its
+    # correlation column holds at least two values and its sigma is known. The sigma
+    # of the others becomes NaN, and with it their row and column of the covariance.
+    has_data = (np.count_nonzero(~np.isnan(corr), axis=1) >= 2) & ~np.isnan(sigma)
+    sigma = np.where(has_data, sigma, np.nan)
+    cov = corr * (sigma[:, :, np.newaxis] * sigma[:, np.newaxis, :])
+
+    # Rule 2: a missing pair between two assets with data is 0 (BUG-026); a missing
+    # value on the diagonal stays NaN.
+    pair_has_data = has_data[:, :, np.newaxis] & has_data[:, np.newaxis, :]
+    off_diagonal = ~np.eye(n, dtype=bool)
+    cov[pair_has_data & off_diagonal & np.isnan(cov)] = 0.0
+
+    # Each DataFrame is a window on its own week of ``cov`` (``copy=False``). The
+    # windows do not overlap, so a caller may change one matrix without touching
+    # another. A copy would store each matrix column by column instead of row by row,
+    # and matrix products on it could differ in the last digit.
+    labels = pd.Index(names)
+    matrices = [
+        pd.DataFrame(matrix, index=labels, columns=labels, copy=False) for matrix in cov
+    ]
     return CovarianceList(matrices=matrices, fit_dates=weekly.index)
 
 

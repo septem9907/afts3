@@ -243,7 +243,7 @@ First used by chapter 25 (recipe `correlation`).
 | `get_weekly_df_of_percentage_returns` | `afts3.portfolio.correlation.weekly_percentage_returns` | renamed | Weekly grid `resample("7D").last()` from `DATA_START`. |
 | `calculate_weekly_percentage_returns` | `afts3.portfolio.correlation.weekly_percentage_returns` | merged | Per-instrument return folded into the frame builder. |
 | `calculate_exponential_correlations` | `afts3.portfolio.correlation.exponential_correlations` | renamed | MIG-001: `ignore_na=True` passed to `.ewm(...)` only (pandas rejects it on `.corr`). |
-| `calculate_covariance_matrix_at_date` | `afts3.portfolio.correlation.covariance_matrices` | merged | Per-date loop body. |
+| `calculate_covariance_matrix_at_date` | `afts3.portfolio.correlation.covariance_matrices` | merged | Per-date loop body; all weeks are now calculated together, as arrays. |
 | `get_correlation_estimate_at_date` | `afts3.portfolio.correlation.correlation_at_date` | renamed | Uses rows strictly before the date. |
 | `get_values_for_date_as_dict` | `afts3.portfolio.correlation.covariance_matrices` | merged | Volatility row before the date is read with `values_before`. |
 | `get_row_of_series_before_date` | `afts3.timeseries.values_before` | replaced | Shared helper for a whole date index; NaN when nothing precedes the date. |
