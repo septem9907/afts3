@@ -28,6 +28,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      UV_PYTHON: ${{ matrix.python-version }}  # a .python-version file cannot override the matrix
     strategy:
       fail-fast: false
       matrix:

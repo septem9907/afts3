@@ -1,6 +1,7 @@
 import re
 import subprocess
 
+import pytest
 import yaml
 
 from tests.conftest import REPO_ROOT
@@ -91,25 +92,38 @@ def test_ci_check_detects_a_missing_test_job():
 
 
 CI_TIMEOUTS = {"lint": 10, "test": 20, "book": 40}
+CI_CONCURRENCY_GROUP = (
+    "${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}"
+)
+CI_BOOK_CONDITION = (
+    "github.event_name == 'pull_request' || github.ref == 'refs/heads/develop'"
+)
+CI_SYNC_LINE = "uv sync --locked --python ${{ matrix.python-version }}"
 
 
 def ci_branch_problems(workflow: dict) -> list[str]:
     """Return what keeps the workflow from running on every branch.
 
-    Checks the push trigger (no ``branches`` filter), the timeout of each job, and a
-    concurrency group that cancels older runs but keeps a push run and a pull-request
-    run, and two branches, apart. PyYAML reads the key ``on`` as ``True``.
+    Checks the triggers (a push with no filter of any kind, pull requests to
+    ``develop`` only), the timeout of each job, no ``if`` on ``lint`` and ``test``,
+    the exact ``book`` condition, the ``test`` matrix with ``fail-fast: false`` and one
+    interpreter for sync and run, and the exact concurrency group, which keeps a push
+    run and a pull-request run, and two branches, apart. PyYAML reads the key ``on``
+    as ``True``.
 
     AFTS: new
     """
     problems = []
     triggers = workflow.get(True, workflow.get("on"))
-    if not isinstance(triggers, dict) or "push" not in triggers:
+    if not isinstance(triggers, dict):
+        problems.append("the trigger must be a mapping with push and pull_request")
+        triggers = {}
+    if "push" not in triggers:
         problems.append("no push trigger")
-    else:
-        push = triggers["push"] or {}
-        if "branches" in push or "branches-ignore" in push:
-            problems.append("push trigger filters branches")
+    elif triggers["push"]:  # a push value must be empty: any key is a filter
+        problems.append("push trigger has a filter")
+    if triggers.get("pull_request") != {"branches": ["develop"]}:
+        problems.append("pull_request trigger must be branches: [develop]")
     jobs = workflow.get("jobs", {})
     for name, minutes in CI_TIMEOUTS.items():
         if name not in jobs:
@@ -119,69 +133,207 @@ def ci_branch_problems(workflow: dict) -> list[str]:
     for name, job in jobs.items():
         if name not in CI_TIMEOUTS and "timeout-minutes" not in job:
             problems.append(f"job {name} has no timeout-minutes")
+    for name in ("lint", "test"):
+        if "if" in jobs.get(name, {}):
+            problems.append(f"job {name} must run unconditionally")
+    if jobs.get("book", {}).get("if") != CI_BOOK_CONDITION:
+        problems.append("job book needs the pull request or develop condition")
+    problems += _ci_test_job_problems(jobs.get("test", {}))
     group = workflow.get("concurrency")
     if not isinstance(group, dict):
         problems.append("no concurrency group")
     else:
         if group.get("cancel-in-progress") is not True:
             problems.append("concurrency does not cancel in progress")
-        name = str(group.get("group", ""))
-        if "github.workflow" not in name or "github.ref" not in name:
-            problems.append("concurrency group lacks the workflow and the ref")
-        if "github.event_name" not in name:
-            problems.append("concurrency group lacks the event name")
+        if group.get("group") != CI_CONCURRENCY_GROUP:
+            problems.append("concurrency group must be workflow, event name and ref")
     return problems
 
 
-def test_ci_runs_on_feature_branches():
-    workflow = yaml.safe_load(CI_WORKFLOW.read_text())
-    assert ci_branch_problems(workflow) == []
-    jobs = workflow["jobs"]
-    matrix = jobs["test"]["strategy"]["matrix"]["python-version"]
-    assert matrix == ["3.12", "3.13"]
-    assert jobs["test"]["strategy"]["fail-fast"] is False
-    sync = [s["run"] for s in jobs["test"]["steps"] if "uv sync" in s.get("run", "")]
-    assert sync == ["uv sync --locked --python ${{ matrix.python-version }}"]
-    condition = str(jobs["book"].get("if", ""))
-    assert "pull_request" in condition and "refs/heads/develop" in condition
+def _ci_test_job_problems(job: dict) -> list[str]:
+    """Return the problems of the ``test`` job's matrix and interpreter."""
+    problems = []
+    strategy = job.get("strategy") or {}
+    matrix = (strategy.get("matrix") or {}).get("python-version")
+    if matrix != ["3.12", "3.13"]:
+        problems.append('test matrix must be python-version: ["3.12", "3.13"]')
+    if strategy.get("fail-fast") is not False:
+        problems.append("test strategy needs fail-fast: false")
+    syncs = [
+        s.get("run") for s in job.get("steps", []) if "uv sync" in s.get("run", "")
+    ]
+    if syncs != [CI_SYNC_LINE]:
+        problems.append("test job must sync with the matrix python version")
+    if (job.get("env") or {}).get("UV_PYTHON") != "${{ matrix.python-version }}":
+        problems.append("test job needs env UV_PYTHON from the matrix")
+    return problems
 
 
 def _ci_workflow() -> dict:
     return yaml.safe_load(CI_WORKFLOW.read_text())
 
 
-def test_ci_branch_check_detects_a_branches_filter():
-    workflow = _ci_workflow()
-    workflow[True]["push"] = {"branches": ["develop"]}
-    assert ci_branch_problems(workflow) == ["push trigger filters branches"]
+def test_ci_runs_on_feature_branches():
+    assert ci_branch_problems(_ci_workflow()) == []
 
 
-def test_ci_branch_check_detects_a_missing_timeout():
-    workflow = _ci_workflow()
-    del workflow["jobs"]["test"]["timeout-minutes"]
-    assert ci_branch_problems(workflow) == ["job test needs timeout-minutes: 20"]
+def _set(path: list, value):
+    def mutate(workflow: dict) -> None:
+        node = workflow
+        for key in path[:-1]:
+            node = node[key]
+        node[path[-1]] = value
+
+    return mutate
+
+
+def _delete(path: list):
+    def mutate(workflow: dict) -> None:
+        node = workflow
+        for key in path[:-1]:
+            node = node[key]
+        del node[path[-1]]
+
+    return mutate
+
+
+def _add_job(workflow: dict) -> None:
     workflow["jobs"]["extra"] = {"steps": []}
-    assert "job extra has no timeout-minutes" in ci_branch_problems(workflow)
 
 
-def test_ci_branch_check_detects_a_missing_concurrency_group():
-    workflow = _ci_workflow()
-    del workflow["concurrency"]
-    assert ci_branch_problems(workflow) == ["no concurrency group"]
-
-
-def test_ci_branch_check_detects_cancel_in_progress_false():
-    workflow = _ci_workflow()
-    workflow["concurrency"]["cancel-in-progress"] = False
-    assert ci_branch_problems(workflow) == ["concurrency does not cancel in progress"]
-
-
-def test_ci_branch_check_detects_a_group_that_mixes_runs():
-    workflow = _ci_workflow()
-    workflow["concurrency"]["group"] = "ci-${{ github.ref }}"
-    assert ci_branch_problems(workflow) == [
-        "concurrency group lacks the workflow and the ref",
-        "concurrency group lacks the event name",
+def _drop_sync(workflow: dict) -> None:
+    steps = workflow["jobs"]["test"]["steps"]
+    workflow["jobs"]["test"]["steps"] = [
+        s for s in steps if "uv sync" not in s.get("run", "")
     ]
-    workflow["concurrency"]["group"] = "ci"
-    assert len(ci_branch_problems(workflow)) == 2
+
+
+ON = True  # PyYAML reads the key ``on`` as True
+TRIGGER = "the trigger must be a mapping with push and pull_request"
+PULL = "pull_request trigger must be branches: [develop]"
+PUSH_FILTER = "push trigger has a filter"
+BOOK_IF = "job book needs the pull request or develop condition"
+GROUP = "concurrency group must be workflow, event name and ref"
+SYNC = "test job must sync with the matrix python version"
+
+CI_MUTATIONS = [
+    ("branches filter", _set([ON, "push"], {"branches": ["develop"]}), [PUSH_FILTER]),
+    ("branches-ignore", _set([ON, "push"], {"branches-ignore": ["x"]}), [PUSH_FILTER]),
+    ("tags only", _set([ON, "push"], {"tags": ["v*"]}), [PUSH_FILTER]),
+    ("tags-ignore", _set([ON, "push"], {"tags-ignore": ["**"]}), [PUSH_FILTER]),
+    ("paths", _set([ON, "push"], {"paths": ["src/**"]}), [PUSH_FILTER]),
+    ("paths-ignore", _set([ON, "push"], {"paths-ignore": ["**"]}), [PUSH_FILTER]),
+    ("push removed", _delete([ON, "push"]), ["no push trigger"]),
+    ("trigger is a string", _set([ON], "push"), [TRIGGER, "no push trigger", PULL]),
+    (
+        "trigger is a list",
+        _set([ON], ["push", "pull_request"]),
+        [TRIGGER, "no push trigger", PULL],
+    ),
+    ("pull_request removed", _delete([ON, "pull_request"]), [PULL]),
+    (
+        "pull_request to main",
+        _set([ON, "pull_request"], {"branches": ["main"]}),
+        [PULL],
+    ),
+    ("pull_request unfiltered", _set([ON, "pull_request"], None), [PULL]),
+    (
+        "lint timeout removed",
+        _delete(["jobs", "lint", "timeout-minutes"]),
+        ["job lint needs timeout-minutes: 10"],
+    ),
+    (
+        "test timeout removed",
+        _delete(["jobs", "test", "timeout-minutes"]),
+        ["job test needs timeout-minutes: 20"],
+    ),
+    (
+        "book timeout changed",
+        _set(["jobs", "book", "timeout-minutes"], 60),
+        ["job book needs timeout-minutes: 40"],
+    ),
+    ("extra job without timeout", _add_job, ["job extra has no timeout-minutes"]),
+    (
+        "test only on develop",
+        _set(["jobs", "test", "if"], "github.ref == 'refs/heads/develop'"),
+        ["job test must run unconditionally"],
+    ),
+    (
+        "lint switched off",
+        _set(["jobs", "lint", "if"], False),
+        ["job lint must run unconditionally"],
+    ),
+    (
+        "book condition inverted",
+        _set(["jobs", "book", "if"], "github.event_name != 'pull_request'"),
+        [BOOK_IF],
+    ),
+    (
+        "book condition with and",
+        _set(["jobs", "book", "if"], CI_BOOK_CONDITION.replace("||", "&&")),
+        [BOOK_IF],
+    ),
+    ("book condition removed", _delete(["jobs", "book", "if"]), [BOOK_IF]),
+    (
+        "matrix loses 3.13",
+        _set(["jobs", "test", "strategy", "matrix", "python-version"], ["3.12"]),
+        ['test matrix must be python-version: ["3.12", "3.13"]'],
+    ),
+    (
+        "matrix versions as numbers",
+        _set(["jobs", "test", "strategy", "matrix", "python-version"], [3.12, 3.13]),
+        ['test matrix must be python-version: ["3.12", "3.13"]'],
+    ),
+    (
+        "fail-fast true",
+        _set(["jobs", "test", "strategy", "fail-fast"], True),
+        ["test strategy needs fail-fast: false"],
+    ),
+    (
+        "fail-fast removed",
+        _delete(["jobs", "test", "strategy", "fail-fast"]),
+        ["test strategy needs fail-fast: false"],
+    ),
+    ("sync step removed", _drop_sync, [SYNC]),
+    (
+        "UV_PYTHON removed",
+        _delete(["jobs", "test", "env"]),
+        ["test job needs env UV_PYTHON from the matrix"],
+    ),
+    (
+        "UV_PYTHON fixed",
+        _set(["jobs", "test", "env", "UV_PYTHON"], "3.12"),
+        ["test job needs env UV_PYTHON from the matrix"],
+    ),
+    ("concurrency removed", _delete(["concurrency"]), ["no concurrency group"]),
+    (
+        "cancel-in-progress false",
+        _set(["concurrency", "cancel-in-progress"], False),
+        ["concurrency does not cancel in progress"],
+    ),
+    (
+        "group lacks the event name",
+        _set(["concurrency", "group"], "${{ github.workflow }}-${{ github.ref }}"),
+        [GROUP],
+    ),
+    (
+        "group has ref_type instead of ref",
+        _set(
+            ["concurrency", "group"],
+            "${{ github.workflow }}-${{ github.event_name }}-${{ github.ref_type }}",
+        ),
+        [GROUP],
+    ),
+    ("group is constant", _set(["concurrency", "group"], "ci"), [GROUP]),
+]
+
+
+@pytest.mark.parametrize(
+    ("mutate", "expected"),
+    [(m, e) for _, m, e in CI_MUTATIONS],
+    ids=[name for name, _, _ in CI_MUTATIONS],
+)
+def test_ci_branch_check_detects(mutate, expected):
+    workflow = _ci_workflow()
+    mutate(workflow)
+    assert ci_branch_problems(workflow) == expected

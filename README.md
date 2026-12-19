@@ -157,7 +157,7 @@ step with the code.
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs the three linters (`ruff`, `black`, `isort`),
-`uv run pytest -q` (on Python 3.12 and 3.13) on every push to any branch, and on pull
+`uv run pytest -q` (on Python 3.12 and 3.13) on every push (to any branch or tag), and on pull
 requests to `develop`. The book job (`uv run pytest --nbmake book book/solutions`) runs on
 pull requests and on pushes to `develop`. A newer commit cancels the older run of the same
 branch and event. It needs a GitHub remote to run; the same commands run locally.
