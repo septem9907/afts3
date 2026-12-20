@@ -30,7 +30,7 @@ All three folders are in `/Users/septem9907/Documents/Projects/quantdev/`.
 | Folder | Branch | State | Purpose |
 |---|---|---|---|
 | `afts3` | `feature/pysystemtrade-integration` at `e37473f` | Clean. Pushed up to `7f40bac`; `61d9f3d` and `e37473f` (handover documents only) are local. 10 commits since `3cd270d` | Stages A to C. **Production runs from this folder:** pysystemtrade's hook starts AFTS3 here. Keep this branch checked out and the tree clean |
-| `afts3-enhancement` | `feature/enhancements-20261220` at `e04f01d`, plus the local commits that update this document | Clean. Pushed up to `e04f01d`, 18 commits after `3cd270d` | This plan, Phases 1 and 2 |
+| `afts3-enhancement` | `feature/enhancements-20261220` at `e04f01d`, plus local commits: `e2e9613` (CI) and updates of the plan and this document | Clean. Pushed up to `e04f01d`, 18 commits after `3cd270d` | This plan, Phases 1 and 2 |
 | `pysystemtrade` | `feature-afts3-bridge` at `21c9f303` | Clean. Pushed up to `59543267`; **`d267ebb7` and `21c9f303` are local** until the owner pushes | The fork. Committed by the owner or at the owner's request; pushed by the owner only |
 
 Other facts:
@@ -158,7 +158,7 @@ goes to the owner.
 
 | Check | Where | Expected |
 |---|---|---|
-| `uv run pytest -q` | `afts3-enhancement` | 1527 passed, 30 skipped |
+| `uv run pytest -q` | `afts3-enhancement` | 1535 passed, 30 skipped |
 | `uv run pytest -q` | `afts3` | 1395 passed, 40 skipped |
 | `uv run pytest -m regression -q` / `-m parity -q` | either | 55 / 170 passed |
 | `uv run pytest --nbmake book book/solutions` | either | 101 passed, 6 to 10 minutes |
