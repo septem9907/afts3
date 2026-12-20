@@ -5,9 +5,9 @@ and the next agent.
 Plan: [`docs/plan/plan-pysystemtrade-integration.md`](../plan/plan-pysystemtrade-integration.md).
 Full record: [`HANDOVER.md`](HANDOVER.md) §0.
 
-**All agent work on Stages A, B and C is done and reviewed. The commits up to `7f40bac` are pushed;
-the one that updates this document is local until you push it. The merge waits on the Stage C gate,
-which needs Interactive Brokers (IB).** The plan merges the branch into `develop` by pull
+**All agent work on Stages A, B and C is done and reviewed. The branch is on GitHub as
+the draft [pull request 1](https://github.com/septem9907/afts3/pull/1), opened on 2026-12-20. The merge
+waits on the Stage C gate, which needs Interactive Brokers (IB).** The plan merges the branch into `develop` by pull
 request at a stage gate (decision D11). By the owner's decision of 2026-12-07, one pull request
 carries Stages A, B and C. Stage C's gate needs the owner's bootstrap from IB and a first
 supervised paper cycle, and IB is not ready yet. Nothing else blocks the merge.
@@ -20,9 +20,8 @@ of the targets file across both repositories); they come from
   position file is damaged or the strategy and contract positions disagree (spec §6.7, runbook step
   9). It does not see a fill missing from both records; only the Gateway's positions show that one
   (PST-020).
-- **It is committed in the fork, so step 0 below is done except for the push.** The commits are
-  `d267ebb7` (the check) and `21c9f303` (its record in `AFTS3-PATCHES.md`); both commits are local
-  until you push them. `afts3 pst check` says `pinned: yes`.
+- **It is committed and pushed in the fork, so step 0 below is done.** The commits are `d267ebb7`
+  (the check) and `21c9f303` (its record in `AFTS3-PATCHES.md`). `afts3 pst check` says `pinned: yes`.
 - The owner's manual (the Claude Doc) does not describe the check yet: follow the runbook's step 9.
 - One test file changed as well (`10d0111`): two tests compared NaN and failed on Python 3.13, which
   `uv sync` picks in a clean clone on this Mac.
@@ -39,7 +38,7 @@ Checks on 2026-12-20 at `ad50d58`: `uv run pytest -q` 1395 passed, 40 skipped; r
 | Item | State on 2026-12-09 |
 |---|---|
 | AFTS3 branch | `origin/feature/pysystemtrade-integration` at `8d470e6` (before this document's commit), 77 commits ahead of `develop`. `develop` is still at `0ce08b4`, where the branch was cut, so a merge has no conflicts. Tree clean. |
-| CI | Never run on this branch. `.github/workflows/ci.yml` runs on pushes to `develop` and on pull requests into `develop` only, so its first run is the pull request. The same commands pass locally (below). |
+| CI | `.github/workflows/ci.yml` runs on pushes to `develop` and on pull requests into `develop` only. First run on this branch: 2026-12-20, by pull request 1, at `e37473f`. Lint and the tests passed; the result of the book is on its page. The same commands pass locally (below). |
 | Fork | `origin/feature-afts3-bridge` at `59543267`, pushed by the owner. Commits on top of the pin `e70f2c8`: `f2b3bc78` (bridge), `d01e00ca` (hardening), `41edf536` (`AFTS3-PATCHES.md` record), `59543267` (owner: `.gitignore`, `CLAUDE.md` removed). `afts3 pst check` says `pinned: yes`. The fork's `develop` is still at the pin. |
 | Stage A (M8) | Complete 2026-12-05: data bridge, `PstParquetRepository`, export, round trip, notebook 10.1. |
 | Stage B (M9) | Complete 2026-12-05, gate settled 2026-12-06: parity harness, fixtures `p1-ewmac` and `p2-ch11`, parity log PST-001 to PST-018, notebook 10.2. |
@@ -52,12 +51,11 @@ Checks on 2026-12-20 at `ad50d58`: `uv run pytest -q` 1395 passed, 40 skipped; r
 The plan's Stage C gate (Task 17), in order. The owner's manual ("AFTS3 Stage C — owner's manual",
 a Claude Doc) gives every command; the runbooks in `docs/runbooks/` give every prompt and failure.
 
-0. **The position check in the fork (added 2026-12-20): committed, push left to the owner.** You
-   reviewed it, and an agent committed it at your request on 2026-12-20: `d267ebb7` (six files), then
-   `21c9f303` (`AFTS3-PATCHES.md` only). `uv run afts3 pst check` says `pinned: yes`, and
-   `AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q` passes (39). **Left:** in
-   `../pysystemtrade`, `git push origin feature-afts3-bridge`. Step 2's `PAPER_ACCOUNT_PREFIXES` is a
-   commit of its own.
+0. **The position check in the fork (added 2026-12-20): done.** You reviewed it, an agent committed it
+   at your request (`d267ebb7`, six files, then `21c9f303`, `AFTS3-PATCHES.md` only), and you pushed it,
+   all on 2026-12-20. `uv run afts3 pst check` says `pinned: yes`, and
+   `AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q` passes (39). Step 2's
+   `PAPER_ACCOUNT_PREFIXES` is a commit of its own.
 1. **IB Gateway on the paper account (owner).** Install the Gateway, log in to paper, then set
    `ib_port` and `broker_account` in `private/private_config.yaml`. Manual Step 3.2.
 2. **Confirm the paper-account id form (owner, IB).** Run `check_paper_account --show`, set
@@ -73,19 +71,16 @@ a Claude Doc) gives every command; the runbooks in `docs/runbooks/` give every p
 6. **Stage C gate (agent).** A clean-clone run of every documented command, the whole book and
    `-m pysystemtrade` included; the fork's bridge tests; `AFTS3-PATCHES.md` current; handover
    and plan status updated; commit `docs: close Stage C (M10)`. Plan Task 17 Step 5.
-7. **One pull request into `develop` (owner).** Open it for Stages A–C, wait for CI (lint,
-   test, book), review and merge. Agents do not open or merge it.
+7. **One pull request into `develop` (owner).** It is open as a draft: pull request 1, for Stages A–C.
+   After step 6 wait for CI on the last commit (lint, test, book), mark it ready, review and merge.
+   Agents do not mark it ready or merge it.
 8. **Merge the bridge branch into the fork's `develop` (owner),** then push it. Afterwards
    `afts3 pst check` must still say `pinned: yes`. Manual Step 7.
 
 ## Two choices for the owner
 
-- **Open a draft pull request now (recommended).** The branch is pushed up to `7f40bac`. Only the
-  update of this document is local; `git push origin feature/pysystemtrade-integration` includes it.
-  CI has never run on this branch's commits, and a CI-only failure (a clean-clone or
-  `uv sync --locked` difference) is cheaper to find now than at the gate. A draft runs CI and merges
-  nothing. M7's whole-branch review found exactly
-  such a defect.
+- **Open a draft pull request early: done on 2026-12-20.** Pull request 1 gives this branch its CI runs,
+  so a failure that only CI shows is found now and not at the gate. Keep it a draft until step 6 is done. Every push to this branch runs CI again.
 - **Merge before IB is ready (not recommended unless IB is weeks away).** Possible: Stages A
   and B passed their gates, and Stage C's code is reviewed. But it departs from D11 and from
   the 2026-12-07 decision, and `develop` would carry a production path never run against IB.
