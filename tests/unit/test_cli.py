@@ -1,5 +1,9 @@
+import pytest
+
 from afts3 import __version__
 from afts3.cli import MAX_TITLE_WIDTH, main
+from afts3.integrations.pysystemtrade.formats import MissingDataError
+from afts3.integrations.pysystemtrade.runner import PstError
 
 
 def test_version_flag(capsys):
@@ -192,3 +196,76 @@ def test_cli_pst_reconcile_needs_store_targets_strategy_and_out(capsys):
     argv = ["pst", "reconcile", "--store", "s", "--targets", "t", "--out", "o"]
     assert main(argv) == 2  # no --strategy
     assert "--strategy" in capsys.readouterr().err
+
+
+PST_COMMANDS = {
+    "positions": ["positions", "c.yaml", "--store", "s", "--capital", "1"],
+    "reconcile": ["reconcile", "--targets", "t", "--store", "s", "--strategy", "x"],
+}
+
+
+def _failing_pst(monkeypatch, tmp_path, command, exc, *options):
+    """Run a pst command whose first call into the package raises ``exc``."""
+
+    def boom(*args, **kwargs):
+        raise exc
+
+    target = {
+        "positions": "afts3.integrations.pysystemtrade.runner.check_pin",
+        "reconcile": "afts3.integrations.pysystemtrade.targets_file.read_targets",
+    }[command]
+    monkeypatch.setattr(target, boom)
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "t").mkdir()
+    (tmp_path / "t" / "a.json").write_text("{}")
+    out = tmp_path / "out.file"
+    argv = [*options, "pst", *PST_COMMANDS[command], "--out", str(out)]
+    code = main(argv)
+    assert not out.exists()
+    return code
+
+
+@pytest.mark.parametrize("command", PST_COMMANDS)
+def test_pst_unexpected_error_prints_its_traceback_then_the_error_line(
+    tmp_path, capsys, monkeypatch, command
+):
+    exc = RuntimeError("the disk\nis gone")
+    assert _failing_pst(monkeypatch, tmp_path, command, exc) == 2
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert "Traceback (most recent call last)" in err and "in boom" in err
+    assert err.splitlines()[-1] == "error: the disk is gone"
+
+
+@pytest.mark.parametrize("command", PST_COMMANDS)
+def test_pst_unexpected_error_without_a_message_names_its_type(
+    tmp_path, capsys, monkeypatch, command
+):
+    assert _failing_pst(monkeypatch, tmp_path, command, KeyError()) == 2
+    assert capsys.readouterr().err.splitlines()[-1] == "error: KeyError"
+
+
+@pytest.mark.parametrize("command", PST_COMMANDS)
+@pytest.mark.parametrize(
+    "kind", [ValueError, PstError, FileNotFoundError, MissingDataError]
+)
+def test_pst_expected_error_prints_one_line_unless_verbose(
+    tmp_path, capsys, monkeypatch, command, kind
+):
+    assert _failing_pst(monkeypatch, tmp_path, command, kind("no such store")) == 2
+    out, err = capsys.readouterr()
+    assert out == ""
+    [line] = err.splitlines()
+    assert line.startswith("error: ") and line.endswith("no such store")
+
+
+@pytest.mark.parametrize("command", PST_COMMANDS)
+def test_pst_verbose_shows_the_traceback_of_an_expected_error(
+    tmp_path, capsys, monkeypatch, command
+):
+    exc = ValueError("no such store")
+    assert _failing_pst(monkeypatch, tmp_path, command, exc, "--verbose") == 2
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert "Traceback (most recent call last)" in err
+    assert err.splitlines()[-1].endswith("no such store")

@@ -17,6 +17,7 @@ from afts3.integrations.pysystemtrade.formats import (
     CARRY_COLUMNS,
     MULTIPLE_PRICES,
     SPOT_FX,
+    MissingDataError,
     calendar_daily_index,
     contracts_to_int64,
     daily_carry,
@@ -97,7 +98,7 @@ class PstParquetRepository:
     def _read(self, collection: str, identifier: str) -> pd.DataFrame:
         path = self.store / collection / f"{identifier}.parquet"
         if not path.is_file():
-            raise KeyError(
+            raise MissingDataError(
                 f"{collection}: no {identifier!r} in {self.store}; "
                 f"available: {self._identifiers(collection)}"
             )

@@ -4,6 +4,7 @@ The positions a strategy wants on the last day of its data, computed with the
 engine's public stages, so they equal the last row of a backtest's ``positions``.
 """
 
+import logging
 from dataclasses import dataclass
 
 import numpy as np
@@ -17,7 +18,10 @@ from afts3.backtest.engine import (
 )
 from afts3.config.models import StrategyConfig
 from afts3.data.repository import MarketDataRepository
+from afts3.log import stage
 from afts3.trading.buffering import buffer_band
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -69,7 +73,7 @@ def latest_targets(
     is ignored. Raises ``ValueError`` for instruments with different last dates,
     a non-finite optimal position, a non-finite average position under
     ``buffering`` (``buffer_band`` would forward-fill the edges of an earlier date),
-    or a non-finite lower or upper edge.
+    or a non-finite lower or upper edge. Logs each stage's duration at level info.
 
     AFTS: new
     PST: sysproduction.strategy_code.run_system_classic.runSystemClassic
@@ -81,7 +85,8 @@ def latest_targets(
             "'dynamic_optimisation': it needs the broker's actual positions as an "
             "input (S§13 C7)"
         )
-    inputs = prepare_inputs(config, repo)
+    with stage(logger, "prepare_inputs"):
+        inputs = prepare_inputs(config, repo)
     if not inputs:
         raise ValueError("latest_targets needs at least one instrument")
 
@@ -99,9 +104,12 @@ def latest_targets(
             f"{latest.date()}); every instrument must end on the same date: {detail}"
         )
 
-    universe = build_universe(config, inputs)
-    forecasts = compute_forecasts(config, inputs, universe)
-    positions = compute_positions(config, inputs, forecasts)
+    with stage(logger, "build_universe"):
+        universe = build_universe(config, inputs)
+    with stage(logger, "compute_forecasts"):
+        forecasts = compute_forecasts(config, inputs, universe)
+    with stage(logger, "compute_positions"):
+        positions = compute_positions(config, inputs, forecasts)
 
     targets: dict[str, InstrumentTarget] = {}
     for code, item in inputs.items():

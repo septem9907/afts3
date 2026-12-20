@@ -14,17 +14,21 @@ Sub-commands:
 - ``afts3 pst reconcile --store PATH --targets DIR --strategy NAME --out FILE.md``:
   compare the targets files with pysystemtrade's recorded strategy positions.
 
-Configuration and data errors are printed as ``error: ...`` with exit code 2.
+Configuration and data errors are printed as ``error: ...`` with exit code 2. ``pst
+positions`` and ``pst reconcile`` print an unexpected error's traceback above that line;
+``afts3 --verbose ...`` prints it for an expected one too, and logs stage durations.
 """
 
 import argparse
 import sys
+import traceback
 from collections.abc import Sequence
 from pathlib import Path
 
 from pydantic import ValidationError
 
 from afts3 import __version__
+from afts3.log import configure
 
 MAX_TITLE_WIDTH = 48  # longer recipe titles are truncated with "..."
 
@@ -34,6 +38,12 @@ def build_parser() -> argparse.ArgumentParser:
         prog="afts3", description="Advanced Futures Trading Strategies, v3."
     )
     parser.add_argument("--version", action="version", version=f"afts3 {__version__}")
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="log stage durations to stderr, and show the traceback of any error in "
+        "pst positions and pst reconcile",
+    )
     sub = parser.add_subparsers(dest="command")
     data = sub.add_parser("data", help="data store commands")
     data_sub = data.add_subparsers(dest="data_command", required=True)
@@ -172,6 +182,28 @@ def _run_pst_export(args: argparse.Namespace) -> int:
     return 0
 
 
+def _pst_failure(exc: Exception, verbose: bool) -> int:
+    """Print ``error: ...`` as the last line of stderr; return exit code 2.
+
+    The traceback goes above it when the error is not an expected one (a bad value,
+    missing data, the sibling checkout) or with ``--verbose``. pysystemtrade's hook
+    keeps the last lines of stderr, so the end of the traceback reaches its message.
+    """
+    from afts3.integrations.pysystemtrade.formats import MissingDataError
+    from afts3.integrations.pysystemtrade.runner import PstError
+
+    expected = isinstance(
+        exc, ValueError | FileNotFoundError | MissingDataError | PstError
+    )
+    if verbose or not expected:
+        traceback.print_exception(exc)
+    message = str(exc.args[0] if isinstance(exc, KeyError) and exc.args else exc)
+    if not expected:  # one line, so that the last line of stderr is the error
+        message = " ".join(message.split())
+    print(f"error: {message or type(exc).__name__}", file=sys.stderr)
+    return 2
+
+
 def _run_pst_positions(args: argparse.Namespace) -> int:
     import datetime
     import hashlib
@@ -206,8 +238,7 @@ def _run_pst_positions(args: argparse.Namespace) -> int:
             created_utc=datetime.datetime.now(datetime.UTC),
         )
     except Exception as exc:  # any failure: no file, exit 2
-        print(f"error: {exc}", file=sys.stderr)
-        return 2
+        return _pst_failure(exc, args.verbose)
     print(f"wrote {args.out}")
     return 0
 
@@ -283,11 +314,7 @@ def _run_pst_reconcile(args: argparse.Namespace) -> int:
         )
         pst_reconcile.write_text_atomic(args.out, text)
     except Exception as exc:  # any failure: no file, exit 2
-        print(
-            f"error: {exc.args[0] if isinstance(exc, KeyError) else exc}",
-            file=sys.stderr,
-        )
-        return 2
+        return _pst_failure(exc, args.verbose)
     print(f"wrote {args.out}")
     return 0
 
@@ -375,6 +402,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args = parser.parse_args(argv)
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 1
+    configure(args.verbose)
     func = getattr(args, "func", None)
     return func(args) if func else 0
 

@@ -376,9 +376,10 @@ def setup(tmp_path, monkeypatch):
     return config, store, tmp_path / "out" / "t.json", opened
 
 
-def _run(config, store, out, capital="2500000"):
+def _run(config, store, out, capital="2500000", options=()):
     return main(
         [
+            *options,
             "pst",
             "positions",
             str(config),
@@ -482,6 +483,38 @@ def test_positions_no_file_on_error(tmp_path, monkeypatch, capsys):
     err = capsys.readouterr().err
     assert err.startswith("error:") and "differ" in err
     assert not out.exists() and not out.parent.exists()
+
+
+def test_positions_names_a_series_the_store_lacks_in_one_line(setup, capsys):
+    config, store, out, _ = setup
+    for path in store.glob("*/*AAA*.parquet"):
+        path.unlink()
+    assert _run(config, store, out) == 2
+    [line] = capsys.readouterr().err.splitlines()
+    assert line.startswith("error: ") and "'AAA'" in line
+    assert not out.exists()
+
+
+def test_positions_verbose_logs_one_duration_for_each_stage(setup, capsys):
+    import re
+
+    config, store, out, _ = setup
+    assert _run(config, store, out) == 0
+    quiet = capsys.readouterr()
+    assert quiet.err == ""
+    assert _run(config, store, out, options=["--verbose"]) == 0
+    verbose = capsys.readouterr()
+    assert verbose.out == quiet.out == f"wrote {out}\n"
+    stages = [
+        re.fullmatch(r"INFO afts3\.backtest\.targets: (\w+): \d+\.\d{3} s", line)
+        for line in verbose.err.splitlines()
+    ]
+    assert [m and m.group(1) for m in stages] == [
+        "prepare_inputs",
+        "build_universe",
+        "compute_forecasts",
+        "compute_positions",
+    ]
 
 
 def test_positions_error_leaves_no_temp_file_and_keeps_directory(setup, monkeypatch):

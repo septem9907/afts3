@@ -167,6 +167,7 @@ analytics, risk ← forecasts ← portfolio, trading ← config ← backtest ←
 (amended after the M1 review: `config` sits below `backtest` — the engine takes a `StrategyConfig`)
 reporting depends on analytics only; nothing in the core imports reporting, cli or data.parquet.
 timeseries (alignment helpers) depends only on pandas and may be imported by every layer.
+log (logging set-up for the command line, stage durations) depends on nothing; backtest and cli use it.
 ```
 
 Calculation modules receive data as arguments; only `backtest.engine`, `chapters`, `cli` and notebooks

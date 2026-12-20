@@ -11,6 +11,7 @@ table in `tests/traceability/test_layers.py`, which scans every import.
 
 ```
 constants     (nothing)
+log           (nothing)
 timeseries    constants
 instruments   constants, timeseries
 data          constants, instruments, timeseries
@@ -21,7 +22,7 @@ portfolio     constants, instruments, analytics, risk, forecasts, timeseries
 trading       constants, instruments, analytics, risk, forecasts, timeseries
 config        constants, instruments, forecasts, trading, timeseries
 reporting     constants, analytics, timeseries
-backtest      every package above except reporting (config included)
+backtest      every package above except reporting (config and log included)
 chapters      every package above (backtest, config and reporting included)
 integrations  every package above except reporting and chapters (config included)
 cli           anything
@@ -44,6 +45,7 @@ skipped unless `AFTS3_PST_ROOT` is set.
 ## Package map
 
 ```
+log.py            logging for the command line: configure, stage
 constants.py      shared numbers (business days, forecast cap, ...)
 instruments.py    Instrument, InstrumentCatalogue
 timeseries.py     align_to_index, values_before, known_next_day

@@ -11,6 +11,7 @@ _ALL = {
 }  # fmt: skip
 ALLOWED: dict[str, set[str]] = {
     "constants": set(),
+    "log": set(),
     "timeseries": {"constants"},
     "instruments": {"constants", "timeseries"},
     "data": {"constants", "instruments", "timeseries"},
@@ -25,7 +26,7 @@ ALLOWED: dict[str, set[str]] = {
     },
     "reporting": {"constants", "analytics", "timeseries"},
     # engine takes a StrategyConfig (Task 6), so backtest may import config.models
-    "backtest": (_ALL - {"backtest"}) | {"config"},
+    "backtest": (_ALL - {"backtest"}) | {"config", "log"},
     "config": {"constants", "instruments", "forecasts", "trading", "timeseries"},
     "chapters": _ALL | {"config", "reporting"},
     # edge package: may read the core and the Parquet repository, nothing imports it
