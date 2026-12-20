@@ -4,8 +4,9 @@ Date: 2026-12-09. Written by Claude Code (Opus 5.5) for the owner, septem9907, a
 Plan: [`docs/plan/plan-pysystemtrade-integration.md`](../plan/plan-pysystemtrade-integration.md).
 Full record: [`HANDOVER.md`](HANDOVER.md) §0.
 
-**All agent work on Stages A, B and C is done, reviewed and pushed. The merge waits on the Stage C
-gate, which needs Interactive Brokers (IB).** The plan merges the branch into `develop` by pull
+**All agent work on Stages A, B and C is done and reviewed. The commits up to `3cd270d` are pushed;
+those of 2026-12-20 are local until you push them. The merge waits on the Stage C gate, which needs
+Interactive Brokers (IB).** The plan merges the branch into `develop` by pull
 request at a stage gate (decision D11). By the owner's decision of 2026-12-07, one pull request
 carries Stages A, B and C. Stage C's gate needs the owner's bootstrap from IB and a first
 supervised paper cycle, and IB is not ready yet. Nothing else blocks the merge.
@@ -26,7 +27,7 @@ of the targets file across both repositories); they come from
 
 Checks on 2026-12-20 at `ad50d58`: `uv run pytest -q` 1395 passed, 40 skipped; regression 55; parity
 170; linters clean; whole book 101 passed; `-m pysystemtrade` 39 passed at `cd037f6`, before the fork was
-edited; the fork's bridge tests 621 passed, upstream's suite 103 passed, 40 skipped, 3 xfailed.
+edited (and with the fork's files committed in a scratch copy); the fork's bridge tests 621 passed, upstream's suite 103 passed, 40 skipped, 3 xfailed.
 
 ## Where things stand
 
@@ -53,7 +54,9 @@ a Claude Doc) gives every command; the runbooks in `docs/runbooks/` give every p
    `test_guarded_stack_handler.py` and `AFTS3-PATCHES.md` are modified. Then in AFTS3
    `uv run afts3 pst check` must say `pinned: yes` and
    `AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q` must pass (39). If the Gateway is
-   ready by then, step 2's `PAPER_ACCOUNT_PREFIXES` can go into the same commit.
+   ready by then, step 2's `PAPER_ACCOUNT_PREFIXES` can go into the same commit. Afterwards move the
+   section "Pending" of `AFTS3-PATCHES.md` into a row of its "Committed" table, as that file asks; an
+   edited `.md` file does not break the pin check.
 1. **IB Gateway on the paper account (owner).** Install the Gateway, log in to paper, then set
    `ib_port` and `broker_account` in `private/private_config.yaml`. Manual Step 3.2.
 2. **Confirm the paper-account id form (owner, IB).** Run `check_paper_account --show`, set
@@ -76,7 +79,9 @@ a Claude Doc) gives every command; the runbooks in `docs/runbooks/` give every p
 
 ## Two choices for the owner
 
-- **Open a draft pull request now (recommended).** CI has never run on these 77 commits, and a
+- **Open a draft pull request now (recommended).** Push this branch first
+  (`git push origin feature/pysystemtrade-integration`): the commits of 2026-12-20 are local, and CI
+  would otherwise test the old head. CI has never run on this branch's commits, and a
   CI-only failure (a clean-clone or `uv sync --locked` difference) is cheaper to find now than
   at the gate. A draft runs CI and merges nothing. M7's whole-branch review found exactly
   such a defect.
@@ -90,7 +95,9 @@ a Claude Doc) gives every command; the runbooks in `docs/runbooks/` give every p
 
 - **Before Stage D** (HANDOVER §0, "Before Stage D"):
   - `interactive_order_stack` menus 12, 15, 16 and 42 are unguarded;
-  - the scheduled order generator checks bands at launch only;
+  - the scheduled order generator checks bands and positions at launch only, and lost position folders
+    pass as a first cycle;
+  - a fill missing from both of pysystemtrade's records passes the position check;
   - scheduled price updates and the manual price check write stamps unguarded;
   - the bootstrap seeding's zone check is in the runbook only;
   - Gateway-restart detection is still to be measured.
