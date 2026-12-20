@@ -29,8 +29,8 @@ All three folders are in `/Users/septem9907/Documents/Projects/quantdev/`.
 
 | Folder | Branch | State | Purpose |
 |---|---|---|---|
-| `afts3` | `feature/pysystemtrade-integration` at `61d9f3d` | Clean. Pushed up to `7f40bac`; `61d9f3d` (`merge-readiness.md` only) is local. 9 commits since `3cd270d` | Stages A to C. **Production runs from this folder:** pysystemtrade's hook starts AFTS3 here. Keep this branch checked out and the tree clean |
-| `afts3-enhancement` | `feature/enhancements-20261220` at `e04f01d`, plus the local commit that updates this document | Clean. Pushed up to `e04f01d`, 18 commits after `3cd270d` | This plan, Phases 1 and 2 |
+| `afts3` | `feature/pysystemtrade-integration` at `e37473f` | Clean. Pushed up to `7f40bac`; `61d9f3d` and `e37473f` (handover documents only) are local. 10 commits since `3cd270d` | Stages A to C. **Production runs from this folder:** pysystemtrade's hook starts AFTS3 here. Keep this branch checked out and the tree clean |
+| `afts3-enhancement` | `feature/enhancements-20261220` at `e04f01d`, plus the local commits that update this document | Clean. Pushed up to `e04f01d`, 18 commits after `3cd270d` | This plan, Phases 1 and 2 |
 | `pysystemtrade` | `feature-afts3-bridge` at `21c9f303` | Clean. Pushed up to `59543267`; **`d267ebb7` and `21c9f303` are local** until the owner pushes | The fork. Committed by the owner or at the owner's request; pushed by the owner only |
 
 Other facts:
@@ -51,7 +51,7 @@ To check the state again, run this from `afts3-enhancement`:
 for d in afts3-enhancement afts3 pysystemtrade; do echo "== $d"; git -C ../$d status -sb; git -C ../$d log -1 --oneline; done; echo "== GitHub"; git ls-remote origin develop main 'feature/*'
 ```
 
-Expected: all three clean; `afts3` at `61d9f3d`, the fork at `21c9f303`; `develop` at `0ce08b4`. "Ahead"
+Expected: all three clean; `afts3` at `e37473f`, the fork at `21c9f303`; `develop` at `0ce08b4`. "Ahead"
 of GitHub means that the owner has not pushed yet. If `develop` has moved, check whether Stages A to C
 were merged. Then check the pin:
 
