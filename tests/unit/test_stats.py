@@ -1,8 +1,12 @@
+import subprocess
+import sys
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from afts3.analytics.stats import (
+    NORMAL_DISTR_RATIO,
     Frequency,
     calculate_drawdown,
     calculate_stats,
@@ -49,3 +53,18 @@ def test_periods_per_year():
     assert periods_per_year(Frequency.YEAR) == 1
     assert periods_per_year(Frequency.MONTH) == 12
     assert periods_per_year(Frequency.WEEK) == 52.25
+
+
+def test_normal_distribution_ratio_is_the_known_constant():
+    assert NORMAL_DISTR_RATIO == pytest.approx(4.436204423270714, rel=0, abs=1e-12)
+
+
+def test_importing_the_targets_module_does_not_load_scipy():
+    code = (
+        "import sys, afts3.backtest.targets; "
+        "print([m for m in sys.modules if m.split('.')[0] == 'scipy'][:3])"
+    )
+    done = subprocess.run(
+        [sys.executable, "-c", code], check=True, capture_output=True, text=True
+    )
+    assert done.stdout.strip() == "[]"

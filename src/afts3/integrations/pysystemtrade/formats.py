@@ -248,14 +248,14 @@ def contracts_to_int64(values: pd.Series) -> pd.Series:
     is matched without regard to case (``"NaN"``, ``" NAN "``), and an integral float
     (``20221200.0``) or an int is accepted as its digits. Any other value must be
     exactly eight digits (``YYYYMM00``), else ``ValueError`` naming it (a non-integral
-    float, a bool or any other type included).
+    float, a bool or any other type included). Each distinct value is converted once:
+    a store holds a few hundred ids in many thousand rows.
 
     AFTS: new
     """
-    out: list[int | None] = []
-    for value in values:
-        out.append(_one_contract(value))
-    return pd.Series(pd.array(out, dtype="Int64"), index=values.index, name=values.name)
+    positions, distinct = pd.factorize(values, use_na_sentinel=False)
+    ids = pd.array([_one_contract(value) for value in distinct], dtype="Int64")
+    return pd.Series(ids.take(positions), index=values.index, name=values.name)
 
 
 def _one_contract(value: object) -> int | None:

@@ -127,6 +127,20 @@ weekly covariance matrices are built together; each asset-class input is compute
 run. The `dynopt` time now depends on the number of contracts bought far more than on the
 number of instruments. The small differences in the engine cases are noise.
 
+### Start-up and contract ids
+
+Date 2026-12-20, before and after plan Task 10, each in a fresh process in one sitting
+(three runs, all within 10%); not a `tools/bench.py` case.
+
+| Cost | Before (`21b1d6c`) | After |
+|---|---|---|
+| `import afts3.backtest.targets` | 2.5 s | 1.3 s |
+| `contracts_to_int64`, 156,600 rows with 100 ids | 108 ms | 3 ms |
+
+`scipy.stats` was loaded for one constant, which the standard library's `NormalDist` gives
+within 1e-15; scipy is still loaded where handcrafting needs it. Each distinct contract id
+is now converted once.
+
 ## History
 
 Each row names the commit it was measured at and what changed. Add rows, do not edit

@@ -7,9 +7,11 @@ import pyarrow.parquet as pq
 import pytest
 
 from afts3.forecasts.rules.carry import annualised_carry, contract_year_fraction
+from afts3.integrations.pysystemtrade import formats
 from afts3.integrations.pysystemtrade.formats import (
     CARRY_COLUMNS,
     MULTIPLE_COLUMNS,
+    _one_contract,
     calendar_daily_index,
     contracts_to_int64,
     daily_carry,
@@ -550,3 +552,58 @@ def test_contracts_to_int64_leniency_whitespace_integral_floats_and_ints():
     assert out.tolist() == [20221200, 20230300, 20230600]
     assert "whitespace" in (contracts_to_int64.__doc__ or "")
     assert "case" in (contracts_to_int64.__doc__ or "")
+
+
+def test_contracts_to_int64_converts_each_distinct_id_once(monkeypatch):
+    calls = []
+
+    def counting(value):
+        calls.append(value)
+        return _one_contract(value)
+
+    monkeypatch.setattr(formats, "_one_contract", counting)
+    ids = ["20260300", "", "20260600"]
+    values = pd.Series(
+        np.resize(np.array(ids, dtype=object), 100_000),
+        index=pd.RangeIndex(5, 100_005),
+        name="PRICE_CONTRACT",
+    )
+    out = contracts_to_int64(values)
+    assert sorted(calls) == sorted(ids)
+    assert out.index.equals(values.index) and out.name == "PRICE_CONTRACT"
+    assert str(out.dtype) == "Int64"
+    assert out.iloc[:4].tolist() == [20260300, pd.NA, 20260600, 20260300]
+
+
+def test_contracts_to_int64_names_the_first_bad_id_among_many():
+    values = pd.Series(["20260300"] * 50 + ["2026-06"] + ["abc"] + ["20260300"] * 50)
+    with pytest.raises(ValueError, match="2026-06"):
+        contracts_to_int64(values)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        pd.Series(
+            ["20260300", 20260300, 20260300.0, " 20260300 ", None, np.nan, pd.NA]
+            + ["", "nan", "NaN", "20260600", 20260600],
+            dtype=object,
+        ),
+        pd.Series(["20260300", None, "", "20260600"], dtype="str"),
+        pd.Series([20260300.0, np.nan, 20260600.0]),
+        pd.Series([20260300, 20260600, 20260300]),
+        pd.Series([], dtype=object),
+    ],
+    ids=["mixed", "str", "float", "int", "empty"],
+)
+def test_contracts_to_int64_equals_the_conversion_row_by_row(values):
+    expected = pd.Series(
+        pd.array([_one_contract(v) for v in values], dtype="Int64"), index=values.index
+    )
+    pd.testing.assert_series_equal(contracts_to_int64(values), expected)
+
+
+def test_contracts_to_int64_refuses_converted_ids():
+    converted = pd.Series(pd.array([20260300, None], dtype="Int64"))
+    with pytest.raises(ValueError, match="20260300"):
+        contracts_to_int64(converted)
