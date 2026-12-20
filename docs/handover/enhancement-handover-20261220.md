@@ -1,17 +1,20 @@
-# Handover: enhancement plan, after Phase 1
+# Handover: enhancement plan, after Phase 1 and the early part of Phase 2
 
 Date: 2026-12-20. Written by Claude Code (Opus 5.5) for the next agent. Owner: septem9907.
 Plan: [`plan-20261220.md`](../plan/afts3-enhancement/plan-20261220.md). Every state below was checked on
-2026-12-20 at 15:30 (Singapore time). Updated at 16:00, after the position check was committed in the
-fork. Check the state again with the commands in section 2.
+2026-12-20 at 15:30 (Singapore time). Updated the same evening, after the position check was
+committed in the fork and part of Phase 2 was built. Check the state again with the commands in section 2.
 
 ## 1. The situation in one minute
 
 - **Phase 1 of the plan (Tasks 1 to 8) is built, reviewed and pushed.** CI passed on the enhancement
   branch. No pull request is open.
-- **No agent task is open right now.** The next steps are the owner's (section 4). Phases 2 to 4 each
-  wait for an event that has not happened (section 5). If the owner only says "continue", do not start a
-  phase: check section 2, say what waits for whom, and offer what section 4 allows.
+- **Tasks 9, 10, 11 and step 1 of Task 13 (Phase 2) were built early**, the same day, at the owner's
+  request, then reviewed and pushed on this branch. The plan's section "Phase 2" has the table.
+- **No agent task is open right now.** The next steps are the owner's (section 4). The rest of Phase 2
+  and Phases 3 and 4 each wait for an event that has not happened (section 5). If the owner only says
+  "continue", do not start a phase: check section 2, say what waits for whom, and offer what section 4
+  allows.
 - **The position check is committed in the pysystemtrade fork, but not pushed:** `d267ebb7` (the check)
   and `21c9f303` (its record in `AFTS3-PATCHES.md`). The owner reviewed it, and an agent committed it on
   2026-12-20 at the owner's request. Until the owner pushes, the commits exist only on this Mac. Never
@@ -29,8 +32,8 @@ All three folders are in `/Users/septem9907/Documents/Projects/quantdev/`.
 
 | Folder | Branch | State | Purpose |
 |---|---|---|---|
-| `afts3` | `feature/pysystemtrade-integration` at `e37473f` | Clean. Pushed up to `7f40bac`; `61d9f3d` and `e37473f` (handover documents only) are local. 10 commits since `3cd270d` | Stages A to C. **Production runs from this folder:** pysystemtrade's hook starts AFTS3 here. Keep this branch checked out and the tree clean |
-| `afts3-enhancement` | `feature/enhancements-20261220` at `e04f01d`, plus local commits: `e2e9613` (CI) and updates of the plan and this document | Clean. Pushed up to `e04f01d`, 18 commits after `3cd270d` | This plan, Phases 1 and 2 |
+| `afts3` | `feature/pysystemtrade-integration` at `e37473f` | Clean, pushed. 10 commits since `3cd270d` | Stages A to C. **Production runs from this folder:** pysystemtrade's hook starts AFTS3 here. Keep this branch checked out and the tree clean |
+| `afts3-enhancement` | `feature/enhancements-20261220` at the commit that updates this document, right after `e61ad35` | Clean, pushed | This plan, Phases 1 and 2 |
 | `pysystemtrade` | `feature-afts3-bridge` at `21c9f303` | Clean. Pushed up to `59543267`; **`d267ebb7` and `21c9f303` are local** until the owner pushes | The fork. Committed by the owner or at the owner's request; pushed by the owner only |
 
 Other facts:
@@ -112,7 +115,7 @@ full tasks. This table adds what Phase 1 taught.
 
 | Phase | Starts when | First step | Watch out for |
 |---|---|---|---|
-| **2.** Tasks 9 to 14: diagnosable failures, start-up time, one file writer, type checks, recorded environment, short handover | Stages A to C are merged into `develop` on GitHub | `git fetch origin && git merge origin/develop` (the local `develop` is old; "Already up to date" means that Stages A to C are not merged yet). Then run the full gate as the new baseline | A trial merge is clean today. Once the Stage C gate has edited its row, expect a conflict in the table "After v3.0" of `plan-afts3.md`: keep both rows. Afterwards correct the sentences in `merge-readiness.md` and `HANDOVER.md` that say CI runs only for `develop`. Task 13's notebook points (dm) and (dn) are still open; Phase 1 only added the position check there. Task 14 should absorb this document |
+| **2.** What is left: Task 12 (recorded environment), steps 2 and 3 of Task 13 (runbook, spec, notebooks) and Task 14 (short handover). Tasks 9, 10, 11 and step 1 of Task 13 are built | Stages A to C are merged into `develop` on GitHub | `git fetch origin && git merge origin/develop` (the local `develop` is old; "Already up to date" means that Stages A to C are not merged yet). Then run the full gate as the new baseline | A trial merge of the integration branch is clean today, and the merged tree passed the whole suite and the 39 cross-repository tests (2026-12-20, in a throwaway clone). A Stage C fix in `cli.py`, `targets.py`, `targets_file.py` or `reconcile.py` must be merged by hand with Tasks 9 and 11. Once the Stage C gate has edited its row, expect a conflict in the table "After v3.0" of `plan-afts3.md`: keep both rows. Afterwards correct the sentences in `merge-readiness.md` and `HANDOVER.md` that say CI runs only for `develop`. Task 13's notebook points (dm) and (dn) are still open; Phase 1 only added the position check there. Task 14 should absorb this document |
 | **3.** Tasks 15 to 18: checks at trade time, remaining entry points, snapshots, alerts | The Stage C gate is closed, which includes the first IB runs. Not between the first cycle and the gate: a fork edit then would stop the cycles and change the code the evidence describes | Read the tasks again beside the evidence of those runs | Fork work, in one batch between two cycles. Task 15 gained Step 4 (lost position folders pass as a first cycle) and should include decision 8. Task 17 must update the refusal text in `position_integrity.py` to point at the restore steps |
 | **4.** Tasks 19 and 20: more instruments | The owner accepts a new intent | Write the intent; no code before that | An instrument that starts years after the others can stop the optimiser with `negative tracking-error variance`. The old code does the same |
 
@@ -158,9 +161,10 @@ goes to the owner.
 
 | Check | Where | Expected |
 |---|---|---|
-| `uv run pytest -q` | `afts3-enhancement` | 1535 passed, 30 skipped |
+| `uv run pytest -q` | `afts3-enhancement` | 1594 passed, 30 skipped |
 | `uv run pytest -q` | `afts3` | 1395 passed, 40 skipped |
 | `uv run pytest -m regression -q` / `-m parity -q` | either | 55 / 170 passed |
+| `uv run mypy` | `afts3-enhancement` | no issues in 31 source files |
 | `uv run pytest --nbmake book book/solutions` | either | 101 passed, 6 to 10 minutes |
 | `AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q` | `afts3` | 39 passed (2026-12-20, with the fork at `d267ebb7`) |
 | `.venv/bin/python -m pytest afts3_bridge/tests -q` | `pysystemtrade` | 621 passed, 1 warning |
@@ -193,7 +197,7 @@ the plan and here.
 
 ## 9. Open decisions and small leftovers
 
-- **Owner decisions:** 8 (section 4); 5, a type checker, before Task 11; 7, more instruments, later.
+- **Owner decisions:** 8 (section 4); 7, more instruments, later. Decision 5 (a type checker) was accepted on 2026-12-20.
 - **Small gaps, none urgent:** the list "Left for later" at the end of the plan's Phase 1 summary, and
   "Before Stage D" in `../afts3/docs/handover/HANDOVER.md` §0.
 
