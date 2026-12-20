@@ -2,7 +2,8 @@
 
 Date: 2026-12-20. Written by Claude Code (Opus 5.5) for the next agent. Owner: septem9907.
 Plan: [`plan-20261220.md`](../plan/afts3-enhancement/plan-20261220.md). Every state below was checked on
-2026-12-20 at 15:30 (Singapore time); check it again with the commands in section 2.
+2026-12-20 at 15:30 (Singapore time). Updated at 16:00, after the position check was committed in the
+fork. Check the state again with the commands in section 2.
 
 ## 1. The situation in one minute
 
@@ -11,9 +12,10 @@ Plan: [`plan-20261220.md`](../plan/afts3-enhancement/plan-20261220.md). Every st
 - **No agent task is open right now.** The next steps are the owner's (section 4). Phases 2 to 4 each
   wait for an event that has not happened (section 5). If the owner only says "continue", do not start a
   phase: check section 2, say what waits for whom, and offer what section 4 allows.
-- **The position check in the pysystemtrade fork is uncommitted.** Never reset, restore, stash or clean
-  the fork. The only other copy is `.superpowers/sdd/plan-20261220/fork-backup/` in this folder, which is
-  git-ignored and can disappear.
+- **The position check is committed in the pysystemtrade fork, but not pushed:** `d267ebb7` (the check)
+  and `21c9f303` (its record in `AFTS3-PATCHES.md`). The owner reviewed it, and an agent committed it on
+  2026-12-20 at the owner's request. Until the owner pushes, the commits exist only on this Mac. Never
+  reset, rebase, restore, stash or clean the fork.
 
 > **Trap: this branch holds old copies of the Stage C documents.** On
 > `feature/enhancements-20261220`, the files `merge-readiness.md`, `HANDOVER.md` §0, the daily-cycle
@@ -27,9 +29,9 @@ All three folders are in `/Users/septem9907/Documents/Projects/quantdev/`.
 
 | Folder | Branch | State | Purpose |
 |---|---|---|---|
-| `afts3` | `feature/pysystemtrade-integration` at `7f40bac` | Clean, pushed. 8 commits since `3cd270d` | Stages A to C. **Production runs from this folder:** pysystemtrade's hook starts AFTS3 here. Keep this branch checked out and the tree clean |
-| `afts3-enhancement` | `feature/enhancements-20261220` at `22df6d5`, plus the local commit that adds this document | Pushed at `22df6d5`, 17 commits after `3cd270d` | This plan, Phases 1 and 2 |
-| `pysystemtrade` | `feature-afts3-bridge` at `59543267` | **6 files uncommitted** on purpose: `afts3_bridge/position_integrity.py` and its test (new), `run_guarded.py`, its test, `test_guarded_stack_handler.py`, `AFTS3-PATCHES.md` | The fork. The owner reviews and commits |
+| `afts3` | `feature/pysystemtrade-integration` at `61d9f3d` | Clean. Pushed up to `7f40bac`; `61d9f3d` (`merge-readiness.md` only) is local. 9 commits since `3cd270d` | Stages A to C. **Production runs from this folder:** pysystemtrade's hook starts AFTS3 here. Keep this branch checked out and the tree clean |
+| `afts3-enhancement` | `feature/enhancements-20261220` at `e04f01d`, plus the local commit that updates this document | Clean. Pushed up to `e04f01d`, 18 commits after `3cd270d` | This plan, Phases 1 and 2 |
+| `pysystemtrade` | `feature-afts3-bridge` at `21c9f303` | Clean. Pushed up to `59543267`; **`d267ebb7` and `21c9f303` are local** until the owner pushes | The fork. Committed by the owner or at the owner's request; pushed by the owner only |
 
 Other facts:
 
@@ -38,6 +40,8 @@ Other facts:
   the tests on Python 3.12 and 3.13 passed on Linux. The book job was skipped by design. The
   integration branch has never had a CI run: its workflow starts only for `develop` (pushes to it and pull
   requests into it).
+- The fork's remote uses SSH, and an agent's shell has no key for it ("Permission denied"). `git status`
+  in the fork shows whether the owner has pushed from this Mac.
 - Interactive Brokers (IB) is not set up: `ib_port` and `broker_account` hold placeholder text, and
   `PAPER_ACCOUNT_PREFIXES` is `()`. No trading cycle has ever run.
 
@@ -47,16 +51,17 @@ To check the state again, run this from `afts3-enhancement`:
 for d in afts3-enhancement afts3 pysystemtrade; do echo "== $d"; git -C ../$d status -sb; git -C ../$d log -1 --oneline; done; echo "== GitHub"; git ls-remote origin develop main 'feature/*'
 ```
 
-Expected: `afts3` clean at `7f40bac`; six changed files in the fork at `59543267`; `develop` at `0ce08b4`.
-If `develop` has moved, check whether Stages A to C were merged. Then check the pin:
+Expected: all three clean; `afts3` at `61d9f3d`, the fork at `21c9f303`; `develop` at `0ce08b4`. "Ahead"
+of GitHub means that the owner has not pushed yet. If `develop` has moved, check whether Stages A to C
+were merged. Then check the pin:
 
 ```bash
 cd ../afts3 && uv run afts3 pst check
 ```
 
-It refuses today (exit 2), because the fork has modified files. That is the design, not a fault. **Its
-message says "Restore or commit them": never restore.** After the owner's commit it must say
-`pinned: yes`.
+It must say `pinned: yes` (exit 0), as it does at `21c9f303`. If it refuses because the fork has modified
+files, somebody has edited the bridge since: that is the design, not a fault. **Its message says "Restore
+or commit them": never restore.** Ask the owner whose edit it is.
 
 ## 3. What Phase 1 built
 
@@ -76,7 +81,8 @@ for the owner (P0 to P13). In short:
 
 ### The owner's steps, in this order
 
-1. **Review and commit the fork.** The commands are step 0 in `../afts3/docs/handover/merge-readiness.md`.
+1. **Push the fork:** `git push origin feature-afts3-bridge` in `../pysystemtrade`. The review and the
+   commit, step 0 in `../afts3/docs/handover/merge-readiness.md`, are done.
 2. **Open a draft pull request** from `feature/pysystemtrade-integration` into `develop`. It gives that
    branch its first CI run and merges nothing.
 3. **The Stage C steps**, 1 to 8 in the same file: the IB Gateway, the account prefix, the price
@@ -85,9 +91,6 @@ for the owner (P0 to P13). In short:
 4. **Decision 8** in the plan: compare the recorded positions with the Gateway's before orders are
    created? Recommended: yes, before Stage D.
 
-`merge-readiness.md` still says that the commits of 2026-12-20 are local. They were pushed that day, so
-skip its "push first" step.
-
 **No pull request for the enhancement branch yet.** It contains the unmerged commits of Stages A to C
 and would carry them into `develop` before their gate. GitHub suggests one after every push; ignore it.
 
@@ -95,8 +98,8 @@ and would carry them into `develop` before their gate. GitHub suggests one after
 
 | Request | How |
 |---|---|
-| Explain the fork's changes | Start with the docstring of `position_integrity.py`, then `git diff` of `run_guarded.py`, then "Pending" in `AFTS3-PATCHES.md`. State the limit (section 6) as clearly as the check |
-| Commit the fork | Only on a clear request. In `../pysystemtrade`: run the check in section 6, then the exact commands of step 0, with the trailer of section 8. `git show --stat HEAD` must list six files. In `../afts3`: `pinned: yes`, and 39 passed. Then record the commit in `AFTS3-PATCHES.md` as step 0 says, and commit that file alone (precedent: `d01e00ca`, then `41edf536`). Leave the push to the owner |
+| Explain the fork's changes | Start with the docstring of `position_integrity.py`, then `git show d267ebb7 -- afts3_bridge/run_guarded.py`, then "Committed in d267ebb7" in `AFTS3-PATCHES.md`. State the limit (section 6) as clearly as the check |
+| Commit a later change in the fork, such as the account prefix | Only on a clear request: the approval of 2026-12-20 covered `d267ebb7` and its record. In `../pysystemtrade`: run the check in section 6, then commit as "Committing the bridge" in `AFTS3-PATCHES.md` says, with the trailer of section 8. `git show --stat HEAD` must list only the files you meant. In `../afts3`: `pinned: yes`, and 39 passed. Then record the commit in `AFTS3-PATCHES.md` and commit that file alone (precedent: `d267ebb7`, then `21c9f303`). Leave the push to the owner |
 | Open the pull request | Only the draft, from `feature/pysystemtrade-integration` into **`develop`** (GitHub may offer `main`). Never mark it ready or merge it. `gh` is not installed, so you can give the owner this link: <https://github.com/septem9907/afts3/compare/develop...feature/pysystemtrade-integration> |
 | Fix a CI failure on that pull request | The fix is made in `../afts3`, the production folder: not while a cycle may run, and leave the tree clean. If it needs a frozen path (section 6), stop and ask |
 | "The first cycle is done, here is the output" | **This does not start Phase 3.** In `../afts3`: (1) compare the output with "First IB run checklist" and "Evidence for ADR-001" in the daily-cycle runbook; (2) write `docs/adr/ADR-001-production-path.md`, as Task 17 Step 3 of `docs/plan/plan-pysystemtrade-integration.md` says (this plan has another Task 17); (3) once the owner accepts it, run the Stage C gate, step 6 of `merge-readiness.md` |
@@ -159,7 +162,7 @@ goes to the owner.
 | `uv run pytest -q` | `afts3` | 1395 passed, 40 skipped |
 | `uv run pytest -m regression -q` / `-m parity -q` | either | 55 / 170 passed |
 | `uv run pytest --nbmake book book/solutions` | either | 101 passed, 6 to 10 minutes |
-| `AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q` | `afts3` | 39 passed, **after** the owner commits the fork; until then the pin check refuses |
+| `AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q` | `afts3` | 39 passed (2026-12-20, with the fork at `d267ebb7`) |
 | `.venv/bin/python -m pytest afts3_bridge/tests -q` | `pysystemtrade` | 621 passed, 1 warning |
 | `.venv/bin/python -m pytest -q` | `pysystemtrade` | 103 passed, 40 skipped, 3 xfailed |
 
