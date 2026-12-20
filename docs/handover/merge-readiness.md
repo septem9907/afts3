@@ -10,6 +10,24 @@ request at a stage gate (decision D11). By the owner's decision of 2026-12-07, o
 carries Stages A, B and C. Stage C's gate needs the owner's bootstrap from IB and a first
 supervised paper cycle, and IB is not ready yet. Nothing else blocks the merge.
 
+**Update 2026-12-20.** Two additions joined Stage C at the owner's request (plan Task 30 and a test
+of the targets file across both repositories); they come from
+`docs/plan/afts3-enhancement/plan-20261220.md` on the branch `feature/enhancements-20261220`:
+
+- **The position check.** The guarded entry point now refuses to create orders while a recorded
+  position file is damaged or the strategy and contract positions disagree (spec §6.7, runbook step
+  9). It does not see a fill missing from both records; only the Gateway's positions show that one
+  (PST-020).
+- **The fork holds it uncommitted, so step 0 below comes first.** Until you commit it,
+  `afts3 pst check` and the hook refuse, by design.
+- The owner's manual (the Claude Doc) does not describe the check yet: follow the runbook's step 9.
+- Work on speed and tooling continues in a second working copy, `../afts3-enhancement`. This checkout
+  stays on `feature/pysystemtrade-integration`, because the production hook runs from it.
+
+Checks on 2026-12-20 at `ad50d58`: `uv run pytest -q` 1395 passed, 40 skipped; regression 55; parity
+170; linters clean; whole book 101 passed; `-m pysystemtrade` 39 passed at `cd037f6`, before the fork was
+edited; the fork's bridge tests 621 passed, upstream's suite 103 passed, 40 skipped, 3 xfailed.
+
 ## Where things stand
 
 | Item | State on 2026-12-09 |
@@ -28,6 +46,14 @@ supervised paper cycle, and IB is not ready yet. Nothing else blocks the merge.
 The plan's Stage C gate (Task 17), in order. The owner's manual ("AFTS3 Stage C — owner's manual",
 a Claude Doc) gives every command; the runbooks in `docs/runbooks/` give every prompt and failure.
 
+0. **Review and commit the position check in the fork (owner; added 2026-12-20).** In
+   `../pysystemtrade`: `git add afts3_bridge AFTS3-PATCHES.md`, then
+   `git commit -m "afts3_bridge: position check before order generation" -- afts3_bridge AFTS3-PATCHES.md`.
+   Six files: `position_integrity.py` and its test are new; `run_guarded.py`, its test,
+   `test_guarded_stack_handler.py` and `AFTS3-PATCHES.md` are modified. Then in AFTS3
+   `uv run afts3 pst check` must say `pinned: yes` and
+   `AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q` must pass (39). If the Gateway is
+   ready by then, step 2's `PAPER_ACCOUNT_PREFIXES` can go into the same commit.
 1. **IB Gateway on the paper account (owner).** Install the Gateway, log in to paper, then set
    `ib_port` and `broker_account` in `private/private_config.yaml`. Manual Step 3.2.
 2. **Confirm the paper-account id form (owner, IB).** Run `check_paper_account --show`, set
