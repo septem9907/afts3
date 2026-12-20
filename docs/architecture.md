@@ -104,7 +104,9 @@ of all instruments (`portfolio.correlation.common_index`).
   (`carry`, `universe`). Prices, volatility and the instrument are always provided.
 - It returns the forecast as the original applies it before combination: scaled, capped at
   +-20 only where the original caps. A forecast scalar is `scalar: float | None = None`.
-- Universe rules get `inputs.code` and `inputs.universe` (`Universe.peers(code)`).
+- Universe rules get `inputs.code` and `inputs.universe` (`Universe.peers(code)`). Work that
+  several instruments or rules share goes through `Universe.once(key, compute)`, which
+  computes it once per run; start the key with a name for the kind of value.
 - `RuleSpec` in `config/models.py` validates config parameters against the signature,
   type hints and `choices`.
 
