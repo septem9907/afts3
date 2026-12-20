@@ -14,9 +14,10 @@ Date: 2026-11-22. Status: **accepted; M0, M1, M2 (2026-11-22), M3 (2026-11-23), 
 
 ## After v3.0
 
-| Work | Documents | Status (2026-12-09) |
+| Work | Documents | Status (2026-12-20) |
 |---|---|---|
 | AFTS3 × pysystemtrade integration, milestones M8–M10 (Stages A–C), branch `feature/pysystemtrade-integration` | `docs/intent/intent-pysystemtrade-integration.md`, `docs/spec/spec-pysystemtrade-integration.md`, `plan-pysystemtrade-integration.md` | Stages A and B complete; Stage C's agent work complete, its gate waiting on the owner's IB steps; not yet merged into `develop`. What remains: `docs/handover/merge-readiness.md`. |
+| Enhancement: reliability, performance, scalability, maintainability, branch `feature/enhancements-20261220` | [`afts3-enhancement/plan-20261220.md`](afts3-enhancement/plan-20261220.md), `docs/performance.md` | Phase 1 built and reviewed (2026-12-20). Phase 2 waits for the Stage C gate, Phase 3 for the first IB runs, Phase 4 for its own intent. |
 
 ## Why several plans
 
