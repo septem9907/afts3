@@ -194,7 +194,7 @@ def greedy_weights(
         return weights  # nothing to buy
 
     # An infinite input gives NaN in the sums below, without numpy's warning. Step 3
-    # then scores every asset in full, and ``_objective`` raises or warns.
+    # then scores every asset in full: ``_objective`` raises, or warns where numpy does.
     with np.errstate(invalid="ignore", over="ignore"):
         # gap' Σ gap depends only on the symmetric part of Σ; an exactly symmetric Σ
         # (all that ``covariance_matrices`` produces) is left unchanged

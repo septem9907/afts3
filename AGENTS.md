@@ -99,5 +99,5 @@ are excluded from linting. The original `chapterN.py` scripts live in
   additive files, committed by the owner; an agent never pushes, merges or opens a pull
   request there.
 - Speed: `uv run python tools/bench.py <case...>` times the daily engine on synthetic data (no case lists
-  them); record before and after figures in `docs/performance.md`. Never assert a timing in a test.
+  them); record before and after figures in `docs/performance.md`. Never assert a benchmark timing in a test.
 - Work on `develop`. `main` receives `develop` only by an owner-approved merge; the original code is the tag `originals`.
