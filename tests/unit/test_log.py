@@ -1,5 +1,6 @@
 """The command line's logging: stderr only, quiet by default, stage durations."""
 
+import contextlib
 import logging
 import re
 
@@ -10,44 +11,53 @@ from afts3.log import configure, stage
 LOGGER = logging.getLogger("afts3.some.module")
 
 
-@pytest.fixture(autouse=True)
-def restore_the_afts3_logger():
-    logger = logging.getLogger("afts3")
-    handlers, level = list(logger.handlers), logger.level
-    yield
-    logger.handlers[:] = handlers
-    logger.setLevel(level)
-
-
 def test_configure_is_quiet_by_default_but_shows_warnings(capsys):
-    configure(verbose=False)
-    LOGGER.info("a detail")
-    LOGGER.warning("a problem")
+    with configure(verbose=False):
+        LOGGER.info("a detail")
+        LOGGER.warning("a problem")
     out, err = capsys.readouterr()
     assert out == ""
     assert "a problem" in err and "a detail" not in err
 
 
 def test_configure_verbose_logs_info_to_stderr_with_the_module(capsys):
-    configure(verbose=True)
-    LOGGER.info("a detail")
-    out, err = capsys.readouterr()
-    assert out == ""
-    assert "a detail" in err and "afts3.some.module" in err
+    with configure(verbose=True):
+        LOGGER.info("a detail")
+    assert capsys.readouterr() == ("", "INFO afts3.some.module: a detail\n")
 
 
-def test_configure_twice_prints_each_message_once(capsys):
-    configure(verbose=True)
-    configure(verbose=True)
-    LOGGER.info("a detail")
+def test_configure_prints_once_beside_the_callers_own_handler(capsys):
+    root = logging.getLogger()
+    own = logging.StreamHandler()
+    root.addHandler(own)
+    try:
+        with configure(verbose=True):
+            LOGGER.info("a detail")
+    finally:
+        root.removeHandler(own)
     assert capsys.readouterr().err.count("a detail") == 1
 
 
-def test_configure_leaves_other_libraries_alone(capsys):
-    root = logging.getLogger()
-    before = (root.level, list(root.handlers))
-    configure(verbose=True)
-    assert (root.level, list(root.handlers)) == before
+@pytest.mark.parametrize("fails", [False, True])
+def test_configure_puts_the_logger_back(fails):
+    logger, root = logging.getLogger("afts3"), logging.getLogger()
+
+    def state():
+        found = [logger.level, list(logger.handlers), logger.propagate]
+        return found + [root.level, list(root.handlers)]
+
+    logger.setLevel(logging.DEBUG)  # the caller's own choice
+    try:
+        before = state()
+        with contextlib.suppress(RuntimeError), configure(verbose=True):
+            assert state() != before
+            assert not LOGGER.isEnabledFor(logging.DEBUG)
+            if fails:
+                raise RuntimeError
+        assert state() == before
+        assert LOGGER.isEnabledFor(logging.DEBUG)  # logging caches the answer
+    finally:
+        logger.setLevel(logging.NOTSET)
 
 
 def test_stage_logs_its_name_and_duration(caplog):

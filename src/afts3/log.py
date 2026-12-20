@@ -10,25 +10,30 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-_HANDLER_NAME = "afts3-cli"
 
+@contextmanager
+def configure(verbose: bool) -> Iterator[None]:
+    """Send AFTS3's log messages to stderr for the duration of the block.
 
-def configure(verbose: bool) -> None:
-    """Send AFTS3's log messages to stderr: warnings, and with ``verbose`` info too.
-
-    Only the ``afts3`` logger is set up. A second call replaces the first one's
-    handler.
+    Warnings, and with ``verbose`` info too. Only the ``afts3`` logger is set up, and
+    it is put back at the end, so a program that calls the command line in its own
+    process keeps its logging.
 
     AFTS: new
     """
     logger = logging.getLogger("afts3")
-    for old in [h for h in logger.handlers if h.name == _HANDLER_NAME]:
-        logger.removeHandler(old)
+    level, propagate = logger.level, logger.propagate
     handler = logging.StreamHandler()  # the current sys.stderr
-    handler.set_name(_HANDLER_NAME)
     handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
     logger.addHandler(handler)
     logger.setLevel(logging.INFO if verbose else logging.WARNING)
+    logger.propagate = False  # a handler of the caller would print it again
+    try:
+        yield
+    finally:
+        logger.removeHandler(handler)
+        logger.setLevel(level)
+        logger.propagate = propagate
 
 
 @contextmanager

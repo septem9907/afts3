@@ -34,10 +34,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
 
-from afts3.integrations.pysystemtrade.formats import (
-    STRATEGY_POSITIONS,
-    MissingDataError,
-)
+from afts3.integrations.pysystemtrade.formats import STRATEGY_POSITIONS
 from afts3.integrations.pysystemtrade.targets_file import (
     read_targets,
     validate_targets,
@@ -96,18 +93,14 @@ def strategy_positions(
         _check_name(code, "instrument")
     folder = Path(store) / STRATEGY_POSITIONS
     if not folder.is_dir():
-        raise MissingDataError(
-            f"{folder}: the store has no {STRATEGY_POSITIONS} collection"
-        )
+        raise KeyError(f"{folder}: the store has no {STRATEGY_POSITIONS} collection")
     out: dict[str, pd.Series] = {}
     for code in codes:
         path = folder / f"{strategy} {code}.parquet"
         if not path.is_file():
             if missing_ok:
                 continue
-            raise MissingDataError(
-                f"{path}: no recorded position for {strategy} {code}"
-            )
+            raise KeyError(f"{path}: no recorded position for {strategy} {code}")
         frame = pd.read_parquet(path)
         if POSITION_COLUMN not in frame.columns:
             raise ValueError(
@@ -236,9 +229,7 @@ def store_strategies(store: Path) -> dict[str, list[str]]:
     """
     folder = Path(store) / STRATEGY_POSITIONS
     if not folder.is_dir():
-        raise MissingDataError(
-            f"{folder}: the store has no {STRATEGY_POSITIONS} collection"
-        )
+        raise KeyError(f"{folder}: the store has no {STRATEGY_POSITIONS} collection")
     found: dict[str, list[str]] = {}
     for path in sorted(folder.glob("*.parquet")):
         strategy, _, code = path.stem.rpartition(" ")
@@ -305,7 +296,7 @@ def run_reconciliation(
     time stamps, ``None`` for this machine's. ``ValueError`` for an unknown zone, an
     invalid targets file, a folder without one or with more than one strategy config,
     and a strategy the store does not know while it knows others;
-    ``MissingDataError`` for a store without strategy positions.
+    ``KeyError`` for a store without strategy positions.
 
     AFTS: new
     """

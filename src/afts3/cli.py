@@ -31,6 +31,14 @@ from afts3 import __version__
 from afts3.log import configure
 
 MAX_TITLE_WIDTH = 48  # longer recipe titles are truncated with "..."
+_PACKAGE = Path(__file__).parent
+_PATH_ERRORS = (
+    FileExistsError,
+    FileNotFoundError,
+    IsADirectoryError,
+    NotADirectoryError,
+    PermissionError,
+)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -183,25 +191,51 @@ def _run_pst_export(args: argparse.Namespace) -> int:
 
 
 def _pst_failure(exc: Exception, verbose: bool) -> int:
-    """Print ``error: ...`` as the last line of stderr; return exit code 2.
+    """Print ``error: ...`` on stderr and return exit code 2.
 
-    The traceback goes above it when the error is not an expected one (a bad value,
-    missing data, the sibling checkout) or with ``--verbose``. pysystemtrade's hook
-    keeps the last lines of stderr, so the end of the traceback reaches its message.
+    An expected error is its message alone. Any other one, or any with ``verbose``,
+    has its traceback above it and the last AFTS3 line in between: pysystemtrade's hook
+    keeps the last lines of stderr, which can be pandas' alone. An unexpected error's
+    message is put on one line, so that it is the last one.
     """
-    from afts3.integrations.pysystemtrade.formats import MissingDataError
-    from afts3.integrations.pysystemtrade.runner import PstError
-
-    expected = isinstance(
-        exc, ValueError | FileNotFoundError | MissingDataError | PstError
-    )
+    frames = traceback.extract_tb(exc.__traceback__)
+    expected = _is_expected(exc, frames)
     if verbose or not expected:
         traceback.print_exception(exc)
+        for frame in [f for f in frames if _in_afts3(f)][-1:]:
+            name = Path(frame.filename).relative_to(_PACKAGE).as_posix()
+            print(
+                f"last AFTS3 line: {name}:{frame.lineno} in {frame.name}",
+                file=sys.stderr,
+            )
     message = str(exc.args[0] if isinstance(exc, KeyError) and exc.args else exc)
-    if not expected:  # one line, so that the last line of stderr is the error
+    if not expected:
         message = " ".join(message.split())
     print(f"error: {message or type(exc).__name__}", file=sys.stderr)
     return 2
+
+
+def _in_afts3(frame: traceback.FrameSummary) -> bool:
+    return Path(frame.filename).is_relative_to(_PACKAGE)
+
+
+def _is_expected(exc: Exception, frames: traceback.StackSummary) -> bool:
+    """Whether the message says it all: a refusal, not a calculation that broke.
+
+    The type does not tell: numpy and pandas raise ``ValueError`` and ``KeyError`` for
+    a bug, AFTS3 to refuse bad input. So an error is expected when an AFTS3 ``raise``
+    statement made it, or when it is a bad config, a path that cannot be used or the
+    sibling checkout. Without the source text the answer is no, and the traceback shows.
+    """
+    from afts3.integrations.pysystemtrade.runner import PstError
+
+    if isinstance(exc, (ValidationError, PstError, *_PATH_ERRORS)):
+        return True
+    return (
+        len(frames) > 0
+        and _in_afts3(frames[-1])
+        and (frames[-1].line or "").startswith("raise ")
+    )
 
 
 def _run_pst_positions(args: argparse.Namespace) -> int:
@@ -341,9 +375,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         args = parser.parse_args(argv)
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 1
-    configure(args.verbose)
     func = getattr(args, "func", None)
-    return func(args) if func else 0
+    with configure(args.verbose):
+        return func(args) if func else 0
 
 
 if __name__ == "__main__":

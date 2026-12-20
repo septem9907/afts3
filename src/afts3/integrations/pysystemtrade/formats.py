@@ -45,14 +45,6 @@ CARRY_COLUMNS: dict[str, str] = {
     "FORWARD_CONTRACT": "forward_contract",
 }
 
-
-class MissingDataError(KeyError):
-    """A pysystemtrade store lacks a collection or file; the message names it.
-
-    A ``KeyError``, as any failed look-up, but told apart from one that a bug raises.
-    """
-
-
 _CONTRACT = re.compile(r"^\d{8}$")
 _MISSING_TEXT = {"", "nan"}
 

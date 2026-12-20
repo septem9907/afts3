@@ -1,5 +1,6 @@
 import re
 import subprocess
+import tomllib
 
 import pytest
 import yaml
@@ -92,6 +93,54 @@ def test_ci_check_detects_a_missing_test_job():
     assert missing_ci_commands(documented, workflow) == ["uv run pytest"]
     workflow["jobs"]["other"] = {"steps": [{"run": "uv run pytest -m regression -q"}]}
     assert missing_ci_commands(documented, workflow) == ["uv run pytest"]
+
+
+TYPED = {  # only grows: add a package once it is clean
+    "analytics", "config", "integrations", "risk", "trading", "__init__.py",
+    "chapters.py", "cli.py", "constants.py", "instruments.py", "log.py",
+    "timeseries.py",
+}  # fmt: skip
+MYPY_FLAGS = ("check_untyped_defs", "disallow_incomplete_defs", "disallow_untyped_defs")
+
+
+def mypy_problems(config: dict) -> list[str]:
+    """Return what lets a type error in a checked package through.
+
+    AFTS: new
+    """
+    missing = {f"src/afts3/{name}" for name in TYPED} - set(config.get("files", []))
+    problems = [f"{name} is not checked" for name in sorted(missing)]
+    problems += [f"{f} must be true" for f in MYPY_FLAGS if config.get(f) is not True]
+    for section in [config, *config.get("overrides", [])]:
+        if section.get("ignore_errors") or section.get("disable_error_code"):
+            problems.append("errors are ignored")
+        if section.get("exclude"):
+            problems.append("files are excluded")
+    return problems
+
+
+def _mypy_config() -> dict:
+    return tomllib.loads((REPO_ROOT / "pyproject.toml").read_text())["tool"]["mypy"]
+
+
+def test_mypy_checks_the_clean_packages():
+    assert mypy_problems(_mypy_config()) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ({"files": ["src/afts3/cli.py"]}, "src/afts3/trading is not checked"),
+        ({"ignore_errors": True}, "errors are ignored"),
+        ({"overrides": [{"module": "afts3.*", "ignore_errors": True}]}, "ignored"),
+        ({"disable_error_code": ["arg-type"]}, "errors are ignored"),
+        ({"exclude": "trading"}, "files are excluded"),
+        ({"disallow_untyped_defs": False}, "disallow_untyped_defs must be true"),
+    ],
+)
+def test_mypy_check_detects(change, expected):
+    found = mypy_problems(_mypy_config() | change)
+    assert any(expected in problem for problem in found)
 
 
 CI_TIMEOUTS = {"lint": 10, "test": 20, "book": 40}

@@ -81,6 +81,8 @@ files = [
 python_version = "3.12"
 follow_imports = "silent"
 check_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_defs = true
 warn_redundant_casts = true
 warn_unused_ignores = true
 

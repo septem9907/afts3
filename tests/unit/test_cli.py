@@ -1,9 +1,14 @@
+import logging
+import re
+
+import numpy as np
+import pandas as pd
 import pytest
 
 from afts3 import __version__
 from afts3.cli import MAX_TITLE_WIDTH, main
-from afts3.integrations.pysystemtrade.formats import MissingDataError
 from afts3.integrations.pysystemtrade.runner import PstError
+from afts3.risk.sizing import weight_per_contract
 
 
 def test_version_flag(capsys):
@@ -212,11 +217,11 @@ def _failing_pst(monkeypatch, tmp_path, command, exc, *options):
 
     target = {
         "positions": "afts3.integrations.pysystemtrade.runner.check_pin",
-        "reconcile": "afts3.integrations.pysystemtrade.reconcile.read_targets",
+        "reconcile": "afts3.integrations.pysystemtrade.reconcile._read_targets_folder",
     }[command]
     monkeypatch.setattr(target, boom)
     monkeypatch.chdir(tmp_path)
-    (tmp_path / "t").mkdir()
+    (tmp_path / "t").mkdir(exist_ok=True)
     (tmp_path / "t" / "a.json").write_text("{}")
     out = tmp_path / "out.file"
     argv = [*options, "pst", *PST_COMMANDS[command], "--out", str(out)]
@@ -242,30 +247,97 @@ def test_pst_unexpected_error_without_a_message_names_its_type(
     tmp_path, capsys, monkeypatch, command
 ):
     assert _failing_pst(monkeypatch, tmp_path, command, KeyError()) == 2
-    assert capsys.readouterr().err.splitlines()[-1] == "error: KeyError"
+    err = capsys.readouterr().err
+    assert "Traceback" in err and err.splitlines()[-1] == "error: KeyError"
+
+
+@pytest.mark.parametrize("command", PST_COMMANDS)
+def test_pst_broken_calculation_shows_its_traceback(
+    tmp_path, capsys, monkeypatch, command
+):
+    # numpy and pandas raise ValueError and KeyError for a bug, as AFTS3 does to refuse
+    for broken in (
+        lambda: weight_per_contract(np.zeros(3), np.zeros(4), 1.0, 1.0),  # AFTS3's line
+        lambda: pd.Series([1.0])["x"],  # inside pandas
+    ):
+        with pytest.raises((ValueError, KeyError)) as caught:
+            broken()
+        with monkeypatch.context() as patch:
+            assert _failing_pst(patch, tmp_path, command, caught.value) == 2
+        err = capsys.readouterr().err
+        assert "Traceback" in err
+        assert err.splitlines()[-1].startswith("error: ")
+
+
+@pytest.mark.parametrize("command", PST_COMMANDS)
+def test_pst_traceback_is_followed_by_the_last_afts3_line(
+    tmp_path, capsys, monkeypatch, command
+):
+    # the hook keeps the last 20 lines, which can be pandas' alone
+    assert _failing_pst(monkeypatch, tmp_path, command, RuntimeError("boom")) == 2
+    where = capsys.readouterr().err.splitlines()[-2]
+    pattern = {
+        "positions": r"last AFTS3 line: cli\.py:\d+ in _run_pst_positions",
+        "reconcile": r"last AFTS3 line: integrations/pysystemtrade/reconcile\.py:\d+ "
+        r"in run_reconciliation",
+    }[command]
+    assert re.fullmatch(pattern, where)
 
 
 @pytest.mark.parametrize("command", PST_COMMANDS)
 @pytest.mark.parametrize(
-    "kind", [ValueError, PstError, FileNotFoundError, MissingDataError]
+    "kind",
+    [
+        PstError,
+        FileNotFoundError,
+        FileExistsError,
+        IsADirectoryError,
+        NotADirectoryError,
+        PermissionError,
+    ],
 )
-def test_pst_expected_error_prints_one_line_unless_verbose(
+def test_pst_expected_error_prints_one_line(
     tmp_path, capsys, monkeypatch, command, kind
 ):
     assert _failing_pst(monkeypatch, tmp_path, command, kind("no such store")) == 2
     out, err = capsys.readouterr()
-    assert out == ""
-    [line] = err.splitlines()
-    assert line.startswith("error: ") and line.endswith("no such store")
+    assert out == "" and err == "error: no such store\n"
+
+
+def _refused_pst(monkeypatch, tmp_path, command, *options):
+    """Run a pst command with input that AFTS3 itself refuses."""
+    monkeypatch.setattr(
+        "afts3.integrations.pysystemtrade.runner.check_pin", lambda root: "f" * 40
+    )
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "t").mkdir()
+    argv = [*options, "pst", *PST_COMMANDS[command], "--out", "o"]
+    if command == "positions":
+        argv[argv.index("1")] = "nan"
+    return main(argv)
 
 
 @pytest.mark.parametrize("command", PST_COMMANDS)
-def test_pst_verbose_shows_the_traceback_of_an_expected_error(
+def test_pst_refusal_prints_one_line_unless_verbose(
     tmp_path, capsys, monkeypatch, command
 ):
-    exc = ValueError("no such store")
-    assert _failing_pst(monkeypatch, tmp_path, command, exc, "--verbose") == 2
+    message = {
+        "positions": "error: --capital must be a positive number, got nan",
+        "reconcile": "error: t holds no targets *.json file",
+    }[command]
+    with monkeypatch.context() as patch:
+        assert _refused_pst(patch, tmp_path, command) == 2
     out, err = capsys.readouterr()
-    assert out == ""
-    assert "Traceback (most recent call last)" in err
-    assert err.splitlines()[-1].endswith("no such store")
+    assert out == "" and err == message + "\n"
+    (tmp_path / "t").rmdir()
+    assert _refused_pst(monkeypatch, tmp_path, command, "--verbose") == 2
+    out, err = capsys.readouterr()
+    assert out == "" and "Traceback (most recent call last)" in err
+    assert err.splitlines()[-1] == message
+
+
+def test_main_leaves_the_callers_logging_alone(capsys):
+    logger = logging.getLogger("afts3")
+    before = (logger.level, list(logger.handlers), logger.propagate)
+    assert main(["--verbose"]) == 0
+    assert (logger.level, list(logger.handlers), logger.propagate) == before
