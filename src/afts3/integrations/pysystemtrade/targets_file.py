@@ -12,7 +12,6 @@ import math
 import os
 import re
 import subprocess
-import uuid
 from collections.abc import Mapping
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -23,6 +22,7 @@ import pandas as pd
 
 from afts3.backtest.targets import TargetPositions
 from afts3.integrations.pysystemtrade import _REPO_ROOT
+from afts3.integrations.pysystemtrade.files import write_text_atomic
 from afts3.integrations.pysystemtrade.runner import PstError
 
 TARGETS_SCHEMA = "afts3.targets/1"
@@ -167,17 +167,12 @@ def write_targets(
     """Write the S§6.5 JSON to ``path``, atomically.
 
     The document is built and validated (``validate_targets``) and serialised with
-    ``allow_nan=False`` before any file is created; it goes to a temporary file in
-    the same folder (created if missing), is flushed to disk and renamed over
-    ``path``, and the folder entry is flushed too (where the platform allows). Any
-    error removes the temporary file and leaves ``path`` as it was, and removes the
-    folder it created if that is still empty
-    (a folder that existed before is never removed).
+    ``allow_nan=False`` before any file is created; ``write_text_atomic`` then writes
+    it whole or leaves ``path`` and its folder as they were.
     ``created_utc`` must be timezone-aware; it is written in UTC to the second.
 
     AFTS: new
     """
-    path = Path(path)
     doc = _document(
         targets,
         strategy_config,
@@ -188,55 +183,7 @@ def write_targets(
     )
     validate_targets(doc)
     text = json.dumps(doc, indent=2, allow_nan=False) + "\n"
-    created = _missing_folders(path.parent)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp_name = str(path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp")
-    # mode 0o666 minus the umask, as a normal file write (mkstemp would give 0o600)
-    try:
-        descriptor = os.open(temp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
-        try:
-            handle = os.fdopen(descriptor, "w", encoding="utf-8")
-        except BaseException:
-            os.close(descriptor)  # the handle would have owned it; nothing does now
-            raise
-        with handle:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temp_name, path)
-    except BaseException:
-        Path(temp_name).unlink(missing_ok=True)
-        for folder in created:  # deepest first; only an empty one goes
-            try:
-                folder.rmdir()
-            except OSError:
-                break
-        raise
-    _fsync_folder(path.parent)
-
-
-def _missing_folders(folder: Path) -> list[Path]:
-    """The folders ``mkdir(parents=True)`` would create, deepest first."""
-    missing = []
-    for candidate in (folder, *folder.parents):
-        if candidate.exists():
-            break
-        missing.append(candidate)
-    return missing
-
-
-def _fsync_folder(folder: Path) -> None:
-    """Flush the folder entry of the renamed file (POSIX); skipped if it cannot open."""
-    try:
-        descriptor = os.open(folder, os.O_RDONLY)
-    except OSError:
-        return  # a platform that cannot open a directory
-    try:
-        os.fsync(descriptor)
-    except OSError:
-        pass  # the rename happened; a failed flush must not fail the write
-    finally:
-        os.close(descriptor)
+    write_text_atomic(path, text)
 
 
 def _refuse_constant(name: str) -> object:

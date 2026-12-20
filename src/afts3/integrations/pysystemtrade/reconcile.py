@@ -26,12 +26,11 @@ saving) can shift an hour; give the zone the trading machine ran in.
 from __future__ import annotations
 
 import math
-import os
-import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, tzinfo
 from pathlib import Path
 from typing import Any, cast
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import pandas as pd
 
@@ -39,7 +38,10 @@ from afts3.integrations.pysystemtrade.formats import (
     STRATEGY_POSITIONS,
     MissingDataError,
 )
-from afts3.integrations.pysystemtrade.targets_file import validate_targets
+from afts3.integrations.pysystemtrade.targets_file import (
+    read_targets,
+    validate_targets,
+)
 
 POSITION_COLUMN = "position"
 STATUSES = ("inside", "break", "pending")
@@ -292,23 +294,82 @@ def report_markdown(
     return "\n".join(lines) + "\n"
 
 
-def write_text_atomic(path: Path, text: str) -> None:
-    """Write ``text`` to ``path`` through a temporary file in the same folder.
+def run_reconciliation(
+    store: Path, targets: Path, strategy: str, timezone: str | None
+) -> str:
+    """The Markdown report of ``afts3 pst reconcile``; nothing is written.
 
-    Any error removes the temporary file and leaves ``path`` as it was.
+    Reads every targets ``*.json`` file in the folder ``targets`` (a failed hook run's
+    ``*.partial.json`` copy is skipped and named in the report) and the strategy's
+    recorded positions in ``store``. ``timezone`` is the IANA zone of pysystemtrade's
+    time stamps, ``None`` for this machine's. ``ValueError`` for an unknown zone, an
+    invalid targets file, a folder without one or with more than one strategy config,
+    and a strategy the store does not know while it knows others;
+    ``MissingDataError`` for a store without strategy positions.
 
     AFTS: new
     """
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp_name = str(path.parent / f".{path.name}.{uuid.uuid4().hex}.tmp")
-    descriptor = os.open(temp_name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    tz = None if timezone is None else _zone(timezone)
+    docs, skipped = _read_targets_folder(Path(targets))
+    codes = sorted({code for doc in docs for code in doc["instruments"]})
+    present = store_strategies(store)
+    if present and strategy not in present:
+        # a mistyped strategy must not read as every position 0; a store with
+        # no strategy position at all (the first cycle) is not refused
+        raise ValueError(
+            f"the store holds strategy positions for {', '.join(sorted(present))} "
+            f"but none for strategy {strategy!r}; check --strategy"
+        )
+    positions = strategy_positions(store, strategy, codes, missing_ok=True)
+    frame = reconcile(docs, positions, tz=tz)
+    listed = set(codes)
+    held_codes = [c for c in present.get(strategy, []) if c not in listed]
+    latest = strategy_positions(store, strategy, held_codes)
+    held = {
+        code: float(series.iloc[-1])
+        for code, series in latest.items()
+        if len(series) and series.iloc[-1] != 0
+    }
+    zone = timezone or f"machine local ({datetime.now().astimezone().tzname()})"
+    return report_markdown(
+        frame, strategy, time_zone=zone, held_unlisted=held, skipped_partial=skipped
+    )
+
+
+def _zone(name: str) -> ZoneInfo:
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(text)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temp_name, path)
-    except BaseException:
-        Path(temp_name).unlink(missing_ok=True)
-        raise
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError, OSError) as exc:  # OSError: "America"
+        raise ValueError(
+            f"unknown time zone {name!r}; give an IANA name such as America/New_York"
+        ) from exc
+
+
+def _read_targets_folder(folder: Path) -> tuple[list[dict[str, Any]], list[str]]:
+    """The valid targets documents of one config, and the partial files skipped."""
+    docs = []
+    files_by_config: dict[str, list[str]] = {}
+    skipped = []
+    for path in sorted(folder.glob("*.json")):
+        if path.name.endswith(".partial.json"):  # a failed hook run's copy
+            skipped.append(path.name)
+            continue
+        try:
+            doc = read_targets(path)
+            validate_targets(doc)
+        except ValueError as exc:
+            raise ValueError(f"{path}: {exc}") from exc
+        docs.append(doc)
+        files_by_config.setdefault(doc["strategy_config"], []).append(path.name)
+    if not docs:
+        note = f" (skipped partial files: {', '.join(skipped)})" if skipped else ""
+        raise ValueError(f"{folder} holds no targets *.json file{note}")
+    if len(files_by_config) > 1:
+        mixed = "; ".join(
+            f"{config!r}: {', '.join(names)}"
+            for config, names in sorted(files_by_config.items())
+        )
+        raise ValueError(
+            f"{folder} mixes strategy configs ({mixed}); use one folder per config"
+        )
+    return docs, skipped

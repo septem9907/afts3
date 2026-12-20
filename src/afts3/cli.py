@@ -244,75 +244,14 @@ def _run_pst_positions(args: argparse.Namespace) -> int:
 
 
 def _run_pst_reconcile(args: argparse.Namespace) -> int:
-    from datetime import datetime
-    from zoneinfo import ZoneInfo
-
-    from afts3.integrations.pysystemtrade import reconcile as pst_reconcile
-    from afts3.integrations.pysystemtrade.targets_file import (
-        read_targets,
-        validate_targets,
-    )
+    from afts3.integrations.pysystemtrade.files import write_text_atomic
+    from afts3.integrations.pysystemtrade.reconcile import run_reconciliation
 
     try:
-        tz = None if args.timezone is None else ZoneInfo(args.timezone)
-        docs = []
-        files_by_config: dict[str, list[str]] = {}
-        skipped = []
-        for path in sorted(Path(args.targets).glob("*.json")):
-            if path.name.endswith(".partial.json"):  # a failed hook run's copy
-                skipped.append(path.name)
-                continue
-            try:
-                doc = read_targets(path)
-                validate_targets(doc)
-            except ValueError as exc:
-                raise ValueError(f"{path}: {exc}") from exc
-            docs.append(doc)
-            files_by_config.setdefault(doc["strategy_config"], []).append(path.name)
-        if not docs:
-            note = f" (skipped partial files: {', '.join(skipped)})" if skipped else ""
-            raise ValueError(f"{args.targets} holds no targets *.json file{note}")
-        if len(files_by_config) > 1:
-            mixed = "; ".join(
-                f"{config!r}: {', '.join(names)}"
-                for config, names in sorted(files_by_config.items())
-            )
-            raise ValueError(
-                f"{args.targets} mixes strategy configs ({mixed}); "
-                "use one folder per config"
-            )
-        codes = sorted({code for doc in docs for code in doc["instruments"]})
-        present = pst_reconcile.store_strategies(args.store)
-        if present and args.strategy not in present:
-            # a mistyped strategy must not read as every position 0; a store with
-            # no strategy position at all (the first cycle) is not refused
-            raise ValueError(
-                f"the store holds strategy positions for {', '.join(sorted(present))} "
-                f"but none for strategy {args.strategy!r}; check --strategy"
-            )
-        positions = pst_reconcile.strategy_positions(
-            args.store, args.strategy, codes, missing_ok=True
+        report = run_reconciliation(
+            args.store, args.targets, args.strategy, args.timezone
         )
-        frame = pst_reconcile.reconcile(docs, positions, tz=tz)
-        listed = set(codes)
-        held_codes = [c for c in present.get(args.strategy, []) if c not in listed]
-        latest = pst_reconcile.strategy_positions(args.store, args.strategy, held_codes)
-        held = {
-            code: float(series.iloc[-1])
-            for code, series in latest.items()
-            if len(series) and series.iloc[-1] != 0
-        }
-        zone = (
-            args.timezone or f"machine local ({datetime.now().astimezone().tzname()})"
-        )
-        text = pst_reconcile.report_markdown(
-            frame,
-            args.strategy,
-            time_zone=zone,
-            held_unlisted=held,
-            skipped_partial=skipped,
-        )
-        pst_reconcile.write_text_atomic(args.out, text)
+        write_text_atomic(args.out, report)
     except Exception as exc:  # any failure: no file, exit 2
         return _pst_failure(exc, args.verbose)
     print(f"wrote {args.out}")

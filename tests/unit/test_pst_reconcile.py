@@ -502,6 +502,18 @@ def test_cli_pst_reconcile_error_writes_nothing(tmp_path, capsys, what):
     assert list(report.parent.iterdir()) == [report]  # no temporary file
 
 
+def test_cli_pst_reconcile_failed_write_leaves_no_new_folder(tmp_path, monkeypatch):
+    _put_positions(tmp_path / "store", "s", "A", [("2026-12-05 09:00", 2)])
+    _write_doc(tmp_path / "targets", "a.json", _doc(A=(1, 2, 3)))
+
+    def boom(src, dst):
+        raise OSError("disk gone")
+
+    monkeypatch.setattr(os, "replace", boom)
+    assert main(_argv(tmp_path)) == 2
+    assert not (tmp_path / "out").exists()
+
+
 def test_cli_pst_reconcile_refuses_an_unknown_timezone(tmp_path, capsys):
     _put_positions(tmp_path / "store", "s", "A", [("2026-12-05 09:00", 2)])
     _write_doc(tmp_path / "targets", "a.json", _doc(A=(1, 2, 3)))
@@ -509,6 +521,18 @@ def test_cli_pst_reconcile_refuses_an_unknown_timezone(tmp_path, capsys):
     assert main(argv) == 2
     assert "Mars/Olympus" in capsys.readouterr().err
     assert not (tmp_path / "out").exists()
+
+
+@pytest.mark.parametrize("zone", ["Mars/Olympus", "America", "../UTC", ""])
+def test_cli_pst_reconcile_a_mistyped_timezone_is_one_line(tmp_path, capsys, zone):
+    _put_positions(tmp_path / "store", "s", "A", [("2026-12-05 09:00", 2)])
+    _write_doc(tmp_path / "targets", "a.json", _doc(A=(1, 2, 3)))
+    argv = _argv(tmp_path)
+    if "--timezone" in argv:
+        del argv[argv.index("--timezone") : argv.index("--timezone") + 2]
+    assert main([*argv, "--timezone", zone]) == 2
+    [line] = capsys.readouterr().err.splitlines()
+    assert line.startswith("error: ") and repr(zone) in line and "time zone" in line
 
 
 def test_cli_pst_reconcile_needs_all_options(capsys):

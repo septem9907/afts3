@@ -67,7 +67,10 @@ integrations/     pysystemtrade/ (PINNED_COMMIT, pst_root; the bridge to the sib
                   names and the daily-day rule; store.py write_store (Parquet store);
                   repository.py PstParquetRepository (reads a store); export.py export_csv
                   (pysystemtrade's CSV layout); pst_config.py pst_system_config (a
-                  pysystemtrade config with a strategy config's values, for parity)
+                  pysystemtrade config with a strategy config's values, for parity);
+                  targets_file.py the targets file afts3.targets/1; reconcile.py
+                  run_reconciliation (the report of afts3 pst reconcile); files.py
+                  write_text_atomic (the one file writer)
 cli.py            the afts3 command
 ```
 

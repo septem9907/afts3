@@ -212,7 +212,7 @@ def _failing_pst(monkeypatch, tmp_path, command, exc, *options):
 
     target = {
         "positions": "afts3.integrations.pysystemtrade.runner.check_pin",
-        "reconcile": "afts3.integrations.pysystemtrade.targets_file.read_targets",
+        "reconcile": "afts3.integrations.pysystemtrade.reconcile.read_targets",
     }[command]
     monkeypatch.setattr(target, boom)
     monkeypatch.chdir(tmp_path)
