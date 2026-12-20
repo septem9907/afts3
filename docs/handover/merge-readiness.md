@@ -22,6 +22,8 @@ of the targets file across both repositories); they come from
 - **The fork holds it uncommitted, so step 0 below comes first.** Until you commit it,
   `afts3 pst check` and the hook refuse, by design.
 - The owner's manual (the Claude Doc) does not describe the check yet: follow the runbook's step 9.
+- One test file changed as well (`10d0111`): two tests compared NaN and failed on Python 3.13, which
+  `uv sync` picks in a clean clone on this Mac.
 - Work on speed and tooling continues in a second working copy, `../afts3-enhancement`. This checkout
   stays on `feature/pysystemtrade-integration`, because the production hook runs from it.
 
@@ -54,9 +56,10 @@ a Claude Doc) gives every command; the runbooks in `docs/runbooks/` give every p
    `test_guarded_stack_handler.py` and `AFTS3-PATCHES.md` are modified. Then in AFTS3
    `uv run afts3 pst check` must say `pinned: yes` and
    `AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q` must pass (39). If the Gateway is
-   ready by then, step 2's `PAPER_ACCOUNT_PREFIXES` can go into the same commit. Afterwards move the
-   section "Pending" of `AFTS3-PATCHES.md` into a row of its "Committed" table, as that file asks; an
-   edited `.md` file does not break the pin check.
+   ready by then, step 2's `PAPER_ACCOUNT_PREFIXES` can go into the same commit. Afterwards add
+   a row to the "Committed" table of `AFTS3-PATCHES.md`, and rename its section "Pending" to
+   "Committed in <commit>", status lines included; keep its text. An edited `.md` file does not break
+   the pin check.
 1. **IB Gateway on the paper account (owner).** Install the Gateway, log in to paper, then set
    `ib_port` and `broker_account` in `private/private_config.yaml`. Manual Step 3.2.
 2. **Confirm the paper-account id form (owner, IB).** Run `check_paper_account --show`, set
