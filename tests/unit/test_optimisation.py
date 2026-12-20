@@ -200,6 +200,53 @@ def test_greedy_breaks_ties_as_the_reference_search(kind):
             _assert_matches_reference(_tied_case(kind, seed, n), 0.0)
 
 
+def _cost_equals_risk(
+    wanted: int, previous: int, vol: float, multiplier: float = 1.0
+) -> OptimisationInputs:
+    """One asset; towards ``previous`` a contract saves the cost it adds in risk.
+
+    Up to ``wanted`` contracts each one lowers the tracking error by 0.1 x vol, and
+    beyond it raises it by as much. The trading cost per contract is also 0.1 x vol.
+    """
+    return _inputs(
+        [wanted * 0.1],
+        [0.1],
+        [[vol**2]],
+        previous=[previous * 0.1],
+        cost_per_weight=[vol / multiplier],
+    )
+
+
+@pytest.mark.parametrize("multiplier", [1.0, 50.0])
+def test_greedy_breaks_ties_between_cost_and_risk_as_the_reference_search(multiplier):
+    # buying one more contract or stopping is equally good in many of these cases
+    for vol in (0.1, 0.2):
+        for wanted in range(1, 13):
+            for previous in range(0, 25, 3):
+                inputs = _cost_equals_risk(wanted, previous, vol, multiplier)
+                _assert_matches_reference(inputs, multiplier)
+
+
+def test_greedy_at_the_optimum_allows_for_rounding_in_the_current_variance():
+    # at 11 contracts the tracking error is zero up to rounding, and the next contract
+    # costs in risk what it saves in trading cost: the current variance decides how
+    # large the rounding can be, not only the variances of the candidates
+    _assert_matches_reference(_cost_equals_risk(11, 33, vol=0.2), 1.0)
+
+
+def test_greedy_allows_for_the_rounding_of_an_idle_holding_with_a_large_cost():
+    # closing the second asset's holding costs 1e15. Next to that number the tracking
+    # error is lost in rounding, although no candidate trades that asset
+    inputs = _inputs(
+        [0.31, 0.0],
+        [0.1, 0.1],
+        0.04 * np.eye(2),
+        previous=[0.0, 1.0],
+        cost_per_weight=[0.0, 1e15],
+    )
+    _assert_matches_reference(inputs, 1.0)
+
+
 def test_greedy_allows_for_the_rounding_of_a_large_cost():
     # the second asset's holding costs 1e15 to close. Next to that number a tracking
     # error of 0.06 is lost in rounding, so in the full sum no contract is better
@@ -212,6 +259,19 @@ def test_greedy_allows_for_the_rounding_of_a_large_cost():
     )
     assert _assert_matches_reference(inputs, 1.0) == 0
     assert _contracts(greedy_weights(inputs, 0.0), inputs) == [3, 0]
+
+
+def test_greedy_buys_nothing_when_the_cost_penalty_overflows():
+    # the penalty is infinite with or without one more contract: none is better
+    inputs = _inputs(
+        [0.35, 0.75],
+        [0.1, 0.1],
+        0.04 * np.eye(2),
+        previous=[0.0, 0.6],
+        cost_per_weight=[1e9, 1e9],
+    )
+    assert cost_penalty(np.zeros(2), inputs, 1e300) == float("inf")
+    assert _assert_matches_reference(inputs, 1e300) == 0
 
 
 def test_greedy_identical_assets_first_wins():
@@ -344,6 +404,15 @@ def test_greedy_refuses_a_non_finite_or_negative_variance(inputs, message):
         with pytest.raises(ValueError, match=message) as raised:
             greedy_weights(inputs, multiplier)
         assert str(raised.value) == str(expected.value)
+
+
+def test_greedy_warns_about_an_infinite_cost():
+    # zero trades times an infinite cost is not a number: numpy's warning is the only
+    # sign of it, because the result is an ordinary portfolio of zeros
+    inputs = _inputs([0.3], [0.1], [[0.04]], cost_per_weight=[float("inf")])
+    for search in (reference_greedy_weights, greedy_weights):
+        with pytest.warns(RuntimeWarning, match="invalid value"):
+            assert search(inputs, 50.0).tolist() == [0.0]
 
 
 @pytest.mark.parametrize("value", NOT_FINITE)

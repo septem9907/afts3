@@ -169,10 +169,11 @@ print("covariance matrix:\n", pd.DataFrame(toy.covariance, index=["A", "B"], col
 # 3. Keep the single step that lowers the tracking error the most. If none lowers it, stop.
 # 4. Repeat from 2.
 #
-# The library's `greedy_weights` does exactly this; the instruments keep the configuration's order
-# and the first one wins ties, which is what BUG-013's fix (the original's order depended on a hash)
-# gives. With a `cost_multiplier` the quantity being lowered also includes a cost penalty; that is
-# 06.3.
+# The library's `greedy_weights` buys the same contracts, but it keeps running sums and updates them
+# after each purchase instead of computing every tracking error again. The instruments keep the
+# configuration's order and the first one wins ties, which is what BUG-013's fix (the original's
+# order depended on a hash) gives. With a `cost_multiplier` the quantity being lowered also
+# includes a cost penalty; that is 06.3.
 #
 # Why not search every combination? With many instruments the number of combinations explodes,
 # and this must run every day. The price of the shortcut: greedy is **not guaranteed** to find the

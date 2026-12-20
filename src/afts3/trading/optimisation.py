@@ -33,9 +33,8 @@ VARIANCE_TOLERANCE = 1e-12
 # Contracts the greedy search buys before it computes its running sums again from
 # scratch, so that rounding cannot build up without limit.
 REFRESH_STEPS = 256
-# Rounding in those sums, as a share of the largest size their terms can have. The
-# worst case over 256 contracts and 100 assets is about 2e-13 (2000 roundings of
-# 1.1e-16 each), the rounding of a full calculation included.
+# Rounding in those sums, as a share of the largest size their terms can have; see
+# ``_rounding_noise``.
 ROUNDING = 1e-12
 
 
@@ -136,7 +135,35 @@ def _best_in_full(
     return best_asset
 
 
-@np.errstate(invalid="ignore", over="ignore")  # infinite inputs are scored in full
+def _rounding_noise(
+    inputs: OptimisationInputs,
+    weights: np.ndarray,
+    step: np.ndarray,
+    cost_multiplier: float,
+) -> tuple[float, float]:
+    """How far rounding can move a variance and a cost penalty, until the next refresh.
+
+    Each addition or multiplication is off by at most 1.1e-16 of its result. No result
+    can be larger than the same formula with every term positive and as large as it can
+    get, so that formula, times a small share, bounds the error. The share is
+    ``ROUNDING``: in the worst case 256 purchases and 100 assets take about 2000
+    roundings, 2e-13 in all, the rounding of a full calculation included.
+
+    "As large as it can get" is ``size``: before the next refresh neither the gap
+    (weights less optimal weights) nor the trade (weights less previous weights) of an
+    asset can be larger. The result is infinite or NaN if an input is.
+    """
+    size = (
+        np.abs(inputs.optimal_weights)
+        + np.abs(inputs.previous_weights)
+        + np.abs(weights)
+        + REFRESH_STEPS * np.abs(step)
+    )
+    largest_variance = size.dot(np.abs(inputs.covariance)).dot(size)
+    largest_penalty = abs(cost_multiplier) * size.dot(np.abs(inputs.cost_per_weight))
+    return ROUNDING * largest_variance, ROUNDING * largest_penalty
+
+
 def greedy_weights(
     inputs: OptimisationInputs, cost_multiplier: float = 0.0
 ) -> np.ndarray:
@@ -166,34 +193,39 @@ def greedy_weights(
     if not step.any():
         return weights  # nothing to buy
 
-    # gap' Σ gap depends only on the symmetric part of Σ; an exactly symmetric Σ
-    # (all that ``covariance_matrices`` produces) is left unchanged
-    covariance = (inputs.covariance + inputs.covariance.T) / 2
-    # row i: what buying one contract of asset i adds to ``extra_variance``
-    variance_moves = 2 * np.outer(step, step) * covariance
+    # An infinite input gives NaN in the sums below, without numpy's warning. Step 3
+    # then scores every asset in full, and ``_objective`` raises or warns.
+    with np.errstate(invalid="ignore", over="ignore"):
+        # gap' Σ gap depends only on the symmetric part of Σ; an exactly symmetric Σ
+        # (all that ``covariance_matrices`` produces) is left unchanged
+        covariance = (inputs.covariance + inputs.covariance.T) / 2
+        # row i: what buying one contract of asset i adds to ``extra_variance``
+        variance_moves = 2 * np.outer(step, step) * covariance
     bought = 0
     while True:
+        # 1. Refresh: now and then compute the running sums again from scratch
         if bought % REFRESH_STEPS == 0:
-            gap = weights - inputs.optimal_weights
-            covariance_gap = covariance.dot(gap)
-            variance = gap.dot(covariance_gap)
-            extra_variance = 2 * step * covariance_gap + step**2 * covariance.diagonal()
-            extra_cost = cost_multiplier * _extra_cost(
-                weights - previous, step, cost_per_weight
-            )
-            # no weight can be larger than this before the next refresh
-            size = np.abs(inputs.optimal_weights) + np.abs(previous) + np.abs(weights)
-            size += REFRESH_STEPS * np.abs(step)
-            variance_noise = ROUNDING * size.dot(np.abs(covariance)).dot(size)
-            cost_noise = (
-                ROUNDING * abs(cost_multiplier) * size.dot(np.abs(cost_per_weight))
-            )
+            with np.errstate(invalid="ignore", over="ignore"):
+                gap = weights - inputs.optimal_weights
+                covariance_gap = covariance.dot(gap)
+                variance = gap.dot(covariance_gap)
+                extra_variance = (
+                    2 * step * covariance_gap + step**2 * covariance.diagonal()
+                )
+                extra_cost = cost_multiplier * _extra_cost(
+                    weights - previous, step, cost_per_weight
+                )
+                variance_noise, cost_noise = _rounding_noise(
+                    inputs, weights, step, cost_multiplier
+                )
 
-        # one entry per asset: the objective after one more contract of that asset,
-        # without the trading cost so far (the same for every asset)
+        # 2. Score all assets together: the variance after one more contract of each
         variances = variance + extra_variance
         smallest = min(variances.min(), variance)
+
+        # 3. Decide: take a clear winner, stop, or score the close candidates in full
         if smallest > variance_noise and cost_noise < np.inf:
+            # the objective less the trading cost so far, the same for every asset
             values = np.sqrt(variances) + extra_cost
             best = values.argmin()
             lowest, current = values[best], variance**0.5
@@ -216,6 +248,7 @@ def greedy_weights(
             if best is None:
                 return weights
 
+        # 4. Buy one contract of the best asset and update the running sums
         weights[best] += step[best]
         variance = variances[best]
         extra_variance += variance_moves[best]
