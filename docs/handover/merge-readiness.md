@@ -1,12 +1,13 @@
 # Merge readiness: `feature/pysystemtrade-integration` into `develop`
 
-Date: 2026-12-09. Written by Claude Code (Opus 5.5) for the owner, septem9907, and the next agent.
+Date: 2026-12-09, updated 2026-12-20. Written by Claude Code (Opus 5.5) for the owner, septem9907,
+and the next agent.
 Plan: [`docs/plan/plan-pysystemtrade-integration.md`](../plan/plan-pysystemtrade-integration.md).
 Full record: [`HANDOVER.md`](HANDOVER.md) §0.
 
-**All agent work on Stages A, B and C is done and reviewed. The commits up to `3cd270d` are pushed;
-those of 2026-12-20 are local until you push them. The merge waits on the Stage C gate, which needs
-Interactive Brokers (IB).** The plan merges the branch into `develop` by pull
+**All agent work on Stages A, B and C is done and reviewed. The commits up to `7f40bac` are pushed;
+the one that updates this document is local until you push it. The merge waits on the Stage C gate,
+which needs Interactive Brokers (IB).** The plan merges the branch into `develop` by pull
 request at a stage gate (decision D11). By the owner's decision of 2026-12-07, one pull request
 carries Stages A, B and C. Stage C's gate needs the owner's bootstrap from IB and a first
 supervised paper cycle, and IB is not ready yet. Nothing else blocks the merge.
@@ -19,8 +20,9 @@ of the targets file across both repositories); they come from
   position file is damaged or the strategy and contract positions disagree (spec §6.7, runbook step
   9). It does not see a fill missing from both records; only the Gateway's positions show that one
   (PST-020).
-- **The fork holds it uncommitted, so step 0 below comes first.** Until you commit it,
-  `afts3 pst check` and the hook refuse, by design.
+- **It is committed in the fork, so step 0 below is done except for the push.** The commits are
+  `d267ebb7` (the check) and `21c9f303` (its record in `AFTS3-PATCHES.md`); both commits are local
+  until you push them. `afts3 pst check` says `pinned: yes`.
 - The owner's manual (the Claude Doc) does not describe the check yet: follow the runbook's step 9.
 - One test file changed as well (`10d0111`): two tests compared NaN and failed on Python 3.13, which
   `uv sync` picks in a clean clone on this Mac.
@@ -28,8 +30,9 @@ of the targets file across both repositories); they come from
   stays on `feature/pysystemtrade-integration`, because the production hook runs from it.
 
 Checks on 2026-12-20 at `ad50d58`: `uv run pytest -q` 1395 passed, 40 skipped; regression 55; parity
-170; linters clean; whole book 101 passed; `-m pysystemtrade` 39 passed at `cd037f6`, before the fork was
-edited (and with the fork's files committed in a scratch copy); the fork's bridge tests 621 passed, upstream's suite 103 passed, 40 skipped, 3 xfailed.
+170; linters clean; whole book 101 passed; the fork's bridge tests 621 passed, upstream's suite 103 passed,
+40 skipped, 3 xfailed. After the fork's commit, at `7f40bac` with the fork at `d267ebb7`:
+`-m pysystemtrade` 39 passed.
 
 ## Where things stand
 
@@ -49,17 +52,12 @@ edited (and with the fork's files committed in a scratch copy); the fork's bridg
 The plan's Stage C gate (Task 17), in order. The owner's manual ("AFTS3 Stage C — owner's manual",
 a Claude Doc) gives every command; the runbooks in `docs/runbooks/` give every prompt and failure.
 
-0. **Review and commit the position check in the fork (owner; added 2026-12-20).** In
-   `../pysystemtrade`: `git add afts3_bridge AFTS3-PATCHES.md`, then
-   `git commit -m "afts3_bridge: position check before order generation" -- afts3_bridge AFTS3-PATCHES.md`.
-   Six files: `position_integrity.py` and its test are new; `run_guarded.py`, its test,
-   `test_guarded_stack_handler.py` and `AFTS3-PATCHES.md` are modified. Then in AFTS3
-   `uv run afts3 pst check` must say `pinned: yes` and
-   `AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q` must pass (39). If the Gateway is
-   ready by then, step 2's `PAPER_ACCOUNT_PREFIXES` can go into the same commit. Afterwards add
-   a row to the "Committed" table of `AFTS3-PATCHES.md`, and rename its section "Pending" to
-   "Committed in <commit>", status lines included; keep its text. An edited `.md` file does not break
-   the pin check.
+0. **The position check in the fork (added 2026-12-20): committed, push left to the owner.** You
+   reviewed it, and an agent committed it at your request on 2026-12-20: `d267ebb7` (six files), then
+   `21c9f303` (`AFTS3-PATCHES.md` only). `uv run afts3 pst check` says `pinned: yes`, and
+   `AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q` passes (39). **Left:** in
+   `../pysystemtrade`, `git push origin feature-afts3-bridge`. Step 2's `PAPER_ACCOUNT_PREFIXES` is a
+   commit of its own.
 1. **IB Gateway on the paper account (owner).** Install the Gateway, log in to paper, then set
    `ib_port` and `broker_account` in `private/private_config.yaml`. Manual Step 3.2.
 2. **Confirm the paper-account id form (owner, IB).** Run `check_paper_account --show`, set
@@ -82,11 +80,11 @@ a Claude Doc) gives every command; the runbooks in `docs/runbooks/` give every p
 
 ## Two choices for the owner
 
-- **Open a draft pull request now (recommended).** Push this branch first
-  (`git push origin feature/pysystemtrade-integration`): the commits of 2026-12-20 are local, and CI
-  would otherwise test the old head. CI has never run on this branch's commits, and a
-  CI-only failure (a clean-clone or `uv sync --locked` difference) is cheaper to find now than
-  at the gate. A draft runs CI and merges nothing. M7's whole-branch review found exactly
+- **Open a draft pull request now (recommended).** The branch is pushed up to `7f40bac`. Only the
+  update of this document is local; `git push origin feature/pysystemtrade-integration` includes it.
+  CI has never run on this branch's commits, and a CI-only failure (a clean-clone or
+  `uv sync --locked` difference) is cheaper to find now than at the gate. A draft runs CI and merges
+  nothing. M7's whole-branch review found exactly
   such a defect.
 - **Merge before IB is ready (not recommended unless IB is weeks away).** Possible: Stages A
   and B passed their gates, and Stage C's code is reviewed. But it departs from D11 and from
