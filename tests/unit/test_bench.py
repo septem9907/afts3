@@ -256,6 +256,9 @@ def test_synthetic_data_for_seed_one_is_pinned():
     assert prices["current"].iloc[0] == pytest.approx(479.61, abs=0.01)
     assert prices["current"].iloc[-1] == pytest.approx(312.28, abs=0.01)
     assert repo.catalogue().get("SYN000").multiplier == 11.0
+    assert repo.catalogue().get("SYN000").cost_per_contract == pytest.approx(
+        3.043, abs=0.001
+    )
     assert repo.catalogue().get("SYN001").multiplier == 32.0
 
 

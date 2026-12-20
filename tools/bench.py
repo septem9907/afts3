@@ -178,9 +178,9 @@ def synthetic_repository(
     """A deterministic repository of ``n`` random-walk futures, ``years`` of daily data.
 
     Codes are ``SYN000`` onwards; business days end on 2025-12-31. Each instrument
-    has its own volatility, start price, multiplier (a contract worth about
-    $2,000 to $20,000 at the start), cost per contract, carry and currency (USD,
-    EUR or GBP in turn); ``classes`` asset classes (``Class00``, ...) share the
+    has its own volatility, start price, multiplier (a contract worth about 2,000 to
+    20,000 in its own currency at the start), cost per contract, carry and currency
+    (USD, EUR or GBP in turn); ``classes`` asset classes (``Class00``, ...) share the
     instruments in turn (instrument ``i`` is in class ``i % classes``). The same
     arguments give identical frames. It reads no files.
 
