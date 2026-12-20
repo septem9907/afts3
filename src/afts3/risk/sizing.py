@@ -92,12 +92,15 @@ def minimum_capital(
 
 
 def weight_per_contract(
-    price: pd.Series | float, fx: pd.Series | float, multiplier: float, capital: float
-) -> pd.Series | float:
+    price: pd.Series | np.ndarray | float,
+    fx: pd.Series | np.ndarray | float,
+    multiplier: np.ndarray | float,
+    capital: float,
+) -> pd.Series | np.ndarray | float:
     """Share of capital one contract is worth: ``multiplier × price × fx / capital``.
 
-    Takes and returns Series or floats (any mix gives a Series). Negative for a
-    negative price.
+    Takes and returns Series or floats (any mix gives a Series), or arrays with one
+    entry per instrument. Negative for a negative price.
 
     AFTS: ch25 · original: chapter25objects_and_functions.weightPerContract
     (via notionalExposurePerContract)

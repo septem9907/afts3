@@ -527,7 +527,9 @@ and `book` (notebooks); `test_ci_runs_the_documented_commands` pins it to `AGENT
 
 - `pyproject.toml`: `uv_build` backend; script entry `afts3 = "afts3.cli:main"`.
 - Runtime deps: NFR-01. Dev group: pytest, pytest-cov, nbmake, jupyterlab, jupytext, black,
-  isort, ruff.
+  isort, ruff, mypy, pandas-stubs (the last two since 2026-12-20, owner decision 5 of
+  `docs/plan/afts3-enhancement/plan-20261220.md`). mypy checks the packages listed in `pyproject.toml`; a
+  package joins the list once it is clean, and none leaves it.
 - pytest markers: `unit`, `regression`, `integration`. Notebooks are not a marker: the default run covers `tests`, and
   `uv run pytest --nbmake book book/solutions` executes the book.
 - `AGENTS.md` in the repo (with `CLAUDE.md` importing it) records commands, conventions, layering rules,

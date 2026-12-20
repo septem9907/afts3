@@ -35,6 +35,9 @@ def test_csv_guard_detects_a_csv():
     assert csv_outside_fixtures(paths) == ["data/x.csv"]
 
 
+CI_LINT_COMMANDS = ("uv run ruff", "uv run black", "uv run isort", "uv run mypy")
+
+
 def _documented_ci_commands() -> list[str]:
     """Lint, test and book commands from the Commands block of AGENTS.md."""
     block = re.search(r"## Commands\s+```\n(.*?)```", AGENTS.read_text(), re.S)
@@ -42,7 +45,7 @@ def _documented_ci_commands() -> list[str]:
     commands = []
     for line in block.group(1).splitlines():
         command = line.split("#")[0].strip()
-        if command.startswith(("uv run ruff", "uv run black", "uv run isort")):
+        if command.startswith(CI_LINT_COMMANDS):
             commands.append(command)
         elif command == "uv run pytest" or command.startswith("uv run pytest --nbmake"):
             commands.append(command)
@@ -77,7 +80,7 @@ def missing_ci_commands(documented: list[str], workflow: dict) -> list[str]:
 
 def test_ci_runs_the_documented_commands():
     documented = _documented_ci_commands()
-    assert len(documented) == 5  # ruff, black, isort, pytest, nbmake
+    assert len(documented) == 6  # ruff, black, isort, mypy, pytest, nbmake
     workflow = yaml.safe_load(CI_WORKFLOW.read_text())
     assert missing_ci_commands(documented, workflow) == []
 

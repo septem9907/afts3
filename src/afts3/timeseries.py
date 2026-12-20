@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 
-def align_to_index(series: pd.Series, index: pd.DatetimeIndex) -> pd.Series:
+def align_to_index(series: pd.Series, index: pd.Index) -> pd.Series:
     """Forward-fill ``series`` onto ``index``.
 
     Each target timestamp gets the last known value at or before it; timestamps

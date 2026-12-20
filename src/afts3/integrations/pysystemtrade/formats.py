@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import re
+from typing import cast
 
 import numpy as np
 import pandas as pd
@@ -67,7 +68,7 @@ def _day_stamps(data: pd.DataFrame | pd.Series) -> pd.DatetimeIndex:
         raise ValueError(f"a daily index refuses a tz-aware index (tz={index.tz})")
     if index.isna().any():
         raise ValueError("a daily index refuses a missing time stamp in the index")
-    return index.astype("datetime64[ns]")
+    return cast(pd.DatetimeIndex, index.astype("datetime64[ns]"))
 
 
 def _sorted_stamps[Frame: (pd.DataFrame, pd.Series)](data: Frame) -> Frame:
@@ -75,6 +76,11 @@ def _sorted_stamps[Frame: (pd.DataFrame, pd.Series)](data: Frame) -> Frame:
     out = data.copy()
     out.index = _day_stamps(data)
     return out.sort_index(kind="stable")
+
+
+def _stamps(data: pd.DataFrame | pd.Series) -> pd.DatetimeIndex:
+    """The index of what ``_sorted_stamps`` returned, known to hold time stamps."""
+    return cast(pd.DatetimeIndex, data.index)
 
 
 def _business_day_bins(stamps: pd.DatetimeIndex) -> pd.DatetimeIndex:
@@ -111,7 +117,7 @@ def daily_index[Frame: (pd.DataFrame, pd.Series)](data: Frame) -> Frame:
     PST: syscore.pandas.frequency.resample_prices_to_business_day_index
     """
     out = _sorted_stamps(data)
-    return _last_per_bin(out, _business_day_bins(out.index))
+    return _last_per_bin(out, _business_day_bins(_stamps(out)))
 
 
 def calendar_daily_index[Frame: (pd.DataFrame, pd.Series)](data: Frame) -> Frame:
@@ -123,7 +129,7 @@ def calendar_daily_index[Frame: (pd.DataFrame, pd.Series)](data: Frame) -> Frame
     AFTS: new
     """
     out = _sorted_stamps(data)
-    return _last_per_bin(out, out.index.normalize())
+    return _last_per_bin(out, _stamps(out).normalize())
 
 
 _PRICE_OF_CONTRACT = {
@@ -146,7 +152,7 @@ def daily_multiple_prices(frame: pd.DataFrame) -> pd.DataFrame:
     PST: syscore.pandas.frequency.resample_prices_to_business_day_index
     """
     work = _sorted_stamps(frame)
-    bins = _business_day_bins(work.index)
+    bins = _business_day_bins(_stamps(work))
     out = _last_per_bin(work, bins)
     last_stamp = work.groupby(bins).tail(1)
     last_stamp.index = out.index
@@ -224,8 +230,8 @@ def daily_carry(frame: pd.DataFrame) -> pd.DataFrame:
     out = daily_multiple_prices(frame)
     work = _sorted_stamps(frame[list(_CARRY_INPUTS)])
     roll = _annualised_roll(work)
-    mean = roll.groupby(_business_day_bins(roll.index)).mean()
-    stamps = work.groupby(_business_day_bins(work.index)).size()
+    mean = roll.groupby(_business_day_bins(_stamps(roll))).mean()
+    stamps = work.groupby(_business_day_bins(_stamps(work))).size()
     mean.index = pd.DatetimeIndex(mean.index, name="date")
     stamps.index = pd.DatetimeIndex(stamps.index, name="date")
     several = stamps.reindex(out.index) > 1

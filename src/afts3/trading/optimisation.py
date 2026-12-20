@@ -102,11 +102,9 @@ def _objective(
     return error + cost_penalty(weights, inputs, cost_multiplier)
 
 
-def _extra_cost(
-    trade: np.ndarray | float,
-    step: np.ndarray | float,
-    cost_per_weight: np.ndarray | float,
-) -> np.ndarray | float:
+def _extra_cost[Number: (np.ndarray, float)](
+    trade: Number, step: Number, cost_per_weight: Number
+) -> Number:
     """How one more contract changes an asset's trading cost (one asset or all)."""
     return abs((trade + step) * cost_per_weight) - abs(trade * cost_per_weight)
 
@@ -343,8 +341,8 @@ def _optimise_arrays(
     if len(chosen) == 0:
         return previous.copy()
 
-    per_contract = weight_per_contract(
-        price[chosen], fx[chosen], multiplier[chosen], capital
+    per_contract = np.asarray(
+        weight_per_contract(price[chosen], fx[chosen], multiplier[chosen], capital)
     )
     inputs = OptimisationInputs(
         optimal_weights=optimal[chosen] * per_contract,

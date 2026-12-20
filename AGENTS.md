@@ -17,6 +17,7 @@ uv run pytest --nbmake book book/solutions  # execute the book notebooks and sol
 uv run ruff check src tests tools
 uv run black --check src tests tools
 uv run isort --check-only src tests tools
+uv run mypy                          # types, for the packages listed under [tool.mypy] in pyproject.toml
 uv run pytest -m regression -q       # golden-master regression only (all ported recipes, correlation,
                                      # 4-handcrafting, 4-selection; package `afts3.portfolio`)
 AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q  # needs the sibling checkout

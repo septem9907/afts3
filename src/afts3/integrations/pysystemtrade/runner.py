@@ -251,7 +251,7 @@ def run_driver(
     root = pst_root() if root is None else root
     run = subprocess.run if run is None else run
     check_pin(root, git)
-    argv = [sibling_python(root), TOOLS_PST / name, *args]
+    argv: list[str | Path] = [sibling_python(root), TOOLS_PST / name, *args]
     try:
         done = run(argv, cwd=root, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as exc:

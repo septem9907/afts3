@@ -82,7 +82,7 @@ def export_csv(
         {
             i.currency.upper()
             for i in instruments.values()
-            if i.currency.upper() != "USD"
+            if i.currency is not None and i.currency.upper() != "USD"
         }
         | {c.upper() for c in currencies if c.upper() != "USD"}
     )
