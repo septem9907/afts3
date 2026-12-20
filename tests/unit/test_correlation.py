@@ -357,12 +357,21 @@ def test_covariance_matrices_treat_odd_values_like_the_per_date_functions(monkey
     [
         lambda exp_corr: exp_corr.drop(index=exp_corr.index[30:33]),
         lambda exp_corr: exp_corr.sort_index(level=1),
+        lambda exp_corr: exp_corr.sort_index(),
+        lambda exp_corr: exp_corr.sort_index(axis=1),
     ],
-    ids=["one week missing", "sorted by instrument"],
+    ids=[
+        "one week missing",
+        "sorted by instrument",
+        "instruments in another order within each week",
+        "columns in another order",
+    ],
 )
 def test_covariance_matrices_need_one_block_per_week(monkeypatch, broken):
     adj, cur, vols = _cov_inputs()
-    exp_corr = broken(exponential_correlations(weekly_percentage_returns(adj, cur)))
+    whole = exponential_correlations(weekly_percentage_returns(adj, cur))
+    exp_corr = broken(whole)
+    assert not exp_corr.equals(whole)
     monkeypatch.setattr(correlation, "exponential_correlations", lambda _: exp_corr)
     with pytest.raises(ValueError, match="one block per week"):
         covariance_matrices(adj, cur, vols)
@@ -375,5 +384,7 @@ def test_covariance_matrices_can_be_changed_one_at_a_time():
     got[60].loc["Z", "A"] = 99.0
     got[60].index.name = "mine"
     assert got[60].loc["Z", "A"] == 99.0
+    for matrix in got:  # row by row in memory: another order changes last digits
+        assert matrix.to_numpy().flags.c_contiguous
     for week in (59, 61):
         pd.testing.assert_frame_equal(got[week], untouched[week], check_exact=True)

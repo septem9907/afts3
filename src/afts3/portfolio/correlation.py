@@ -207,10 +207,11 @@ def covariance_matrices(
     sigmas = pd.DataFrame(
         {name: values_before(vols[name].values, weekly.index) for name in names}
     )
-    if not exp_corr.index.equals(pd.MultiIndex.from_product([weekly.index, names])):
+    rows = pd.MultiIndex.from_product([weekly.index, names])
+    if not exp_corr.index.equals(rows) or list(exp_corr.columns) != names:
         raise ValueError(
             "the weekly correlations must hold one block per week, in date order, "
-            "with one row per instrument"
+            "with rows and columns in the order of the instruments"
         )
 
     # Every array has one entry per week on its first axis: correlations and
@@ -223,6 +224,7 @@ def covariance_matrices(
     # nothing comes before the first week, which stays NaN.
     corr = np.full((weeks, n, n), np.nan)
     corr[1:] = fitted[:-1]
+    del exp_corr, fitted  # each as large as ``corr``: free the memory before going on
 
     shrinkage = 0.5
     corr = shrinkage * np.eye(n) + (1 - shrinkage) * corr
