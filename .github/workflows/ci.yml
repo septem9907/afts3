@@ -7,9 +7,11 @@ on:
 
 # One run per workflow, event and ref: a newer commit cancels the older run of the same
 # kind, while a push run and a pull-request run, or two branches, never cancel each other.
+# On develop a running build finishes, so a quick second merge does not stop the first
+# one's book run; of several runs that wait, GitHub keeps the newest.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/develop' }}
 
 jobs:
   lint:

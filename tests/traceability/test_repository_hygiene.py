@@ -99,6 +99,7 @@ CI_BOOK_CONDITION = (
     "github.event_name == 'pull_request' || github.ref == 'refs/heads/develop'"
 )
 CI_SYNC_LINE = "uv sync --locked --python ${{ matrix.python-version }}"
+CI_CANCEL = "${{ github.ref != 'refs/heads/develop' }}"
 
 
 def ci_branch_problems(workflow: dict) -> list[str]:
@@ -106,10 +107,13 @@ def ci_branch_problems(workflow: dict) -> list[str]:
 
     Checks the triggers (a push with no filter of any kind, pull requests to
     ``develop`` only), the timeout of each job, no ``if`` on ``lint`` and ``test``,
-    the exact ``book`` condition, the ``test`` matrix with ``fail-fast: false`` and one
-    interpreter for sync and run, and the exact concurrency group, which keeps a push
-    run and a pull-request run, and two branches, apart. PyYAML reads the key ``on``
-    as ``True``.
+    the exact ``book`` condition, no job that waits for another (it would be skipped
+    when that one fails) or hides a failure with ``continue-on-error``, the ``test``
+    matrix with nothing excluded, ``fail-fast: false`` and one interpreter for sync and
+    run, and the exact concurrency group, which keeps a push run and a pull-request
+    run, and two branches, apart. A newer commit cancels the older run, except on
+    ``develop``, where a running build finishes. PyYAML reads the key ``on`` as
+    ``True``.
 
     AFTS: new
     """
@@ -138,13 +142,19 @@ def ci_branch_problems(workflow: dict) -> list[str]:
             problems.append(f"job {name} must run unconditionally")
     if jobs.get("book", {}).get("if") != CI_BOOK_CONDITION:
         problems.append("job book needs the pull request or develop condition")
+    for name in CI_TIMEOUTS:
+        job = jobs.get(name, {})
+        if "needs" in job:
+            problems.append(f"job {name} must not wait for another job")
+        if any("continue-on-error" in part for part in [job, *job.get("steps", [])]):
+            problems.append(f"job {name} can hide a failure")
     problems += _ci_test_job_problems(jobs.get("test", {}))
     group = workflow.get("concurrency")
     if not isinstance(group, dict):
         problems.append("no concurrency group")
     else:
-        if group.get("cancel-in-progress") is not True:
-            problems.append("concurrency does not cancel in progress")
+        if group.get("cancel-in-progress") != CI_CANCEL:
+            problems.append("concurrency must cancel in progress, except on develop")
         if group.get("group") != CI_CONCURRENCY_GROUP:
             problems.append("concurrency group must be workflow, event name and ref")
     return problems
@@ -154,8 +164,7 @@ def _ci_test_job_problems(job: dict) -> list[str]:
     """Return the problems of the ``test`` job's matrix and interpreter."""
     problems = []
     strategy = job.get("strategy") or {}
-    matrix = (strategy.get("matrix") or {}).get("python-version")
-    if matrix != ["3.12", "3.13"]:
+    if strategy.get("matrix") != {"python-version": ["3.12", "3.13"]}:
         problems.append('test matrix must be python-version: ["3.12", "3.13"]')
     if strategy.get("fail-fast") is not False:
         problems.append("test strategy needs fail-fast: false")
@@ -208,6 +217,13 @@ def _drop_sync(workflow: dict) -> None:
     ]
 
 
+def _let_step_fail(job: str):
+    def mutate(workflow: dict) -> None:
+        workflow["jobs"][job]["steps"][-1]["continue-on-error"] = True
+
+    return mutate
+
+
 ON = True  # PyYAML reads the key ``on`` as True
 TRIGGER = "the trigger must be a mapping with push and pull_request"
 PULL = "pull_request trigger must be branches: [develop]"
@@ -215,6 +231,8 @@ PUSH_FILTER = "push trigger has a filter"
 BOOK_IF = "job book needs the pull request or develop condition"
 GROUP = "concurrency group must be workflow, event name and ref"
 SYNC = "test job must sync with the matrix python version"
+MATRIX = 'test matrix must be python-version: ["3.12", "3.13"]'
+CANCEL = "concurrency must cancel in progress, except on develop"
 
 CI_MUTATIONS = [
     ("branches filter", _set([ON, "push"], {"branches": ["develop"]}), [PUSH_FILTER]),
@@ -277,12 +295,42 @@ CI_MUTATIONS = [
     (
         "matrix loses 3.13",
         _set(["jobs", "test", "strategy", "matrix", "python-version"], ["3.12"]),
-        ['test matrix must be python-version: ["3.12", "3.13"]'],
+        [MATRIX],
     ),
     (
         "matrix versions as numbers",
         _set(["jobs", "test", "strategy", "matrix", "python-version"], [3.12, 3.13]),
-        ['test matrix must be python-version: ["3.12", "3.13"]'],
+        [MATRIX],
+    ),
+    (
+        "matrix excludes 3.13",
+        _set(
+            ["jobs", "test", "strategy", "matrix", "exclude"],
+            [{"python-version": "3.13"}],
+        ),
+        [MATRIX],
+    ),
+    (
+        "test waits for lint",
+        _set(["jobs", "test", "needs"], "lint"),
+        ["job test must not wait for another job"],
+    ),
+    (
+        "lint waits for the book",
+        _set(["jobs", "lint", "needs"], ["book"]),
+        ["job lint must not wait for another job"],
+    ),
+    (
+        "book waits for test",
+        _set(["jobs", "book", "needs"], ["test"]),
+        ["job book must not wait for another job"],
+    ),
+    ("test step may fail", _let_step_fail("test"), ["job test can hide a failure"]),
+    ("lint step may fail", _let_step_fail("lint"), ["job lint can hide a failure"]),
+    (
+        "book job may fail",
+        _set(["jobs", "book", "continue-on-error"], True),
+        ["job book can hide a failure"],
     ),
     (
         "fail-fast true",
@@ -309,7 +357,12 @@ CI_MUTATIONS = [
     (
         "cancel-in-progress false",
         _set(["concurrency", "cancel-in-progress"], False),
-        ["concurrency does not cancel in progress"],
+        [CANCEL],
+    ),
+    (
+        "cancel-in-progress on develop too",
+        _set(["concurrency", "cancel-in-progress"], True),
+        [CANCEL],
     ),
     (
         "group lacks the event name",
