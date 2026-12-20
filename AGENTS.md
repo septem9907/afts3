@@ -5,7 +5,8 @@ installable package (`src/afts3`) plus a Jupyter book (`book/`). Docs: `docs/int
 `docs/spec/spec-afts3.md`, `docs/plan/plan-afts3.md`; code layout and contracts on one page:
 `docs/architecture.md`.
 
-Current status, next steps and the working method: `docs/handover/HANDOVER.md` (read it first).
+Current status, next steps and the working method: `docs/handover/HANDOVER.md` (read it first). For the
+enhancement plan of 2026-12-20, read `docs/handover/enhancement-handover-20261220.md` before it.
 
 ## Commands
 
