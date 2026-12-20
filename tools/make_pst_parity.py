@@ -92,20 +92,13 @@ def same_pysystemtrade_code(
     """Whether a fresh run's ``pysystemtrade_commit`` is the committed code.
 
     The committed fixtures record ``PINNED_COMMIT``. A fresh run matches when it
-    records the pin, or the HEAD that ``check_pin`` accepts for ``root`` (a bridge
-    branch descendant of the pin); ``check_pin`` is called here and its answer must
-    equal ``fresh``. Anything else, including a refused checkout, is no match.
+    records the HEAD that ``check_pin`` accepts for ``root``: the pin, or a bridge
+    branch descendant of it. A checkout that ``check_pin`` refuses is not a different
+    commit, so its ``PstError`` goes through and says what is wrong.
 
     AFTS: new
     """
-    if committed != PINNED_COMMIT:
-        return False
-    if fresh == PINNED_COMMIT:
-        return True
-    try:
-        return check_pin(root, git) == fresh
-    except PstError:
-        return False
+    return committed == PINNED_COMMIT and check_pin(root, git) == fresh
 
 
 def afts3_head() -> tuple[str, bool]:

@@ -270,8 +270,9 @@ def test_make_pst_parity_exports_without_rows_lacking_contracts(tmp_path):
 BRIDGE_HEAD = "f" * 40
 
 
-def _checkout_git(head: str, changed: list[str]):
-    """Fake git for a clean checkout at ``head`` descending from the pin."""
+def _checkout_git(head: str, changed: list[str], status: str = ""):
+    """Fake git for a checkout at ``head`` descending from the pin, clean unless
+    ``status`` (``git status --porcelain -z``) says otherwise."""
 
     def git(root, args):
         args = list(args)
@@ -282,15 +283,34 @@ def _checkout_git(head: str, changed: list[str]):
         if args[:2] == ["diff", "--name-status"]:
             return "".join(f"M\0{path}\0" for path in changed)
         if args == ["status", "--porcelain", "-z"]:
-            return ""
+            return status
         raise AssertionError(args)
 
     return git
 
 
 def test_same_pst_code_accepts_pin_for_pin(tmp_path):
-    git = _checkout_git(PIN, [])
+    asked = []
+
+    def git(root, args):
+        asked.append((root, args[0]))
+        return _checkout_git(PIN, [])(root, args)
+
     assert make_pst_parity.same_pysystemtrade_code(PIN, PIN, tmp_path, git)
+    assert asked == [(tmp_path, "rev-parse"), (tmp_path, "status")]
+
+
+@pytest.mark.parametrize("head", [PIN, BRIDGE_HEAD])
+def test_same_pst_code_reports_a_modified_tracked_file(tmp_path, head):
+    status = " M afts3_bridge/run_guarded.py\0"
+    git = _checkout_git(head, ["afts3_bridge/run_guarded.py"], status)
+    with pytest.raises(PstError, match="modified: afts3_bridge/run_guarded.py"):
+        make_pst_parity.same_pysystemtrade_code(PIN, head, tmp_path, git)
+
+
+def test_same_pst_code_reports_a_missing_checkout(tmp_path):
+    with pytest.raises(PstError, match="no pysystemtrade checkout"):
+        make_pst_parity.same_pysystemtrade_code(PIN, PIN, tmp_path / "none")
 
 
 def test_same_pst_code_accepts_bridge_descendant_of_pin(tmp_path):
@@ -298,9 +318,10 @@ def test_same_pst_code_accepts_bridge_descendant_of_pin(tmp_path):
     assert make_pst_parity.same_pysystemtrade_code(PIN, BRIDGE_HEAD, tmp_path, git)
 
 
-def test_same_pst_code_refuses_head_changing_a_file_outside_the_bridge(tmp_path):
+def test_same_pst_code_reports_a_head_changing_a_file_outside_the_bridge(tmp_path):
     git = _checkout_git(BRIDGE_HEAD, ["afts3_bridge/x.py", "sysquant/estimators.py"])
-    assert not make_pst_parity.same_pysystemtrade_code(PIN, BRIDGE_HEAD, tmp_path, git)
+    with pytest.raises(PstError, match="sysquant/estimators.py"):
+        make_pst_parity.same_pysystemtrade_code(PIN, BRIDGE_HEAD, tmp_path, git)
 
 
 def test_same_pst_code_refuses_fresh_commit_that_is_not_the_checkout_head(tmp_path):
@@ -326,11 +347,12 @@ def test_same_pst_code_accepts_the_fork_housekeeping_commit(tmp_path):
     assert make_pst_parity.same_pysystemtrade_code(PIN, BRIDGE_HEAD, tmp_path, git)
 
 
-def test_same_pst_code_refuses_a_modified_claude_md(tmp_path):
+def test_same_pst_code_reports_a_modified_claude_md(tmp_path):
     def git(root, args):
         args = list(args)
         if args[:2] == ["diff", "--name-status"]:
             return "M\0CLAUDE.md\0"
         return _checkout_git(BRIDGE_HEAD, [])(root, args)
 
-    assert not make_pst_parity.same_pysystemtrade_code(PIN, BRIDGE_HEAD, tmp_path, git)
+    with pytest.raises(PstError, match="CLAUDE.md"):
+        make_pst_parity.same_pysystemtrade_code(PIN, BRIDGE_HEAD, tmp_path, git)
