@@ -620,10 +620,11 @@ Brakes, in `.venv/bin/python -m sysproduction.interactive_controls` (Return exit
 - a manual instrument lock (`interactive_order_stack` → `3` → `33`) is **not** a brake: the
   handler clears every lock that has no position break (`checks.py:54-66`).
 
-Then create the orders. The bridge's guarded entry point runs three checks in this Python process
+Then create the orders. The bridge's guarded entry point runs four checks in this Python process
 and starts pysystemtrade's `update_strategy_orders` only if all pass: first the stamp zone (see
 "The stamp zone"; from the config alone), then the paper-account guard (step 1's check), then the
-**band-age check** (`afts3_bridge/band_age.py`):
+**band-age check** (`afts3_bridge/band_age.py`), then the **position check**
+(`afts3_bridge/position_integrity.py`):
 
 ```bash
 .venv/bin/python -m afts3_bridge.run_guarded update_strategy_orders
@@ -651,13 +652,46 @@ scheduled `run_strategy_order_generator` (Stage D) waits for its start time, 20:
 default, and trades the bands it finds then, so start it only after step 7 has written this
 session's bands, inside its start window.
 
+Why the position check: the order generator trades the difference between the band and the position
+pysystemtrade has recorded, and pysystemtrade can take a wrong record for a right one without an
+error. It reads a position file it cannot open (cut short by a crash or a full disk) as a position
+of **0**, so the orders would come on top of the position you hold (PST-019 in
+`docs/parity-log.md`), and it loses a fill stamped before the last recorded one, as in the hour a
+clock change repeats (PST-020). The check first opens every file of the `strategy_positions` and
+`contract_positions` folders of the Parquet store, traded or not: each must have a name
+pysystemtrade reads back, hold only the `position` column, and end in a whole number of contracts
+on its latest date, which must not be after the time now (both in the Mac's local zone). A closed
+instrument or a rolled contract ends in 0, which is normal. Then, for each instrument, the sum of the
+strategy positions must equal the sum of the contract positions. It runs on a `dataBlob` of its own
+(it also opens MongoDB, for pysystemtrade's roll states, which it does not read), closed before the
+process starts, and changes no position file. It runs when the process starts, as the band-age check
+does: a file damaged after the scheduled `run_strategy_order_generator` (Stage D) was started is not
+seen.
+
+**What it does not see: a fill missing from both records.** The check compares pysystemtrade's two
+records with each other, not with the Gateway. A fill of a contract whose own last stamp is later
+raises in the contract's record, which is updated first, and ends the stack handler (the critical
+`Adding a position which is older than the last position!`, then a traceback) before the strategy's
+record is tried. Neither record has the fill, they agree, and once the clock is past that stamp this
+check passes. Only the Gateway's positions show it: step 10's `Break for …: locking instrument`,
+after which the instrument is not traded, or step 12's reconcile report. So if the stack handler
+ended on that critical, compare with the Gateway before you run this step, whatever the check says
+(step 12's report). **If they differ, do not run this step: ask.** And do not start the handler again
+until the Mac's clock has passed that last stamp: a start before that loses the fill for good
+(PST-020; step 10, "On failure").
+
 **Pass:** the line `PASS: the local time zone matches price_stamp_timezone <your zone>, the Gateway
-session is on paper accounts only and no AFTS3 band is older than its session's cutoff; starting
-update_strategy_orders`, then pysystemtrade's prompt; once the process returns, exit status 0.
+session is on paper accounts only, no AFTS3 band is older than its session's cutoff, every position
+file can be read and strategy and contract positions agree; starting update_strategy_orders`, then
+pysystemtrade's prompt; once the process returns, exit status 0. Before the first fill the line says
+`no AFTS3 band is older than its session's cutoff and there is no position file yet (first cycle)`
+instead. pysystemtrade keeps a file for every position it ever recorded, so once anything has been
+filled that text means the position folders are lost: give no answer at the prompt (Control-C: no
+order has been created yet), and do as "On a refused position check" below says.
 **Fail (stamp zone):** a line `FAIL: Stamp-zone check refused: …`, exit status 1, nothing started,
-no IB connection opened: see "The stamp zone". The guard and the band-age check do not run.
+no IB connection opened: see "The stamp zone". The other checks do not run.
 **Fail (guard):** a line `FAIL: ...` with one of step 1's reasons, exit status 1, nothing started
-and no order created: stop the cycle, as in step 1. The band-age check does not run.
+and no order created: stop the cycle, as in step 1. The band-age and position checks do not run.
 **Fail (band age):** a line `FAIL: Band-age check refused: <strategy>: <one entry per instrument
 with a problem> (the cutoff of session <date> at 17:00 America/New_York is <date time> in the
 stamp zone machine-local (+08, UTC+0800)). …`, exit status 1, nothing started and no order created;
@@ -669,8 +703,56 @@ refused, so the last bands are Monday's, written at 06:31 on Tuesday, Mac time:
 FAIL: Band-age check refused: afts3_trend_carry: GAS_US band dated 2026-12-08 06:31:02.114000, before the cutoff; SP500_micro band dated 2026-12-08 06:31:02.114000, before the cutoff; US10 band dated 2026-12-08 06:31:02.114000, before the cutoff (the cutoff of session 2026-12-08 at 17:00 America/New_York is 2026-12-09 06:00:00 in the stamp zone machine-local (+08, UTC+0800)). The order generator trades each instrument's last band however old: …
 ```
 
+**Fail (positions):** a line `FAIL: Position check refused: …`, exit status 1, nothing started and
+no order created; also logged as critical. For example, when the strategy's US10 file was cut
+short, and when a fill reached only the contract record:
+
+```
+FAIL: Position check refused: afts3_trend_carry US10 in strategy_positions could not be read (ArrowInvalid: …). The order generator trades from the recorded positions, and pysystemtrade reads a damaged position file as 0. Run no further step of the cycle. If run_stack_handler is running, set it to Pause, not STOP: …
+FAIL: Position check refused: strategy and contract positions disagree: US10 (strategies 1, contracts 4). The order generator trades from the recorded positions, …
+```
+
+**On a refused position check, go no further with the cycle.** No order was created. This never
+means the process-control status STOP: on a running stack handler, STOP makes it worse (point 1).
+
+1. **If the stack handler is running, set it to Pause, never to STOP.** (Is it running? Look at its
+   terminal, and at `interactive_controls` → `4` → `40`, which also shows a handler that died as
+   running.) On STOP the handler runs its end-of-day clean-up, which records the fills that are
+   waiting: it replaces a damaged position file by a readable one that holds only the new fill, and
+   while the clock is behind the last row it loses the fill from both records, so that this check
+   passes later on a wrong position. Set it with `interactive_controls` → `4` → `41` → `run_stack_handler` → `4` (Pause), then wait for the line
+   `Paused running methods:because process status is PAUSE` in the handler's terminal: a method that
+   is already running finishes first (up to ten minutes per order). Orders already at IB stay working
+   and may fill; pysystemtrade records those fills when you set Go again. If the reason is a last row
+   `after the time now`, do what its row in the table below says. For any other reason run this step
+   again now, as the check may only have met a half-written state (the handler writes the contract's
+   record just before the strategy's, and writes each file in place):
+   - **it passes:** it was a half-written state. The new orders are now on the stack, and Go sends
+     them in its first pass, so do "Check before step 10" below first, and only then set Go (`1`);
+   - **it refuses again:** leave the handler on Pause and go on with point 2.
+2. Run no further step, step 10 above all: no order is sent until the records are right. (The
+   report in point 4 only reads.)
+3. Keep the file. Never edit, move or delete a position file to make the check pass: without the
+   file pysystemtrade reads 0, which is the error the check is there to stop, and the next recorded
+   fill would replace the file and its whole history.
+4. Compare with the Gateway: read the positions of the named instruments in the Gateway or TWS, and
+   pysystemtrade's recorded contract positions beside them in the reconcile report of step 12
+   (a file it cannot open shows there as no position).
+5. Ask, with the `FAIL:` line, the name of the file and the Gateway's positions (never an account
+   id). There is no override.
+
+**A paused handler still runs the clean-up at its stop time** (`19:45` by default,
+`interactive_controls` → `4` → `45`), and on a STOP. If the question is still open shortly before
+then, end the paused handler with Control-C in its terminal: that skips the clean-up, so the records
+stay as they are. This is the one case for Control-C on the handler (step 11). Orders working at IB stay working:
+cancel in the Gateway those you do not want. The process stays marked as running, on Pause: before
+its next start, `4` → `43` (Mark process as close), then Go (step 10, item 2). Ask before that start
+if a fill was still waiting.
+
 `--help`, a mistyped option or a mistyped process name also exit 1 and start nothing. Never start
-`sysproduction.update_strategy_orders` directly: it has neither check.
+`sysproduction.update_strategy_orders` directly: it has none of these checks.
+
+The reasons of the band-age check:
 
 | Reason contains | Do |
 |---|---|
@@ -682,6 +764,21 @@ FAIL: Band-age check refused: afts3_trend_carry: GAS_US band dated 2026-12-08 06
 | `<strategy>: object '…' does not resolve …, so the check cannot tell whether it writes AFTS3 bands` (also `its run_systems entry has no object`, `is not a mapping`) | The strategy's `run_systems` `object` is mistyped (name or module) or missing, so step 7 cannot run it and wrote no band: correct the object in the private control config (for the AFTS3 strategy, `afts3_bridge.run_system_afts3.runSystemAFTS3`), run step 7, then this step. |
 | `in run_strategy_order_generator but not in run_systems` | The order generator trades a strategy that no `run_systems` entry writes bands for: add its entry, or take the strategy out of `run_strategy_order_generator`. |
 | `could not read the strategies` / `could not set up pysystemtrade's data for the band-age check` | The control config or MongoDB could not be read (the reason names the error): fix it and run this step again. |
+
+The reasons of the position check (`<key>` is the file's name without `.parquet`: the strategy and
+the instrument in `strategy_positions`, the instrument and the contract in `contract_positions`).
+First do "On a refused position check" above, whatever the reason; the table adds what is special to
+each:
+
+| Reason contains | Meaning, and what else to do |
+|---|---|
+| `<key> in <folder> could not be read` | The file is damaged, or cannot be opened (the reason names the error). |
+| `<key> in <folder> has no rows` / `has the columns …` / `has a last row not dated after all the others` / `ends in …, not a whole number of contracts` | The file opens but holds something pysystemtrade does not write, and would read as a wrong position. |
+| `<key> in <folder> has a last row dated <time>, after the time now <time> in the stamp zone` | Until the Mac's local time has passed `<time>`, pysystemtrade cannot record a fill: each one is lost, from both records when it is the same contract. The position itself may be right. **Minutes or hours ahead** (the hour a clock change repeats, or a clock set back): wait until the local time has passed `<time>`. Until then do not start step 10, and leave a running handler on Pause, not on Go and never on STOP. Then, if a handler is on Pause, set Go for two minutes, so that it records the fills that waited (a `Break for …` in its first pass is expected then), and set Pause again. Compare with the Gateway's positions. If they agree, run this step again; if they differ, ask. If the handler's stop time comes before `<time>`, end it with Control-C first (above). **Further ahead**: the Mac's clock or zone is wrong now, or was when the row was written: check both (and `TZ`), keep the file and ask. |
+| `<key> in <folder> has a last row dated in a time zone (<zone>)` | pysystemtrade never writes such a date: another tool wrote the file. No fill can be recorded after it, at any time, so nothing may be filled. Keep the file and ask. |
+| `<key> in <folder> is not a name pysystemtrade reads back as this file` | The file was renamed or copied into the folder (a name with a dot in it, or a contract without its day digits), so pysystemtrade does not see its position. |
+| `strategy and contract positions disagree: <code> (strategies N, contracts M)` | A fill was recorded on one side only, a file is missing, or a roll traded leg by leg has only one of its legs filled. **A roll still under way:** the handler was running, the contract order stack (`interactive_order_stack` → `0` → `2`) still shows the second leg unfilled, and the recorded contract positions agree with the Gateway's. Then nothing is lost: set Go, let that leg fill, set Pause and run this step again. **A roll left half done:** after the handler's end-of-day clean-up pysystemtrade does not create the second leg again, as there is no position left in the old contract (`roll_orders.py:34-40, 94-98`), so the refusal stays until the position has been corrected by hand. Do not start step 10 to finish it: ask. |
+| `could not check the positions` / `the check failed` / `could not set up pysystemtrade's data for the position check` | The store could not be read at all (the reason names the error): when the cause is plain (a folder without read permission, no `parquet_store` in the private config), correct it and run this step again; otherwise ask. |
 
 After the PASS line comes the same prompt as step 7 (`Which strategy?`, `0: afts3_trend_carry`,
 `1: ALL`, `Your choice? <RETURN for ALL>`): type `0`. The order generator
@@ -749,7 +846,9 @@ immediately before it:
    a guard refusal leaves STOP too: if the last day ended on a guard refusal (step 10, "A guard
    refusal while it runs"), follow step 11's "After a guard refusal" before setting Go. In
    `interactive_controls`: `4` → `40` (View process controls and status): if `run_stack_handler` is
-   not on Go, `4` → `41` (Change status of process control) → `run_stack_handler` → `1` (Go);
+   not on Go, `4` → `41` (Change status of process control) → `run_stack_handler` → `1` (Go). If you
+   set it to Pause yourself because step 9's position check refused, finish "On a refused position
+   check" first: Go sends the orders on the stack and records the waiting fills;
 3. check the window. The process runs only between its start and stop times in the Mac's local
    time, by default `00:01` and `19:45` (`syscontrol/control_config.yaml:3,15`). Started before
    `00:01` it waits; started **after `19:45` it returns at once** (`syscontrol/run_process.py:98-101,
@@ -854,7 +953,27 @@ and end and shows the status Go, though nothing ran; stop it as in step 11. Eith
   running.
 - an order stuck or rejected at IB: leave it to the handler's end-of-day clean-up (below) or
   cancel it in the Gateway, then reconcile (step 12). Never edit the database by hand.
-- anything you do not understand: STOP it (step 11).
+- `Adding a position which is older than the last position!` (critical): a fill was stamped before
+  the last one recorded, because the clock repeated an hour or was set back, and pysystemtrade did
+  not record it (PST-020). Never set STOP now: its clean-up would lose the waiting fills too.
+  - **The handler ended with a traceback:** neither record has the fill. Do not start it again until
+    the Mac's clock has passed the last recorded stamp (a clock change: until the repeated hour is
+    over; a clock set back: make sure it is right now, then wait). A start before that loses the fill
+    for good. Its process is still marked as running (`already running`, above), and orders at IB stay
+    working.
+  - **The handler goes on**, with a second critical `Error Adding a position … when updating position
+    for <strategy> <code> with N`: only the strategy's record lacks the fill. Set Pause (step 11)
+    until the clock has passed that stamp; if the handler's stop time comes first, do as step 9 says
+    for a paused handler.
+
+  While the clock is behind that stamp, step 9's position check refuses and names it (`a last row
+  dated <time>, after the time now`).
+
+  Either way compare the positions with the Gateway's (step 12's report) before you go on. If they
+  differ, do not run step 9 and do not start or resume the handler: ask. If they agree, step 9's
+  position check still has to pass: it sees a fill that only the strategy's record lacks.
+- anything you do not understand: STOP it (step 11), unless the recorded positions are in doubt (a
+  refused position check, the critical above): then Pause, as the clean-up on STOP writes them.
 
 ## Step 11: stopping the stack handler (owner)
 
@@ -863,11 +982,12 @@ Stop it from process control, not with Control-C:
 - `.venv/bin/python -m sysproduction.interactive_controls` → `4` → `41` (Change status of process
   control) → choose `run_stack_handler` → `3` ("Stop (and don't run if not started)").
 - Or `4` (Pause) to keep the process alive but run no methods, which holds orders as they are
-  until the process ends. The guard does not run while paused either. At the stop time (or on a
-  later STOP) pysystemtrade still runs `safe_stack_removal` (below), as it does not check PAUSE
-  then; the bridge runs the guard on the handler's connection right before it, and the clean-up
-  runs only if the guard passes. A paused handler cannot be started again: the next start is
-  refused until the status is Go (step 10, item 2).
+  until the process ends. **Use Pause, not STOP, while the recorded positions are in doubt** (step 9,
+  "On a refused position check"): the clean-up on STOP processes fills into them. The guard does not
+  run while paused either. At the stop time (or on a later STOP) pysystemtrade still runs
+  `safe_stack_removal` (below), as it does not check PAUSE then; the bridge runs the guard on the
+  handler's connection right before it, and the clean-up runs only if the guard passes. A paused
+  handler cannot be started again: the next start is refused until the status is Go (step 10, item 2).
 
 On STOP the handler finishes its loop and runs `safe_stack_removal` on exit, after a guard run on
 its connection: it cancels unfilled broker orders, processes fills and completions and clears the
@@ -877,7 +997,9 @@ broker orders stay working at IB. Wait for `Process control run_stack_handler ma
 the process to exit. **STOP stays set after the process has ended: before
 the next cycle's step 10, set it back to Go** (step 10, item 2). Control-C instead skips
 `safe_stack_removal`: broker orders **stay working at IB** (cancel them in the Gateway), orders
-stay on the stack, and the process stays marked running (see the `already running` fix above).
+stay on the stack, and the process stays marked running (see the `already running` fix above). The
+one case where you want that: a paused handler whose stop time comes while the recorded positions are
+still in doubt (step 9).
 Unfilled orders at the end of a clean day are cancelled by that clean-up: they are not carried over.
 
 ### After a guard refusal (owner)

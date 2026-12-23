@@ -48,7 +48,11 @@ amended in the final fix wave after the whole-change review of Tasks 23a–28 (R
 unguarded menus and `interactive_manual_check_historical_prices` among the unguarded stamp writers;
 §6.6 step 5 states that pysystemtrade stores `datetime.fromtimestamp` stamps, with the residual of
 a zone whose standard offset changes; §13 C9 names the band-age check, the stamp zone and the
-handler's repeated guard.
+handler's repeated guard;
+amended 2026-12-20 (owner request, plan Task 30): §6.7 and §13 C9, the guarded entry point refuses
+to start `update_strategy_orders` or `run_strategy_order_generator` while a recorded position file is
+damaged, or ends in a row after which the next fill could not be recorded, or while the strategy and
+contract positions disagree (the position check, after the band-age check and before the process).
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
@@ -687,10 +691,11 @@ empty or not a known zone, when the config cannot be read, or when its UTC offse
 process's local zone at the time now or at 00:00 UTC of any day 400 days either side (Ruling 87):
 `FAIL: Stamp-zone check refused: …`, logged as critical,
 exit 1, nothing started and no guard connection opened. So the order is stamp zone → paper-account
-guard → band age (the two order-generating processes) → process, and the PASS line names the zone
-(`PASS: the local time zone matches price_stamp_timezone <zone> and the Gateway session is on paper
-accounts only; starting <process>`). The price update runs the paper-account guard too (not the
-band age): while `PAPER_ACCOUNT_PREFIXES` is empty the guarded price update refuses, like every
+guard → band age, then positions (the two order-generating processes) → process, and the PASS line
+names the zone (`PASS: the local time zone matches price_stamp_timezone <zone> and the Gateway
+session is on paper accounts only; starting <process>`; for the two order-generating processes it
+names their two checks too). The price update runs the paper-account guard too (not the band age or
+the positions): while `PAPER_ACCOUNT_PREFIXES` is empty the guarded price update refuses, like every
 order process, until the owner confirms the rule. Residuals: the zone is checked once, at the start;
 a local zone that differs from `price_stamp_timezone` only for hours around a daylight-saving
 change, between the midnights checked, passes (the hook's check at the last stamps tests the
@@ -738,6 +743,64 @@ override: after a missed cycle, the one-run
 hook write pass this check. The check reads the configuration pysystemtrade reads; an unparseable
 private control config is read by pysystemtrade as absent, which lists no strategy for either
 process, so nothing is checked and the order generator has nothing to trade.
+
+**Positions** (added 2026-12-20, plan Task 30). The order generator trades the difference between a
+band and the recorded strategy position, and pysystemtrade can take a wrong position for a right one
+without an error: it reads a position file it cannot open as a position of 0 (PST-019), and it loses
+a fill stamped before the last recorded one, from one record or from both (PST-020). So for
+`update_strategy_orders` and `run_strategy_order_generator`, after the band-age check passes and
+before the process is resolved, the guarded entry point runs the position check
+(`afts3_bridge/position_integrity.py`) on a `dataBlob` of its own, closed before the process starts.
+It makes two checks, in this order:
+
+1. Every file of the `strategy_positions` and `contract_positions` collections, its instrument
+   traded or not, read without the classes that turn an error into 0. It must have a name
+   pysystemtrade reads back as that file (it lists a file under its name up to the first dot, and
+   makes the name again from the strategy and instrument, or the contract), open, hold only the
+   column `position`, have at least one row, and end in a row dated after all the others whose value
+   is a whole number of contracts (not NaN, an infinity, a bool, text or a fraction). That row's date
+   must have no time zone and not be after the time now, read in the stamp zone with the hook's clock
+   as the band-age check reads it: pysystemtrade records a fill only with a naive local stamp later
+   than the last one, so until then every fill would be lost. The rows above the last are not judged,
+   as the order generator does not read them. A last row of 0 (a closed instrument, a rolled
+   contract) passes.
+2. Only when every file is good, as the sums count a damaged file as 0: pysystemtrade's own
+   comparison (`diagPositions.get_list_of_breaks_between_contract_and_strategy_positions`) finds no
+   instrument whose strategy positions and contract positions have different sums.
+
+Anything else refuses, an error while checking included: `FAIL: Position check refused: …` naming
+each file by its key and folder, or each instrument with both sums, logged as critical, exit 1,
+nothing started. The reason says what to do: run no further step of the cycle, set a running stack
+handler to Pause and not to STOP, keep every position file as it is, compare the positions with the
+Gateway's, and ask (runbook step 9). Pause, because on STOP, and at its stop time, pysystemtrade's
+handler runs `safe_stack_removal`, which processes the waiting fills into the records
+(`sysexecution/stack_handler/stack_handler.py:23-47`). Measured with pysystemtrade's own code, on a
+position of 1 with a fill of 3 waiting: with the last row after the time now the clean-up raises, both
+records stay at 1 and the check passes after the hour, while Pause and then Go after that time records
+4 in both; with the strategy file damaged the clean-up replaces it by a readable file that holds only
+3. There is no override. No position file at
+all passes, as on the first cycle, and the PASS line then says `there is no position file yet (first
+cycle)`, so that lost position folders do not read like a good check.
+
+Residuals:
+
+- The check compares pysystemtrade's two records with each other, not with the Gateway, so **an error
+  both records share passes**. The ordinary lost fill is one (PST-020): a fill of a contract whose
+  own last stamp is later raises in the contract's record, which is updated first, and ends the stack
+  handler before the strategy's record is tried, so neither has the fill. The check refuses while the
+  clock is behind that stamp and passes after it. Such a fill shows only against the Gateway: in the
+  stack handler's `Break for …`, which locks the instrument (runbook step 10), or in the reconcile
+  report (step 12). Two errors that cancel in one sum pass too.
+- It guards the launch, not the trade, as the band-age check does: a file damaged after
+  `run_strategy_order_generator` was started is not seen (a check at trade time is a Stage D item).
+- A roll traded leg by leg disagrees after its first leg. If the second leg is not filled before the
+  stack handler's end-of-day clean-up, pysystemtrade does not create it again
+  (`sysexecution/stack_handler/roll_orders.py:34-40, 94-98`), and the refusal stays until the
+  position is corrected by hand.
+- A stack handler that is still running can cause a refusal that is gone a moment later: it writes
+  the contract's record just before the strategy's, and writes the files in place. The runbook sets
+  it to Pause and runs the step again.
+- The stack handler, whose rolls read the contract positions, is not checked.
 
 ### 6.8 Daily cycle and reconciliation (FR-I13)
 
@@ -837,7 +900,7 @@ v3.0 unchanged (NFR-I10); docs and the map updated; its notebooks executing; a p
 | C6 | **macOS.** pysystemtrade's scripts and crontab assume Linux. | Stage C runs the one-shot `update_*` scripts by hand; scheduling (launchd or cron) is Stage D. |
 | C7 | **Dynamic optimisation (ch25) cannot run in this slice.** It needs actual broker positions as an input. | Refused by `latest_targets`; a later intent can pass current positions to AFTS3. |
 | C8 | **Capital.** pysystemtrade's strategy capital comes from the paper account's value and strategy weights, not from the AFTS3 config. | The hook passes it with `--capital`; the config's `capital` is a placeholder for production. |
-| C9 | **Orders reach IB.** Even on paper, a wrong position is a real order. | Guard (§6.7), with the guarded entry point's stamp-zone check before it and band-age check after it, and the guard repeated inside the stack handler (§6.7, amended in Tasks 25–27); the hook's checks of the targets file against the store (§6.6), which catch a store that changed under the file but not one stale everywhere; the hook's freshness check against the wall clock (§6.6 step 5): each instrument's last raw adjusted-price stamp against the date the expected session's cutoff carries in the machine's zone, which refuses a store stale everywhere after the cutoff, with the limits §6.6 step 5 states (amended 2026-12-07, plan Task 18, and in fix round 1, Ruling 70; limits amended in the fix wave, Ruling 72); the runbook's freshness check, the same rule against the New York session the owner types, the earlier check before capital and systems (amended in Stage C); first cycles supervised; reconciliation every day. |
+| C9 | **Orders reach IB.** Even on paper, a wrong position is a real order. | Guard (§6.7), with the guarded entry point's stamp-zone check before it and band-age check after it, and the guard repeated inside the stack handler (§6.7, amended in Tasks 25–27); the position check after the band age, which refuses orders from a damaged position file or from strategy and contract positions that disagree, but does not see a fill missing from both records (§6.7, PST-020, Task 30); the hook's checks of the targets file against the store (§6.6), which catch a store that changed under the file but not one stale everywhere; the hook's freshness check against the wall clock (§6.6 step 5): each instrument's last raw adjusted-price stamp against the date the expected session's cutoff carries in the machine's zone, which refuses a store stale everywhere after the cutoff, with the limits §6.6 step 5 states (amended 2026-12-07, plan Task 18, and in fix round 1, Ruling 70; limits amended in the fix wave, Ruling 72); the runbook's freshness check, the same rule against the New York session the owner types, the earlier check before capital and systems (amended in Stage C); first cycles supervised; reconciliation every day. |
 | C10 | **Natural gas is a large contract** (NG, 10 000 MMBtu). | Fine with a paper account's capital; for real money it would be replaced by a smaller contract. Owner may swap it. |
 | C11 | **pysystemtrade's configuration files** (instrument, roll and spread-cost config) come from its repository. | Treated as configuration, not market data, so allowed under D6. Confirm. |
 
