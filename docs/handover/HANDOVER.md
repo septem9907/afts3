@@ -13,7 +13,7 @@ Date: 2026-12-24. Owner: septem9907. This is the only handover: it replaces the 
 - **IB is parked.** The owner's account is not ready. The IB settings are placeholders that refuse
   everything. When the account is ready: [`ib-setup.md`](../runbooks/ib-setup.md).
 - **There is one working branch, `feature/enhancements-20261224`.** It holds both earlier branches.
-- **Work that does not need IB can go on now:** section 3.
+- **What does not need IB** is in section 3: mostly decisions of the owner.
 
 ## 2. Where things stand
 
@@ -35,13 +35,15 @@ clean and does not change under it.
 
 | Work | Where it is described | Note |
 |---|---|---|
-| Record the pysystemtrade environment, and write a runbook for moving the pin | Task 12 of the [enhancement plan](../plan/afts3-enhancement/plan-20261220.md) | Ready to start |
-| Correct the time-zone text and the band-check text in the runbook, the spec, notebooks 10.3 and 10.4 and the glossary | Task 13, steps 2 and 3 | Ready to start. It waited only because the documents lived on two branches |
 | Merge into `develop` | Section 6, decision 1 | The owner decides when |
 | Open questions about results | Section 6 | The owner decides, most of them with the book at hand |
 
-Ask the owner before you start a phase. Tasks 15 to 18 (safety work in the fork) wait for the first IB runs, and Tasks
-19 and 20 (more instruments) wait for an intent of their own.
+**No agent task is open.** Phases 1 and 2 of the [enhancement plan](../plan/afts3-enhancement/plan-20261220.md) (Tasks 1 to 14)
+are done. Tasks 15 to 18 (safety work in the fork) wait for the first IB runs, and Tasks 19 and 20 (more instruments)
+wait for an intent of their own. Ask the owner before you start a phase.
+
+A newer pysystemtrade is a job of its own: [`pst-move-pin.md`](../runbooks/pst-move-pin.md). On 2026-12-24 there was
+nothing to move.
 
 ## 4. Parked: Interactive Brokers
 
@@ -167,12 +169,12 @@ None of these blocks steps 1 to 6. Tasks 15 to 18 of the enhancement plan cover 
 
 | Check | Expected |
 |---|---|
-| `uv run pytest -q` | 1594 passed, 40 skipped |
+| `uv run pytest -q` | 1612 passed, 41 skipped |
 | `uv run pytest -m regression -q` and `-m parity -q` | 55 and 170 passed |
-| `uv run mypy` | no issues in 34 source files |
+| `uv run mypy` | no issues in 35 source files |
 | `uv run pytest --nbmake book book/solutions` | 101 passed, in 6 to 10 minutes |
-| `AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q` | 39 passed |
-| `uv run afts3 pst check` | `pinned: yes` |
+| `AFTS3_PST_ROOT=../pysystemtrade uv run pytest -m pysystemtrade -q` | 40 passed |
+| `uv run afts3 pst check` | `pinned: yes` and `environment: as tested` |
 | In `../pysystemtrade`: `.venv/bin/python -m pytest afts3_bridge/tests -q` | 621 passed |
 | In `../pysystemtrade`: `.venv/bin/python -m pytest -q` | 103 passed, 40 skipped, 3 xfailed |
 
@@ -215,10 +217,11 @@ CI runs lint and the tests on every push, on Python 3.12 and 3.13. The book runs
 
 Reviewed and safe to leave. The letters are those of the old ledger, which the plans cite.
 
-- **Bridge (fork):** (bg) an exception inside `data.log.critical` ends the guard as a crash, not as a pass; (br) the hook
+- **Bridge (fork):** four comments still say that a launchd or cron job runs in UTC, while it takes the Mac's zone
+  (`examples/private_config.yaml.example`, two test files, `AFTS3-PATCHES.md`); (bg) an exception inside `data.log.critical` ends the guard as a crash, not as a pass; (br) the hook
   compares neither `strategy_config` nor `pysystemtrade_commit`; (cl) `run_guarded.py` imports a private helper;
   (dg) the stamp check puts its detail after the advice.
-- **Documents and book:** (da), (di), (dm) and (dn) are Task 13; (cr) one runbook row quotes "business days" where the hook
+- **Documents and book:** (cr) one runbook row quotes "business days" where the hook
   prints "day"; 10.3 does not explain the `recorded` column of the reconcile report; 06.1 names dates in its prose.
 - **Tests:** (bk) seven parity tolerances are wider than the data needs; (bi) one mutant in `latest_targets` survives,
   equivalent on every engine input; the bug-log guard checks function names, not parameters or skips.

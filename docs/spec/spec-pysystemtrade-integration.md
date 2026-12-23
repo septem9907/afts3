@@ -52,7 +52,10 @@ handler's repeated guard;
 amended 2026-12-20 (owner request, plan Task 30): §6.7 and §13 C9, the guarded entry point refuses
 to start `update_strategy_orders` or `run_strategy_order_generator` while a recorded position file is
 damaged, or ends in a row after which the next fill could not be recorded, or while the strategy and
-contract positions disagree (the position check, after the band-age check and before the process).
+contract positions disagree (the position check, after the band-age check and before the process);
+amended 2026-12-24 (enhancement plan, Tasks 12 and 13): FR-I04 and §4.4, `afts3 pst check` compares
+the main packages with a recorded environment; §6.6 step 5, the zone of a scheduled job without `TZ`;
+§6.7, the repeated hour among the reasons for a band after the time now.
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
@@ -108,7 +111,7 @@ D10); `dynamic_optimisation` strategies in production (§6.4); DuckDB, polars, c
 | FR-I01 | Export AFTS3 local data for chosen instruments in pysystemtrade's CSV layout: adjusted prices, multiple prices, spot FX, and instrument and spread-cost config rows (§4.1). | A | I§2.1 |
 | FR-I02 | Read pysystemtrade's local Parquet store through `MarketDataRepository` (`PstParquetRepository`), with the mappings of §4.2. | A | I§2.1 |
 | FR-I03 | Round trip: AFTS3 data → written into a scratch pysystemtrade store by pysystemtrade's own code → read back by AFTS3 → equal to the original after the documented normalisation (§4.3). | A | I§2.1 |
-| FR-I04 | `afts3 pst check`: report the sibling checkout's location, its commit against the pinned commit, and whether its environment imports pysystemtrade. | A | C5 |
+| FR-I04 | `afts3 pst check`: report the sibling checkout's location, its commit against the pinned commit, whether its environment imports pysystemtrade, and whether its main packages have the recorded versions (a difference is a warning; amended 2026-12-24). | A | C5 |
 | FR-I05 | Parity harness: a tool runs a parity case in pysystemtrade (subprocess, its environment) on exported AFTS3 data and stores its stage outputs as fixtures (§5.3). | B | I§2.2 |
 | FR-I06 | Parity tests compare AFTS3's stage outputs with the fixtures; every tolerance or skip cites a parity-log ID (§5.4). | B | I§2.2 |
 | FR-I07 | Parity log `docs/parity-log.md` with a guard test, in the format of §5.5. | B | I§2.2 |
@@ -313,6 +316,8 @@ checkout needed; the existing hourly test skips because `available("hourly")` is
 - Location: `AFTS3_PST_ROOT`, default `../pysystemtrade` relative to the AFTS3 checkout (D5).
 - Environment (owner action, once): `uv venv --python 3.12` and
   `uv pip install -e ".[parquet,dev]"` inside the checkout (no lock file is written into the fork).
+  The versions in which the bridge tests passed are recorded in AFTS3, `tools/pst/environment-tested.txt`;
+  `afts3 pst check` compares pandas, numpy, pyarrow, `ib_async` and pymongo with them (amended 2026-12-24).
 - `afts3.integrations.pysystemtrade.PINNED_COMMIT` holds the commit AFTS3 was verified against;
   `runner.py` compares it with `git -C <root> rev-parse HEAD` before every driver call. HEAD may be
   the pin, or a descendant of it whose `git diff --name-status --no-renames -z <pin> HEAD` lists only paths under
@@ -324,7 +329,7 @@ checkout needed; the existing hourly test skips because `available("hourly")` is
   with a staged or unstaged change, a deletion included (`git status --porcelain`): pysystemtrade's
   defaults, system configs and `csvconfig` files change parity runs and production. The owner's
   other uncommitted files (untracked files of any kind included) are accepted. Moving the pin is a
-  commit in AFTS3 after the parity tests pass (I§5.5).
+  commit in AFTS3 after the parity tests pass (I§5.5); the steps are in `docs/runbooks/pst-move-pin.md`.
 - Drivers run as `<root>/.venv/bin/python <afts3>/tools/pst/<driver>.py <args>`; arguments and
   results are files and exit codes.
 
@@ -528,7 +533,9 @@ process_configuration_methods:
 
    **One stamp zone** (amended in Task 26). pysystemtrade stamps IB's hourly bars in the local
    zone of the process that writes them, so a price update and a hook run in different zones (a
-   launchd or cron job in UTC, a shell with another `TZ`, travel) date the same bar differently.
+   shell or a job whose `TZ` names another zone or is empty, which means UTC, or a Mac that has
+   travelled) date the same bar differently. A launchd or cron job without `TZ` takes the Mac's
+   zone, not UTC (corrected 2026-12-24; measured on the MongoDB service, which launchd starts).
    With the hook west of the price update, the expected stamp date is earlier than the dates the
    bars carry, and a store one session stale passes silently; east of it, a fresh store is refused
    (loud). So the private config's `price_stamp_timezone` (an IANA name such as `Asia/Singapore`,
@@ -724,7 +731,8 @@ writes it) is at or after the cutoff of the expected session and not after the t
 session of the hook's freshness check (§6.6 step 5; the entry's `price_date_timezone` and
 `price_date_cutoff`, the hook's or the subclass's defaults), both read in the stamp zone
 (`run_system_afts3.stamp_zone`, the one definition the hook uses too). A band before the cutoff,
-a band after the time now (a clock set back or a stamp zone moved west), an instrument without a
+a band after the time now (a clock set back, a stamp zone moved west, or the hour a clock change
+repeats), an instrument without a
 band, a band that is not buffered or has no usable date, an entry or AFTS3 config that cannot be
 read, a `run_systems` object that does not resolve to a class (a mistyped name or module:
 `run_systems` cannot run it, so it writes no band, and the check cannot tell whether it is an

@@ -139,7 +139,7 @@ pysystemtrade stamps IB's hourly bars in the local time zone of **the process th
 (it converts IB's time to local time and strips the zone), and the hook and the band-age check read
 the stamps and the band dates in their own process's zone. Two processes in different zones date
 the same bar differently: with the hook west of the price update (the price update on Singapore
-time and the hook in a launchd or cron job on UTC, or after travel), a store one session stale
+time and the hook in a shell or a job whose `TZ` is UTC, or after travel), a store one session stale
 passes the freshness check silently. So every pysystemtrade process of the cycle runs in one zone,
 the one `price_stamp_timezone` in `private_config.yaml` names.
 
@@ -149,7 +149,8 @@ the one `price_stamp_timezone` in `private_config.yaml` names.
 - **Every shell** of the cycle: `echo "TZ=[${TZ-unset}]"` prints `TZ=[unset]` (`TZ` not set: the
   process takes the Mac's zone) or `TZ=[<that name>]`. `TZ=[]` means `TZ` is set but empty, which
   is UTC: wrong (`unset TZ`, or set the name). A scheduled job (Stage D: launchd, cron) does not get
-  your login shell's settings: give it `TZ=<that name>` explicitly.
+  your login shell's settings. Without `TZ` it takes the Mac's zone, not UTC, and so follows the Mac
+  when you travel: give it `TZ=<that name>` explicitly.
 - **Who checks.** The guarded entry point (steps 3, 9 and 10) checks it first, from the config
   alone, before the paper-account guard opens an IB connection. The hook (step 7) checks it before
   AFTS3 runs, and again at each instrument's last adjusted-price stamp. Both compare the UTC
@@ -761,7 +762,7 @@ The reasons of the band-age check:
 | Reason contains | Do |
 |---|---|
 | `<code> band dated <time>, before the cutoff` | Step 7 wrote no band for this session: it was refused, not run, or run before the cutoff. Read step 7's output (its critical), fix the cause, run step 7 after the cutoff, then this step again. After a missed cycle whose step 7 was refused for stale prices, the one-run override `max_price_age_business_days: 1` (step 7) is for the prices only: it lets step 7 write this session's bands, which then pass here; set it back to `0` after that run. The band age has no override, and a band is never edited. |
-| `<code> band dated <time>, after the time now <time> in the stamp zone` | The Mac's clock was set back, or its time zone moved west, since step 7 wrote the band: the band's date cannot be trusted. Check the clock and the zone (the Mac's and `TZ`), then run step 7 and this step again. |
+| `<code> band dated <time>, after the time now <time> in the stamp zone` | The Mac's clock was set back, or its time zone moved west, since step 7 wrote the band: the band's date cannot be trusted. Check the clock and the zone (the Mac's and `TZ`), then run step 7 and this step again. **In a zone with daylight saving** (New York or London, not Singapore) the hour that the autumn clock change repeats looks the same: a band written in its first pass is dated after the time now in its second. Nothing is wrong then: wait until the clock has passed `<time>` and run this step again. |
 | `<code> has no band` | No band was ever written for that instrument (a new instrument, or no step 7 has completed since it was added): run step 7, then this step. |
 | `band could not be read`, `is not a bufferedOptimalPositions`, `is not a time without a zone` | The band store holds something the hook does not write: stop, keep the output and ask. |
 | `<strategy>: could not check (…)` | The strategy's `run_systems` entry, its AFTS3 config, the clock or the band store could not be read; the reason names the error, as step 7's would (`is not an absolute path`, `could not read the AFTS3 config`, `is not a known time zone`, `is not a 24-hour time`, an unexpected keyword argument). Correct it, run step 7, then this step. |
@@ -1206,7 +1207,7 @@ first run; write what you saw (never an account id) in the ADR-001 evidence.
     compared it with the stamps IB bars actually get: on the first run, check that step 3 passes
     and that the newest hourly stamps step 4 shows are in this zone (on this Mac, Wednesday about
     05:00 for Tuesday's session). Before any scheduled run (Stage D), give the launchd or cron job
-    `TZ=<that name>` and check its first PASS line: a job on UTC is refused.
+    `TZ=<that name>` and check its first PASS line: a job in any other zone is refused.
 16. **The periodic guard.** The guard's entry is in the private control config (step 10, item 4).
     Once, on the paper account with no order on the stack and the market closed (or before the
     first order), restart the Gateway while the handler runs and check, within N minutes, the two
@@ -1222,4 +1223,6 @@ first run; write what you saw (never an account id) in the ADR-001 evidence.
 Keep, per cycle, outside the repositories until ADR-001 is written (account ids stay out): the
 commands run, the targets file and its AFTS3 report, the instrument-order stack before step 10,
 the orders and fills seen in the Gateway, the two reconcile reports, and anything that failed
-with how it was fixed.
+with how it was fixed. Keep the output of `uv run afts3 pst check` as well: it must end with
+`environment: as tested`. If the packages have changed, record them again (the first command in
+step 8 of [pst-move-pin.md](pst-move-pin.md), with `../pysystemtrade` for `../pysystemtrade-next`), so that the evidence and the recorded environment belong together.
