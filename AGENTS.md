@@ -2,11 +2,15 @@
 
 AFTS3 refactors Robert Carver's "Advanced Futures Trading Strategies" example code into an
 installable package (`src/afts3`) plus a Jupyter book (`book/`). Docs: `docs/intent`,
-`docs/spec/spec-afts3.md`, `docs/plan/plan-afts3.md`; code layout and contracts on one page:
+`docs/spec/spec-afts3.md`, `docs/plan/afts3-v3.0/plan-afts3.md`; code layout and contracts on one page:
 `docs/architecture.md`.
 
-Current status, next steps and the working method: `docs/handover/HANDOVER.md` (read it first). For the
-enhancement plan of 2026-12-20, read `docs/handover/enhancement-handover-20261220.md` before it.
+Current status, next steps and the working method: `docs/handover/HANDOVER.md` (read it first; it is the only
+handover, keep it short and current). Plans: one folder per intent, `docs/plan/README.md`. Numbered decisions:
+`docs/rulings.md`.
+
+**Interactive Brokers (IB) is parked** until the owner's account is ready: leave its settings as the
+placeholders they are, here and in `../pysystemtrade`. Set-up guide: `docs/runbooks/ib-setup.md`.
 
 ## Commands
 
@@ -51,10 +55,10 @@ are excluded from linting. The original `chapterN.py` scripts live in
 - pandas 3: follow the rules in spec section 7 (`.iloc` positional access, no chained
   assignment, named EWM params, no `matplotlib.use` at import time, no subclassing of
   Series/DataFrame).
-- Porting workflow: for every original file, follow the loop in `docs/plan/plan-afts3.md`
+- Porting workflow: for every original file, follow the loop in `docs/plan/afts3-v3.0/plan-afts3.md`
   (golden master fixture, read original and log suspected bugs in the bug log, TDD new
   functions with an `AFTS:` docstring line, regression test, update the chapter map, write
-  notebooks, commit on `develop`). Deviations from original behaviour must cite a bug ID.
+  notebooks, commit). Deviations from original behaviour must cite a bug ID.
 - Licence: the code is GPL-3.0. The first lines of every module derived from original code
   must carry this notice (NFR-07), exactly:
   `Derived from example code for "Advanced Futures Trading Strategies" by Robert Carver (c) 2022, GPL-3.0. Modified by septem9907 for AFTS3.`
@@ -102,4 +106,7 @@ are excluded from linting. The original `chapterN.py` scripts live in
   request there.
 - Speed: `uv run python tools/bench.py <case...>` times the daily engine on synthetic data (no case lists
   them); record before and after figures in `docs/performance.md`. Never assert a benchmark timing in a test.
-- Work on `develop`. `main` receives `develop` only by an owner-approved merge; the original code is the tag `originals`.
+- Book: `book/` holds notebooks only (`.ipynb`, no `.py` copies), committed without outputs. The answer checks and the
+  plot style they import are in `afts3.book`, which nothing else in the package imports.
+- Work on `feature/enhancements-20261224`. `develop` and `main` receive work only by an owner-approved merge; the
+  original code is the tag `originals`.

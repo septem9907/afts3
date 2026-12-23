@@ -8,7 +8,7 @@
 
 **Tech Stack:** unchanged (Python ≥ 3.12, pandas ≥ 3.1, numpy, scipy, pydantic ≥ 2, pyarrow, matplotlib; jupytext + nbmake for the book).
 
-**Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md) (FR-06, FR-13, §3.2–3.4, §5, §8, §9, §10.2–10.3 Part VII, §13 C8); roadmap [`plan-afts3.md`](plan-afts3.md); handover [`HANDOVER.md`](../handover/HANDOVER.md) §5.
+**Spec:** [`docs/spec/spec-afts3.md`](../../spec/spec-afts3.md) (FR-06, FR-13, §3.2–3.4, §5, §8, §9, §10.2–10.3 Part VII, §13 C8); roadmap [`plan-afts3.md`](plan-afts3.md); handover [`HANDOVER.md`](../../handover/HANDOVER.md) §5.
 
 Date: 2026-11-26. Status: **approved by the owner (2026-11-26) and executed — M5 complete (2026-11-26)**; see the git log `211de39..` and `docs/handover/HANDOVER.md`. Reviews added to the plan: NOTE-026 (the time of day of a daily price varies, so the plan's "last price of the day" was an overclaim), the coincidence check of BUG-030 after the cap filter, validation of the final vol and the FX series, the time-zone guard in `align_to_index` (mixed zones raised no error and looked ahead) and NOTE-023 for chapter 27 (marketable limit fills explain most of the unfiltered loss).
 
@@ -172,6 +172,6 @@ Notebooks (jupytext `.py` + `.ipynb`) with solutions, per spec §10.2 and the bo
 
 ### Task 8: Close M5
 
-**Files:** `docs/plan/plan-afts3.md` (M5 complete), this plan's status line, `docs/handover/HANDOVER.md` (state, rulings, next step M6), `docs/handover/m5-sdd-rules/` (replaces `m4-sdd-rules/`, new lessons), `AGENTS.md`, any parked findings.
+**Files:** `docs/plan/afts3-v3.0/plan-afts3.md` (M5 complete), this plan's status line, `docs/handover/HANDOVER.md` (state, rulings, next step M6), `docs/handover/m5-sdd-rules/` (replaces `m4-sdd-rules/`, new lessons), `AGENTS.md`, any parked findings.
 
 - [ ] **Step 1:** parked fixes, each with a test. **Step 2:** docs. **Step 3: Run** `uv run pytest -q && uv run pytest -m regression -q && uv run pytest --nbmake book book/solutions` and the three linters → green. **Step 4: Commit** `docs: close M5`.

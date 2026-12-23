@@ -8,7 +8,7 @@
 
 **Tech Stack:** as M1 (pandas ≥ 3.1, numpy, scipy — `scipy.cluster.hierarchy`, `scipy.spatial.distance` — pydantic, pyarrow).
 
-**Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md) (FR-10, §3.2, §8, §9, §10.3 Part II); roadmap [`plan-afts3.md`](plan-afts3.md); M1 plan [`plan-m1-core.md`](plan-m1-core.md) for conventions.
+**Spec:** [`docs/spec/spec-afts3.md`](../../spec/spec-afts3.md) (FR-10, §3.2, §8, §9, §10.3 Part II); roadmap [`plan-afts3.md`](plan-afts3.md); M1 plan [`plan-m1-core.md`](plan-m1-core.md) for conventions.
 
 Date: 2026-11-23. Status: **executed — M2 complete (2026-11-22)**; see the git log `82e77d0..` and `docs/handover/HANDOVER.md`.
 

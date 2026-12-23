@@ -1,11 +1,15 @@
 # Runbook: pysystemtrade daily cycle on the paper account
 
+> **Parked since 2026-12-24:** the IB account is not ready. When it is, start with
+> [`ib-setup.md`](ib-setup.md), then run
+> [`pst-bootstrap.md`](pst-bootstrap.md) once, then this page.
+
 Purpose: run one daily cycle of the P3 slice (spec `docs/spec/spec-pysystemtrade-integration.md`
 §6.8): pysystemtrade updates prices and capital, the `run_systems` hook asks AFTS3 for target
 positions, pysystemtrade turns them into orders on the IB paper account.
 
 The cycle is run by hand after the US close; the owner starts every step that connects to IB
-(plan `docs/plan/plan-pysystemtrade-integration.md`, owner decision 6). Scheduling is Stage D.
+(plan `docs/plan/pysystemtrade-integration/plan-pysystemtrade-integration.md`, owner decision 6). Scheduling is Stage D.
 
 Commands run in the pysystemtrade checkout (`../pysystemtrade`, branch `feature-afts3-bridge`)
 with its own environment (`.venv/bin/python`). Account ids appear only on the terminal: never

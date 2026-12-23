@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3.12, uv (`uv_build`), pandas ≥ 3.1, pyarrow, numpy, scipy, matplotlib, PyYAML, pydantic ≥ 2; dev: pytest, pytest-cov, nbmake, jupyterlab, jupytext, black, isort, ruff.
 
-**Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md); roadmap [`plan-afts3.md`](plan-afts3.md).
+**Spec:** [`docs/spec/spec-afts3.md`](../../spec/spec-afts3.md); roadmap [`plan-afts3.md`](plan-afts3.md).
 
 ## Global Constraints
 

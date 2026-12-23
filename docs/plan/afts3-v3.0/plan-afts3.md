@@ -7,17 +7,14 @@
 **Goal:** deliver AFTS3 v3.0 as specified — the `afts3` package, Parquet data, recipes for every original
 chapter, golden-master regression tests, bug log, chapter map and the AFTS3 Book.
 
-**Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md) (accepted 2026-11-22), from
-[`docs/intent/intent-afts3.md`](../intent/intent-afts3.md) rev 2.
+**Spec:** [`docs/spec/spec-afts3.md`](../../spec/spec-afts3.md) (accepted 2026-11-22), from
+[`docs/intent/intent-afts3.md`](../../intent/intent-afts3.md) rev 2.
 
-Date: 2026-11-22. Status: **accepted; M0, M1, M2 (2026-11-22), M3 (2026-11-23), M4 (2026-11-25), M5 (2026-11-26), M6 and M7 (2026-11-27) complete. v3.0 is complete; `develop` was merged into `main` on 2026-11-27 with the owner's approval (see `docs/handover/HANDOVER.md`).** Work after v3.0 has its own intent, spec and plan (section "After v3.0" below).
+Date: 2026-11-22. Status: **accepted; M0, M1, M2 (2026-11-22), M3 (2026-11-23), M4 (2026-11-25), M5 (2026-11-26), M6 and M7 (2026-11-27) complete. v3.0 is complete; `develop` was merged into `main` on 2026-11-27 with the owner's approval.**
 
 ## After v3.0
 
-| Work | Documents | Status (2026-12-20) |
-|---|---|---|
-| AFTS3 × pysystemtrade integration, milestones M8–M10 (Stages A–C), branch `feature/pysystemtrade-integration` | `docs/intent/intent-pysystemtrade-integration.md`, `docs/spec/spec-pysystemtrade-integration.md`, `plan-pysystemtrade-integration.md` | Stages A and B complete; Stage C's agent work complete, its gate waiting on the owner's IB steps; not yet merged into `develop`. What remains: `docs/handover/merge-readiness.md`. |
-| Enhancement: reliability, performance, scalability, maintainability, branch `feature/enhancements-20261220` | [`afts3-enhancement/plan-20261220.md`](afts3-enhancement/plan-20261220.md), `docs/performance.md` | Phase 1 built and reviewed (2026-12-20); Tasks 9, 10, 11 and step 1 of Task 13 of Phase 2 built early the same day. The rest of Phase 2 waits for the Stage C gate, Phase 3 for the first IB runs, Phase 4 for its own intent. |
+Later work has its own intent, spec and plan: see the [index of plans](../README.md).
 
 ## Why several plans
 

@@ -2,7 +2,7 @@
 
 Author: septem9907 (product owner), drafted with Claude Code.
 Date: 2026-12-04. Status: **accepted (2026-12-04); amended 2026-12-04 at plan approval** (§4.2,
-§5.2, §15: owner decisions 2–4 of `docs/plan/plan-pysystemtrade-integration.md`); amended
+§5.2, §15: owner decisions 2–4 of `docs/plan/pysystemtrade-integration/plan-pysystemtrade-integration.md`); amended
 at the Stage A gate (§4.2, §4.3, §7) to the implemented daily rule; amended at the M8 gate
 (§4.2, §4.4, §7: pysystemtrade's business-day rule for prices, the pin accepts the bridge branch);
 amended at the M9 gate (§4.2, §4.4, §7: carry follows pysystemtrade's per-business-day mean of the
@@ -56,7 +56,7 @@ contract positions disagree (the position check, after the band-age check and be
 Stage: 2 · Design (ANT-SDLC). Input:
 [`docs/intent/intent-pysystemtrade-integration.md`](../intent/intent-pysystemtrade-integration.md)
 rev 2 (accepted). Branch: `feature/pysystemtrade-integration`.
-Next artifact: `docs/plan/plan-pysystemtrade-integration.md` (one section per stage).
+Next artifact: `docs/plan/pysystemtrade-integration/plan-pysystemtrade-integration.md` (one section per stage).
 
 This spec turns the accepted intent into requirements and a design a build plan can be written
 against. *I§n* points to the intent, *D1–D12* to its decisions (§9 there), *S§n* to the v3.0 spec
@@ -926,5 +926,5 @@ v3.0 unchanged (NFR-I10); docs and the map updated; its notebooks executing; a p
 | M9 — Stage B | parity drivers and harness; cases `p1-ewmac`, `p2-ch11`; parity tests and log with guard; map tables for the strategy pipeline | 10.2 |
 | M10 — Stage C | `buffer_band`, `latest_targets`, targets file, `afts3 pst positions/reconcile`; fork `afts3_bridge` with tests; paper-account guard; bootstrap and daily-cycle runbooks; first supervised cycles; ADR-001 | 10.3, 10.4 |
 
-The three milestones are planned in one file, `docs/plan/plan-pysystemtrade-integration.md`, a
+The three milestones are planned in one file, `docs/plan/pysystemtrade-integration/plan-pysystemtrade-integration.md`, a
 section per stage, approved by the owner; each milestone ends with a pull request into `develop`.

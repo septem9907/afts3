@@ -8,7 +8,7 @@
 
 **Tech Stack:** as M1/M2 (Python ≥ 3.12, pandas ≥ 3.1, numpy, scipy, pydantic ≥ 2, pyarrow, matplotlib; jupytext + nbmake for the book).
 
-**Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md) (FR-06, FR-07, FR-12, §3.2 rule modules and `portfolio/allocation.py`, §3.4, §5 status note, §6, §8, §9, §10.3 Parts IV–V); intent [`docs/intent/intent-afts3.md`](../intent/intent-afts3.md) (§5 constraint 7, §8); roadmap [`plan-afts3.md`](plan-afts3.md); conventions from [`plan-m1-core.md`](plan-m1-core.md) and [`plan-m2-portfolio.md`](plan-m2-portfolio.md).
+**Spec:** [`docs/spec/spec-afts3.md`](../../spec/spec-afts3.md) (FR-06, FR-07, FR-12, §3.2 rule modules and `portfolio/allocation.py`, §3.4, §5 status note, §6, §8, §9, §10.3 Parts IV–V); intent [`docs/intent/intent-afts3.md`](../../intent/intent-afts3.md) (§5 constraint 7, §8); roadmap [`plan-afts3.md`](plan-afts3.md); conventions from [`plan-m1-core.md`](plan-m1-core.md) and [`plan-m2-portfolio.md`](plan-m2-portfolio.md).
 
 Date: 2026-11-22. Status: **approved by the owner (2026-11-22) and executed — M3 complete (2026-11-23)**; see the git log `9877d13..` and `docs/handover/HANDOVER.md`. Final review added a `scalar` parameter to the five EWMAC-family rules whose interfaces below omit it (spec §5 decision 2).
 
@@ -87,7 +87,7 @@ Decided here, implemented in Task 1, binding on every later task and on M4:
 ### Task 1: Registry contract and staged engine
 
 **Files:**
-- Modify: `src/afts3/forecasts/registry.py`, `src/afts3/forecasts/rules/carry.py` (`needs=("carry",)`), `src/afts3/backtest/engine.py`, `src/afts3/config/models.py` (`asset_classes`), `AGENTS.md` (forecast-rules rule text), `docs/spec/spec-afts3.md` §5 (replace the status note with the decision above, dated), `docs/plan/plan-afts3.md` (status line)
+- Modify: `src/afts3/forecasts/registry.py`, `src/afts3/forecasts/rules/carry.py` (`needs=("carry",)`), `src/afts3/backtest/engine.py`, `src/afts3/config/models.py` (`asset_classes`), `AGENTS.md` (forecast-rules rule text), `docs/spec/spec-afts3.md` §5 (replace the status note with the decision above, dated), `docs/plan/afts3-v3.0/plan-afts3.md` (status line)
 - Test: `tests/unit/test_registry.py`, `tests/unit/test_engine.py`, `tests/unit/test_config.py`
 
 **Interfaces:**
@@ -243,6 +243,6 @@ Each task writes two notebooks (jupytext `.py` + `.ipynb`) and their solutions i
 
 ### Task 16: Close M3
 
-**Files:** `docs/plan/plan-afts3.md` (status: M3 complete), this plan's status line, `docs/handover/HANDOVER.md` (state, rulings, next step M4), `src/afts3/cli.py` (`afts3 chapters` truncates or wraps titles longer than the column — test `test_chapters_long_titles_do_not_overflow` in `tests/unit/test_cli.py`). The project README is M7's.
+**Files:** `docs/plan/afts3-v3.0/plan-afts3.md` (status: M3 complete), this plan's status line, `docs/handover/HANDOVER.md` (state, rulings, next step M4), `src/afts3/cli.py` (`afts3 chapters` truncates or wraps titles longer than the column — test `test_chapters_long_titles_do_not_overflow` in `tests/unit/test_cli.py`). The project README is M7's.
 
 - [ ] **Step 1:** failing CLI test → fix → PASS. **Step 2:** docs. **Step 3: Run** `uv run pytest -q && uv run pytest -m regression -q && uv run pytest --nbmake book book/solutions` and the three linters → all green. **Step 4: Commit** `docs: close M3`.

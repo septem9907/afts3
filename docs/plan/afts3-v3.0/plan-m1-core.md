@@ -8,7 +8,7 @@
 
 **Tech Stack:** as M0.
 
-**Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md); roadmap [`plan-afts3.md`](plan-afts3.md); depends on [`plan-m0-foundation.md`](plan-m0-foundation.md) being complete.
+**Spec:** [`docs/spec/spec-afts3.md`](../../spec/spec-afts3.md); roadmap [`plan-afts3.md`](plan-afts3.md); depends on [`plan-m0-foundation.md`](plan-m0-foundation.md) being complete.
 
 ## Global Constraints
 

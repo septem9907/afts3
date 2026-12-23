@@ -1,5 +1,9 @@
 # Runbook: build pysystemtrade's price history from IB (bootstrap)
 
+> **Parked since 2026-12-24:** the IB account is not ready. When it is, start with
+> [`ib-setup.md`](ib-setup.md), which covers steps 0 and 1 below; then come back
+> here for step 2.
+
 Purpose: give pysystemtrade's production store about one to two years of daily prices for the
 three paper instruments (SP500_micro, US10, GAS_US) using only Interactive Brokers (spec
 `docs/spec/spec-pysystemtrade-integration.md` §6.3, decision D13: IB only, a fresh start; AFTS3's

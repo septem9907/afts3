@@ -7,7 +7,7 @@ Stage: 1 · Plan (ANT-SDLC). Intent home: `afts3/docs/intent/`. Branch:
 Parent: `intent-afts3.md` §2.3 (future versions) and §9 (pysystemtrade compatibility path); spec
 §13 C4.
 Next artifact: `afts3/docs/spec/spec-pysystemtrade-integration.md` (requirements and design), then
-`docs/plan/plan-pysystemtrade-integration.md`.
+`docs/plan/pysystemtrade-integration/plan-pysystemtrade-integration.md`.
 
 Revision history:
 - rev 1 (2026-12-04): first draft, from the parent intent, the v3.0 handover, a study of

@@ -8,7 +8,7 @@
 
 **Tech Stack:** unchanged (Python ≥ 3.12, pandas ≥ 3.1, numpy, scipy, pydantic ≥ 2, pyarrow, matplotlib; jupytext + nbmake; GitHub Actions YAML for CI).
 
-**Spec:** [`docs/spec/spec-afts3.md`](../spec/spec-afts3.md) (§3.2 `docs/architecture.md`, §10 the book and Part IX, §11.3 definition of done, §12 tooling, FR-16, FR-17); intent I§6 success criteria; roadmap [`plan-afts3.md`](plan-afts3.md) row M7; handover [`HANDOVER.md`](../handover/HANDOVER.md) §5, §7, §9.
+**Spec:** [`docs/spec/spec-afts3.md`](../../spec/spec-afts3.md) (§3.2 `docs/architecture.md`, §10 the book and Part IX, §11.3 definition of done, §12 tooling, FR-16, FR-17); intent I§6 success criteria; roadmap [`plan-afts3.md`](plan-afts3.md) row M7; handover [`HANDOVER.md`](../../handover/HANDOVER.md) §5, §7, §9.
 
 Date: 2026-11-27. Status: **executed 2026-11-27 (approved by the owner, "Approve, execute"; Haiku local commits on `develop` authorised for M7; owner decisions 1 amend the spec, 2 hide the expected value, 3 amend the spec, 4 write the workflow). The reviews added to the plan as written: the bug-log guard now parses the Fix location of every `fixed` entry and checks that it names an existing test function, and the CI guard checks each documented command against a step's own `run` line (deleting the test job turns it red); the report went through polish rounds (odd cells such as NaT, None and pd.NA, the sample line, the Other results and Outputs sections); the README and architecture guards read the recipe table and the package map instead of finding a prose mention; `check_close` hides the expected value, arrays included (no largest-difference hint); the final Opus whole-branch review found that a clean clone and CI have no local `main` (`test_legacy_copy_matches_main` and `test_worktree_removed_on_failure` failed), fixed by `resolve_originals_ref` (`refs/heads/main`, else `refs/remotes/origin/main`) in `tools/make_golden.py`; and the book exercises of Part IX were reworked so that a naive answer (a printed table, a constant, a guess) fails the check. The close-out, the I§6 audit and the handover are in `docs/handover/HANDOVER.md`.**
 
@@ -135,7 +135,7 @@ Per spec §10.2 and the book rules; style model `book/08_3_calendar_spreads_vix.
 
 ### Task 8: Close v3.0
 
-**Files:** `docs/plan/plan-afts3.md` (M7 complete, status), this plan's status line, `docs/handover/HANDOVER.md` (v3.0 state, M7 rulings, the I§6 audit with evidence, open owner decisions, what a v3.1 would start with), `docs/handover/sdd-rules/` lessons (renamed from `m6-sdd-rules/`), any parked findings.
+**Files:** `docs/plan/afts3-v3.0/plan-afts3.md` (M7 complete, status), this plan's status line, `docs/handover/HANDOVER.md` (v3.0 state, M7 rulings, the I§6 audit with evidence, open owner decisions, what a v3.1 would start with), `docs/handover/sdd-rules/` lessons (renamed from `m6-sdd-rules/`), any parked findings.
 
 - [ ] **Step 1:** parked fixes, each with a test. The handover §9 items not handled in Tasks 2, 3 and 7 (the "Code (when touched)", "Tests that could be stronger" and M2 lists: untouched code) stay listed as deferred for v3.1. **Step 2:** clean-checkout check: `git clone` the repository into the scratchpad, `uv sync && uv run pytest -q && uv run pytest --nbmake book book/solutions` there; record the result. **Step 3:** the I§6 audit table with the command and result for each criterion. **Step 4: Run** the three CI job commands → green. **Step 5: Commit** `docs: close M7 and v3.0`.
 
