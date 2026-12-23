@@ -88,7 +88,7 @@ def _refusal(root: Path, head: str, problem: str, remedy: str) -> PstError:
 
 
 _CHECKOUT = "Check out the pinned commit, or the bridge branch descending from it."
-_PIN_MOVE = "Or move the pin after the parity tests pass (I§5.5)."
+_PIN_MOVE = "Or move the pin: docs/runbooks/pst-move-pin.md."
 
 
 def _is_ancestor(root: Path, git: GitFn) -> bool:

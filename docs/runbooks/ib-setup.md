@@ -122,7 +122,8 @@ Tell an agent "the paper ids start with DU" (only the letters, never the id), or
    cd ../pysystemtrade && git add afts3_bridge AFTS3-PATCHES.md && git commit -m "afts3_bridge: confirm the paper-account rule" -- afts3_bridge AFTS3-PATCHES.md
    ```
 
-4. From the AFTS3 checkout, check that AFTS3 still accepts the fork. It must say `pinned: yes`:
+4. From the AFTS3 checkout, check that AFTS3 still accepts the fork. It must say `pinned: yes` and
+   `environment: as tested`:
 
    ```bash
    uv run afts3 pst check

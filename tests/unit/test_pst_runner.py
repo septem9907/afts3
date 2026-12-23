@@ -124,7 +124,9 @@ def _patch_runner(monkeypatch, tmp_path, head):
     from afts3.integrations.pysystemtrade import runner
 
     root = _root(tmp_path)
-    info = json.dumps({"python": "3.12.0", "pandas": "2.3.3", "sysdata": "/s"})
+    info = json.dumps(
+        {"python": "3.12.0", "pandas": "2.3.3", "packages": {}, "sysdata": "/s"}
+    )
     monkeypatch.setenv("AFTS3_PST_ROOT", str(root))
     monkeypatch.setattr(runner, "run_git", _git(head))
     monkeypatch.setattr(
@@ -458,10 +460,28 @@ def _info_patch(monkeypatch, tmp_path, info):
 
 @pytest.mark.parametrize(
     "info",
-    [{"pandas": "2.3.3"}, {"python": "3.12.0"}, {}, [], "text", None],
-    ids=["no-python", "no-pandas", "empty", "list", "string", "null"],
+    [
+        {"pandas": "2.3.3", "packages": {}},
+        {"python": "3.12.0", "packages": {}},
+        {"python": "3.12.0", "pandas": "2.3.3"},
+        {"python": "3.12.0", "pandas": "2.3.3", "packages": ["pandas"]},
+        {},
+        [],
+        "text",
+        None,
+    ],
+    ids=[
+        "no-python",
+        "no-pandas",
+        "no-packages",
+        "packages-list",
+        "empty",
+        "list",
+        "string",
+        "null",
+    ],
 )
-def test_cli_pst_check_driver_output_without_python_or_pandas_exits_2(
+def test_cli_pst_check_driver_output_without_a_required_key_exits_2(
     tmp_path, monkeypatch, capsys, info
 ):
     _info_patch(monkeypatch, tmp_path, info)
@@ -469,6 +489,102 @@ def test_cli_pst_check_driver_output_without_python_or_pandas_exits_2(
     err = capsys.readouterr().err
     assert err.startswith("error: ") and "Traceback" not in err
     assert "check_env.py" in err
+
+
+TESTED = """\
+# recorded by hand
+ib-async==2.2.0
+numpy==2.5.5
+pandas==2.3.3
+pyarrow==25.0.1
+pymongo==4.20.2
+"""
+AS_TESTED = {
+    "pandas": "2.3.3",
+    "numpy": "2.5.5",
+    "pyarrow": "25.0.1",
+    "ib_async": "2.2.0",
+    "pymongo": "4.20.2",
+}
+
+
+def _check_environment(monkeypatch, tmp_path, capsys, packages, tested=TESTED):
+    """Run `pst check` on a fake environment; return the lines after `pandas:`."""
+    from afts3.integrations.pysystemtrade import environment
+
+    record = tmp_path / "environment-tested.txt"
+    if tested is not None:
+        record.write_text(tested)
+    monkeypatch.setattr(environment, "TESTED_ENVIRONMENT", record)
+    info = {"python": "3.12.0", "pandas": "2.3.3", "packages": packages}
+    _info_patch(monkeypatch, tmp_path, info)
+    assert main(["pst", "check"]) == 0  # a difference warns, it never refuses
+    lines = capsys.readouterr().out.splitlines()
+    return lines[lines.index("pandas: 2.3.3") + 1 :]
+
+
+def test_cli_pst_check_says_the_environment_is_as_tested(tmp_path, monkeypatch, capsys):
+    shown = _check_environment(monkeypatch, tmp_path, capsys, AS_TESTED)
+    assert shown == ["environment: as tested"]
+
+
+def test_cli_pst_check_warns_once_for_each_differing_version(
+    tmp_path, monkeypatch, capsys
+):
+    packages = AS_TESTED | {"numpy": "2.6.0", "pymongo": None}
+    shown = _check_environment(monkeypatch, tmp_path, capsys, packages)
+    assert shown == [
+        "warning: numpy 2.6.0 is installed; the tested environment has 2.5.5",
+        "warning: pymongo is not installed; the tested environment has 4.20.2",
+    ]
+
+
+def test_cli_pst_check_never_says_as_tested_for_a_package_it_did_not_see(
+    tmp_path, monkeypatch, capsys
+):
+    packages = {k: v for k, v in AS_TESTED.items() if k != "numpy"}
+    shown = _check_environment(monkeypatch, tmp_path, capsys, packages)
+    assert shown == [
+        "warning: numpy is not installed; the tested environment has 2.5.5"
+    ]
+
+
+def test_cli_pst_check_warns_when_the_record_does_not_list_a_package(
+    tmp_path, monkeypatch, capsys
+):
+    tested = TESTED.replace("pandas==2.3.3\n", "")
+    shown = _check_environment(monkeypatch, tmp_path, capsys, AS_TESTED, tested)
+    assert shown == [
+        "warning: pandas 2.3.3 is installed; the tested environment does not list it"
+    ]
+
+
+def test_cli_pst_check_warns_when_there_is_no_record(tmp_path, monkeypatch, capsys):
+    shown = _check_environment(monkeypatch, tmp_path, capsys, AS_TESTED, tested=None)
+    assert len(shown) == 1
+    assert shown[0].startswith("warning: cannot read the tested environment: ")
+    assert "environment-tested.txt" in shown[0]
+
+
+def test_cli_pst_check_asks_the_driver_for_the_compared_packages(tmp_path, monkeypatch):
+    from afts3.integrations.pysystemtrade import environment, runner
+
+    _info_patch(monkeypatch, tmp_path, {})
+    run = _Run(_done(out="{}"))
+    monkeypatch.setattr(runner.subprocess, "run", run)
+    main(["pst", "check"])
+    argv = run.calls[0][0]
+    assert argv[1:] == [TOOLS_PST / "check_env.py", *environment.COMPARED_PACKAGES]
+
+
+def test_the_recorded_environment_lists_every_compared_package():
+    from afts3.integrations.pysystemtrade import environment
+
+    assert set(environment.COMPARED_PACKAGES) == set(AS_TESTED)
+    none = dict.fromkeys(environment.COMPARED_PACKAGES)
+    unlisted = [w for w in environment.environment_warnings(none) if " has " not in w]
+    assert unlisted == []
+    assert len(environment.environment_warnings(none)) == len(none)
 
 
 def test_check_pin_with_the_real_git_on_a_directory_that_is_not_a_repository(

@@ -66,7 +66,8 @@ reporting/        report.py (write_report), plots.py
 book/             checks.py (check_close, check_true), helpers.py (plot style, tables): what
                   the notebooks share; nothing in the package imports it
 integrations/     pysystemtrade/ (PINNED_COMMIT, pst_root; the bridge to the sibling checkout):
-                  runner.py runs the sibling's Python and checks the pin; formats.py store
+                  runner.py runs the sibling's Python and checks the pin; environment.py
+                  compares its packages with the recorded ones; formats.py store
                   names and the daily-day rule; store.py write_store (Parquet store);
                   repository.py PstParquetRepository (reads a store); export.py export_csv
                   (pysystemtrade's CSV layout); pst_config.py pst_system_config (a

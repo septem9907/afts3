@@ -70,8 +70,10 @@ uv sync
 uv run afts3 pst check
 ```
 
-Expected: four lines, `root: …/pysystemtrade`, `commit: <40-hex>  pinned: yes` (the commit printed is the checkout's HEAD: the pin `e70f2c886ed9470f1f076f4021ae2bb7d66b7c31`, or, once you have committed the bridge, that bridge-branch commit descending from it),
-`python: …`, `pandas: …`. On failure it prints `error: …` and exits 2: the checkout is off the pin
+Expected: five lines, `root: …/pysystemtrade`, `commit: <40-hex>  pinned: yes` (the commit printed is the checkout's HEAD: the pin `e70f2c886ed9470f1f076f4021ae2bb7d66b7c31`, or, once you have committed the bridge, that bridge-branch commit descending from it),
+`python: …`, `pandas: …` and `environment: as tested`. Instead of the last line it may print `warning:`
+lines, one for each package whose version is not the recorded one (`tools/pst/environment-tested.txt`): that
+refuses nothing, but find out why before you trade. On failure it prints `error: …` and exits 2: the checkout is off the pin
 (other than the bridge branch), a tracked `*.py`, `*.yaml`, `*.yml` or `*.csv` file is modified, or
 the sibling environment is missing. Fix that before going on. If the sibling is somewhere else, set
 `AFTS3_PST_ROOT`.
@@ -499,7 +501,7 @@ cd ../afts3
 uv run afts3 pst check
 ```
 
-Same four lines as step 0. Run it after step 6: it proves the checkout is still on the pin and
+Same five lines as step 0. Run it after step 6: it proves the checkout is still on the pin and
 clean.
 
 ### 9.2 No gap over five business days in the last year

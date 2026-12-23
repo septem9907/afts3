@@ -356,3 +356,91 @@ def test_same_pst_code_reports_a_modified_claude_md(tmp_path):
 
     with pytest.raises(PstError, match="CLAUDE.md"):
         make_pst_parity.same_pysystemtrade_code(PIN, BRIDGE_HEAD, tmp_path, git)
+
+
+def _stage(folder: Path, values, start="2020-01-01", name="vol") -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    dates = pd.bdate_range(start, periods=len(values))
+    frame = pd.DataFrame({"date": dates, "value": values})
+    frame.to_parquet(folder / f"{name}.parquet")
+
+
+@pytest.mark.parametrize(
+    ("fresh", "expected"),
+    [
+        ([1.0, 2.0, -4.0], []),
+        ([1.0, 2.0, -5.0], ["AAA/vol.parquet: 1 of 3 rows differ, by up to 2.5e-01"]),
+        # a NaN on one side has no size, but the row differs
+        (
+            [1.0, float("nan"), -4.0],
+            ["AAA/vol.parquet: 1 of 3 rows differ, 1 of them empty on one side"],
+        ),
+        ([1.0, 2.0], ["AAA/vol.parquet: 2 rows, tracked 3"]),
+    ],
+    ids=["equal", "value", "nan", "rows"],
+)
+def test_fixture_differences_say_how_much(tmp_path, fresh, expected):
+    # relative to the largest tracked value of the column: 1.0 of 4.0
+    _stage(tmp_path / "old" / "AAA", [1.0, 2.0, -4.0])
+    _stage(tmp_path / "new" / "AAA", fresh)
+    found = make_pst_parity.fixture_differences(tmp_path / "new", tmp_path / "old")
+    assert found == expected
+
+
+def test_fixture_differences_see_empty_rows_on_both_sides_as_equal(tmp_path):
+    for side in ("old", "new"):
+        _stage(tmp_path / side / "AAA", [float("nan"), 0.0, 0.0])
+    assert make_pst_parity.fixture_differences(tmp_path / "new", tmp_path / "old") == []
+
+
+def test_fixture_differences_name_moved_dates_and_missing_files(tmp_path):
+    _stage(tmp_path / "old" / "AAA", [1.0, 2.0])
+    _stage(tmp_path / "new" / "AAA", [1.0, 2.0], start="2020-01-02")
+    _stage(tmp_path / "old" / "AAA", [1.0], name="gone")
+    _stage(tmp_path / "new" / "AAA", [1.0], name="extra")
+    assert make_pst_parity.fixture_differences(tmp_path / "new", tmp_path / "old") == [
+        "AAA/extra.parquet: only in the fresh run",
+        "AAA/gone.parquet: only in the tracked fixture",
+        "AAA/vol.parquet: other columns or dates",
+    ]
+
+
+def test_fixture_differences_of_meta_leave_out_what_every_run_changes(tmp_path):
+    run = {"created_utc": "a", "afts3_commit": "b", "pysystemtrade_commit": "c"}
+    for side, extra in (("old", {}), ("new", {"driver_versions": {"pandas": "9"}})):
+        (tmp_path / side).mkdir()
+        meta = {**{k: v + side for k, v in run.items()}, "rules": [], **extra}
+        (tmp_path / side / "meta.json").write_text(json.dumps(meta))
+    found = make_pst_parity.fixture_differences(tmp_path / "new", tmp_path / "old")
+    assert found == ["meta.json: driver_versions differ"]
+
+
+def _compare(monkeypatch, tmp_path, fresh):
+    tracked = tmp_path / "tracked"
+    _stage(tracked / "p1-ewmac" / "AAA", [1.0, 2.0, -4.0])
+
+    def generate(cases, out_dir):
+        assert list(cases) == ["p1-ewmac"] and out_dir != tracked
+        _stage(out_dir / "p1-ewmac" / "AAA", fresh)
+        return [out_dir / "p1-ewmac"]
+
+    monkeypatch.setattr(make_pst_parity, "FIXTURES", tracked)
+    monkeypatch.setattr(make_pst_parity, "generate", generate)
+    before = {p: p.read_bytes() for p in tracked.rglob("*.parquet")}
+    assert make_pst_parity.main(["--compare", "p1-ewmac"]) == 0
+    assert {p: p.read_bytes() for p in tracked.rglob("*.parquet")} == before
+
+
+def test_compare_prints_the_differences_and_writes_nothing(
+    tmp_path, monkeypatch, capsys
+):
+    _compare(monkeypatch, tmp_path, [1.0, 2.0, -5.0])
+    assert capsys.readouterr().out.splitlines() == [
+        "p1-ewmac: 1 difference",
+        "  AAA/vol.parquet: 1 of 3 rows differ, by up to 2.5e-01",
+    ]
+
+
+def test_compare_says_when_a_case_is_equal(tmp_path, monkeypatch, capsys):
+    _compare(monkeypatch, tmp_path, [1.0, 2.0, -4.0])
+    assert capsys.readouterr().out == "p1-ewmac: equal to the tracked fixture\n"

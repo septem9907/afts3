@@ -127,6 +127,10 @@ def _run_pst_check(args: argparse.Namespace) -> int:
     import json
 
     from afts3.integrations.pysystemtrade import pst_root
+    from afts3.integrations.pysystemtrade.environment import (
+        COMPARED_PACKAGES,
+        environment_warnings,
+    )
     from afts3.integrations.pysystemtrade.runner import (
         PstError,
         check_pin,
@@ -136,11 +140,15 @@ def _run_pst_check(args: argparse.Namespace) -> int:
     root = pst_root()
     try:
         commit = check_pin(root)
-        info = json.loads(run_driver("check_env.py", [], root=root))
-        if not isinstance(info, dict) or not {"python", "pandas"} <= info.keys():
+        info = json.loads(run_driver("check_env.py", COMPARED_PACKAGES, root=root))
+        if (
+            not isinstance(info, dict)
+            or not {"python", "pandas"} <= info.keys()
+            or not isinstance(info.get("packages"), dict)
+        ):
             raise ValueError(
-                f"driver check_env.py printed {info!r}; "
-                "expected a JSON object with 'python' and 'pandas'"
+                f"driver check_env.py printed {info!r}; expected a JSON object with "
+                "'python', 'pandas' and the object 'packages'"
             )
     except (PstError, ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -149,6 +157,11 @@ def _run_pst_check(args: argparse.Namespace) -> int:
     print(f"commit: {commit}  pinned: yes")
     print(f"python: {info['python']}")
     print(f"pandas: {info['pandas']}")
+    warnings = environment_warnings(info["packages"])
+    for warning in warnings:
+        print(f"warning: {warning}")
+    if not warnings:
+        print("environment: as tested")
     return 0
 
 

@@ -10,6 +10,9 @@ folder. Nothing is written for a case whose export or driver fails, and an exist
 fixture is replaced only after the new one is complete. Fixtures are never edited by
 hand.
 
+``--compare`` runs the cases without writing any fixture and says how much each file
+would change.
+
 Usage: AFTS3_PST_ROOT=../pysystemtrade uv run python tools/make_pst_parity.py <case...>
 """
 
@@ -24,6 +27,9 @@ import sys
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+
+import numpy as np
+import pandas as pd
 
 from afts3.config.models import StrategyConfig, load_config
 from afts3.data.parquet import ParquetRepository
@@ -54,6 +60,9 @@ DRIVER_TIMEOUT = 3600.0
 SKIP_ROWS_WITHOUT_CONTRACTS = True
 """Leave carry rows without contract ids out of the export (PST-015 in
 ``docs/parity-log.md``); ``meta.json`` records the same value."""
+
+RUN_META = ("created_utc", "afts3_commit", "afts3_dirty", "pysystemtrade_commit")
+"""The ``meta.json`` entries that name a run; ``--compare`` leaves them out."""
 
 
 class ParityError(RuntimeError):
@@ -306,6 +315,81 @@ def generate(
     ]
 
 
+def _frame_difference(new: pd.DataFrame, old: pd.DataFrame) -> str | None:
+    """How two stage frames (``date`` and value columns) differ; ``None`` if equal."""
+    if len(new) != len(old):
+        return f"{len(new)} rows, tracked {len(old)}"
+    if list(new) != list(old) or not new["date"].equals(old["date"]):
+        return "other columns or dates"
+    a, b = (f.drop(columns="date").to_numpy(dtype="float64") for f in (new, old))
+    changed = (a != b) & ~(np.isnan(a) & np.isnan(b))
+    if not changed.any():
+        return None
+    text = f"{int(changed.any(axis=1).sum())} of {len(old)} rows differ"
+    one_side = np.isnan(a) != np.isnan(b)
+    size = np.where(changed & ~one_side, np.abs(a - b), 0.0).max(axis=0)
+    scale = np.abs(np.nan_to_num(b)).max(axis=0)
+    if size.any():
+        relative = size / np.where(scale == 0, 1.0, scale)
+        text += f", by up to {relative.max():.1e}"
+    if one_side.any():
+        text += f", {int(one_side.any(axis=1).sum())} of them empty on one side"
+    return text
+
+
+def _json_difference(new: Path, old: Path) -> str | None:
+    """The top-level entries of two JSON files that differ, ``RUN_META`` left out."""
+    a, b = json.loads(new.read_text()), json.loads(old.read_text())
+    keys = sorted((a.keys() | b.keys()) - set(RUN_META))
+    changed = [k for k in keys if (k in a, a.get(k)) != (k in b, b.get(k))]
+    return f"{', '.join(changed)} differ" if changed else None
+
+
+def fixture_differences(fresh: Path, tracked: Path) -> list[str]:
+    """One line for each file of a case that differs between two folders.
+
+    A stage's line gives the number of rows that differ and the largest difference,
+    relative to the largest tracked value of its column.
+
+    AFTS: new
+    """
+
+    def files(folder: Path) -> set[str]:
+        return {
+            p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()
+        }
+
+    new_files, old_files = files(fresh), files(tracked)
+    lines = []
+    for name in sorted(new_files | old_files):
+        if name not in old_files:
+            problem: str | None = "only in the fresh run"
+        elif name not in new_files:
+            problem = "only in the tracked fixture"
+        elif name.endswith(".parquet"):
+            frames = (pd.read_parquet(folder / name) for folder in (fresh, tracked))
+            problem = _frame_difference(*frames)
+        else:
+            problem = _json_difference(fresh / name, tracked / name)
+        if problem is not None:
+            lines.append(f"{name}: {problem}")
+    return lines
+
+
+def _compare(cases: Sequence[str]) -> None:
+    """Run ``cases`` into a temporary folder and print how each file would change."""
+    with tempfile.TemporaryDirectory(prefix="afts3_pst_compare_") as tmp:
+        for folder in generate(cases, out_dir=Path(tmp)):
+            lines = fixture_differences(folder, FIXTURES / folder.name)
+            if not lines:
+                print(f"{folder.name}: equal to the tracked fixture")
+                continue
+            plural = "" if len(lines) == 1 else "s"
+            print(f"{folder.name}: {len(lines)} difference{plural}")
+            for line in lines:
+                print(f"  {line}")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Command line: ``make_pst_parity.py <case...>``; returns the exit code.
 
@@ -313,8 +397,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cases", nargs="+", help=f"cases: {', '.join(PARITY_CASES)}")
+    parser.add_argument(
+        "--compare",
+        action="store_true",
+        help="write no fixture; say how much each file would change",
+    )
     args = parser.parse_args(argv)
     try:
+        if args.compare:
+            _compare(args.cases)
+            return 0
         folders = generate(args.cases)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
