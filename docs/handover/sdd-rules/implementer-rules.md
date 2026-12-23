@@ -1,6 +1,6 @@
 # Rules for every implementer (read with your brief)
 
-Repo: `/Users/septem9907/Documents/Projects/quantdev/afts3`, branch `develop`. Read `AGENTS.md` (commands, rules)
+Repo: `/Users/septem9907/Documents/Projects/quantdev/afts3`, on the working branch named in `docs/handover/HANDOVER.md`. Read `AGENTS.md` (commands, rules)
 and `<WS>/context.md`
 (measured facts about the originals, Global Constraints with the recipe table and bug-log decisions, Review Focus).
 

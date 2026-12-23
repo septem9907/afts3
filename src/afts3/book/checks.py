@@ -8,9 +8,12 @@ notebook still runs from top to bottom.
 from __future__ import annotations
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 
-def check_close(actual, expected, name: str, rtol: float = 1e-6) -> None:
+def check_close(
+    actual: ArrayLike | None, expected: ArrayLike, name: str, rtol: float = 1e-6
+) -> None:
     """Check that ``actual`` is close to ``expected``."""
     if actual is None:
         print(f"⏳ {name} not attempted yet")

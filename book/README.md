@@ -41,12 +41,13 @@ New words are defined where they first appear and collected in the [glossary](gl
 uv run pytest --nbmake book book/solutions
 ```
 
-## Notebooks and `.py` files (jupytext)
+## Editing notebooks
 
-Every `.ipynb` is paired with a `.py` file in the `py:percent` format (see
-`jupytext.toml`). The `.py` file is easy to diff and review; the `.ipynb` is what you open
-in Jupyter. Edit either one and run `uv run jupytext --sync book/<name>.py` to update the
-other. Notebooks are committed **without outputs**, so run them yourself to see the results.
+Edit the `.ipynb` files in Jupyter; there are no `.py` copies. Notebooks are committed **without outputs**, so
+run them yourself to see the results, and clear them before you commit ("Restart Kernel and Clear Outputs of
+All Cells", then save). A test refuses a notebook with outputs.
+
+The answer checks and the plot style that every notebook imports are in the package, in `afts3.book`.
 
 ## Index
 

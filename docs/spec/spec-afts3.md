@@ -3,7 +3,7 @@
 Author: septem9907 (product owner), drafted with Claude Code.
 Date: 2026-11-22. Status: **accepted (2026-11-22)**; amended during M1–M5 (notes inline).
 Stage: 2 · Design (ANT-SDLC). Input: [`docs/intent/intent-afts3.md`](../intent/intent-afts3.md) rev 2 (accepted).
-Next artifact: `docs/plan/plan-afts3.md`.
+Next artifact: `docs/plan/afts3-v3.0/plan-afts3.md`.
 
 This spec turns the accepted intent into requirements and a design that a build plan can be written
 against. Section references like *I§2.4* point to the intent. Areas of concern are flagged in §13 —
@@ -137,6 +137,7 @@ afts3/
 │   ├── config/
 │   │   └── models.py         # pydantic StrategyConfig etc. (§6)
 │   ├── chapters.py           # recipe registry: chapter id → config path / runner
+│   ├── book/                 # what the notebooks share: checks.py, helpers.py
 │   ├── reporting/
 │   │   ├── plots.py
 │   │   └── report.py
@@ -167,6 +168,7 @@ analytics, risk ← forecasts ← portfolio, trading ← config ← backtest ←
 (amended after the M1 review: `config` sits below `backtest` — the engine takes a `StrategyConfig`)
 reporting depends on analytics only; nothing in the core imports reporting, cli or data.parquet.
 timeseries (alignment helpers) depends only on pandas and may be imported by every layer.
+book (answer checks and plot style of the notebooks) depends on nothing; only the notebooks import it.
 log (logging set-up for the command line, stage durations) depends on nothing; backtest and cli use it.
 ```
 
@@ -408,14 +410,14 @@ Pandas-3 migrations are logged once as a group entry (`MIG-001`), not as bugs.
 
 ### 10.1 Format and tooling
 
-- Notebooks stored as `.ipynb` **paired with jupytext `py:percent` files** (`book/**/*.py`); the `.py`
-  file is the reviewed source in git diffs, the `.ipynb` is committed without outputs, so you run them yourself.
-  `test_notebooks_have_no_outputs` enforces this, and `jupytext --sync` never writes outputs; there is no
+- Notebooks stored as `.ipynb` only (amended 2026-12-24, owner decision: the paired jupytext `.py` files are gone).
+  They are committed without outputs, so git diffs stay readable and you run them yourself.
+  `test_notebooks_have_no_outputs` and `test_book_holds_no_python_files` enforce this; there is no
   git filter and `nbstripout` is not a dependency.
 - Executed in CI and locally with `uv run pytest --nbmake book book/solutions` (via `nbmake`), using the packaged data.
-- Shared helpers in `book/_helpers.py` (plot styling, small display utilities) — no trading logic there;
+- Shared helpers in `afts3.book.helpers` (plot styling, small display utilities) — no trading logic there;
   trading logic always comes from `afts3` or is written in the notebook as an exercise.
-- Exercises: `TODO` cells followed by an `check_*()` assertion cell from `book/_checks.py` so feedback is
+- Exercises: `TODO` cells followed by an `check_*()` assertion cell from `afts3.book.checks` so feedback is
   immediate. Reference solutions in `book/solutions/` (same numbering), also executed in CI.
 - Each notebook: 30–60 minutes; English; maths derivations allowed with plain-English explanation of every
   symbol and step (I§2.2).
@@ -526,7 +528,7 @@ and `book` (notebooks); `test_ci_runs_the_documented_commands` pins it to `AGENT
 ## 12. Tooling
 
 - `pyproject.toml`: `uv_build` backend; script entry `afts3 = "afts3.cli:main"`.
-- Runtime deps: NFR-01. Dev group: pytest, pytest-cov, nbmake, jupyterlab, jupytext, black,
+- Runtime deps: NFR-01. Dev group: pytest, pytest-cov, nbmake, jupyterlab, black,
   isort, ruff, mypy, pandas-stubs (the last two since 2026-12-20, owner decision 5 of
   `docs/plan/afts3-enhancement/plan-20261220.md`). mypy checks the packages listed in `pyproject.toml`; a
   package joins the list once it is clean, and none leaves it.

@@ -29,7 +29,6 @@ dev = [
     "pytest-cov",
     "nbmake",
     "jupyterlab",
-    "jupytext",
     "black",
     "isort",
     "ruff",
@@ -66,6 +65,7 @@ extend_skip = ["legacy", "book"]
 [tool.mypy]
 files = [
     "src/afts3/analytics",
+    "src/afts3/book",
     "src/afts3/config",
     "src/afts3/integrations",
     "src/afts3/risk",

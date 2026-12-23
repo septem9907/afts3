@@ -1,7 +1,6 @@
 # Rules for every book-notebook reviewer
 
-You review two new notebooks of the AFTS3 Book (jupytext `.py` sources in the diff; `.ipynb` files are excluded
-from the diff but listed in the stat) plus their solutions and the README/glossary/pointer updates. Task-scoped
+You review two new notebooks of the AFTS3 Book (the `.ipynb` files are in the diff, without outputs) plus their solutions and the README/glossary/pointer updates. Task-scoped
 gate. Read-only: never modify files, the index, HEAD or branches. No subagents. **Run the
 notebooks and solutions on a scratch copy outside the repo** (that is how the M4 and M5 errors were found): compare the prose with the
 output, and test that each exercise's unrestricted or naive answer fails its check.
@@ -65,4 +64,4 @@ Output — begin directly with:
 ## M10 lessons (pysystemtrade integration, Stage C)
 - Compare every claim about the hook, the guard and reconcile with the code at the final commit, not the draft's: the stale claims of Stage C were all about checks added in a later fix round.
 - Try each exercise's naive answer (copying a printed table, a guessed constant, indexing the notebook's own variable) and confirm the check fails it; re-execute after every fix round.
-- Check that the notebook, its solution and both `.py` and `.ipynb` forms are identical by jupytext after the fix.
+- Check that the notebook and its solution still agree after the fix.

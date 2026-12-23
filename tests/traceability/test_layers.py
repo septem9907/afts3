@@ -29,6 +29,8 @@ ALLOWED: dict[str, set[str]] = {
     "backtest": (_ALL - {"backtest"}) | {"config", "log"},
     "config": {"constants", "instruments", "forecasts", "trading", "timeseries"},
     "chapters": _ALL | {"config", "reporting"},
+    # answer checks and plot style for the notebooks; nothing in the package imports it
+    "book": set(),
     # edge package: may read the core and the Parquet repository, nothing imports it
     "integrations": _ALL | {"config"},
 }  # fmt: skip

@@ -96,7 +96,7 @@ def test_ci_check_detects_a_missing_test_job():
 
 
 TYPED = {  # only grows: add a package once it is clean
-    "analytics", "config", "integrations", "risk", "trading", "__init__.py",
+    "analytics", "book", "config", "integrations", "risk", "trading", "__init__.py",
     "chapters.py", "cli.py", "constants.py", "instruments.py", "log.py",
     "timeseries.py",
 }  # fmt: skip

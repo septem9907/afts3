@@ -12,6 +12,7 @@ table in `tests/traceability/test_layers.py`, which scans every import.
 ```
 constants     (nothing)
 log           (nothing)
+book          (nothing)
 timeseries    constants
 instruments   constants, timeseries
 data          constants, instruments, timeseries
@@ -62,6 +63,8 @@ config/           models.py (StrategyConfig, load_config, with_updates)
 backtest/         engine.py, pnl.py, synthetic.py, targets.py, event/ (hourly simulator)
 chapters.py       RECIPES, recipe_ids, run_recipe, ChapterResult
 reporting/        report.py (write_report), plots.py
+book/             checks.py (check_close, check_true), helpers.py (plot style, tables): what
+                  the notebooks share; nothing in the package imports it
 integrations/     pysystemtrade/ (PINNED_COMMIT, pst_root; the bridge to the sibling checkout):
                   runner.py runs the sibling's Python and checks the pin; formats.py store
                   names and the daily-day rule; store.py write_store (Parquet store);
@@ -132,7 +135,8 @@ Components are listed base first with price-point ratios. A config using one mus
 `vol.use_perc_returns: false`, give `cost_per_contract`, and, with universe rules, its own
 `asset_classes` entry; legs need equal contract spacing or `synthetic_carry` raises.
 
-Numbered decisions behind these (BUG-nnn, NOTE-nnn) are in `docs/bug-log.md`.
+Numbered decisions behind these (BUG-nnn, NOTE-nnn) are in `docs/bug-log.md`; more detail on each
+contract is in `docs/rulings.md`, part 3.
 
 ## Data
 
@@ -168,8 +172,8 @@ tests/fixtures/      golden/<id>/ (never edited by hand; tools/make_golden.py), 
 book/                notebooks executed with pytest --nbmake book book/solutions
 ```
 
-Golden masters come from running the original scripts (`legacy/afts_original/`, branch
-`main`) under pandas 2 through `tools/golden/harnesses.py`; a variant id
+Golden masters come from running the original scripts (`legacy/afts_original/`, tag
+`originals`) under pandas 2 through `tools/golden/harnesses.py`; a variant id
 `<id>@<BUG>` is the original with only that bug fixed.
 
 ## Where to add things

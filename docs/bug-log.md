@@ -242,7 +242,7 @@ With t-1 notional, recipe 1's monthly Sharpe ratio is 0.58 instead of 0.31 and t
 **Resolution:** open
 **Fix location:** n/a. Behaviour is kept (recipe 1 runner and `afts3.analytics.returns.perc_returns`
 with `capital=multiplier * current_price`) for golden-master parity until the book text is checked.
-**Evidence:** notebook `book/01_2_buy_and_hold_one_contract.py` (the volatility-drag derivation and
+**Evidence:** notebook `book/01_2_buy_and_hold_one_contract.ipynb` (the volatility-drag derivation and
 Exercise 4 measure the difference).
 **Effect on results:** Recipe 1 understates the buy-and-hold return (see above); no other recipe
 uses this capital definition.
