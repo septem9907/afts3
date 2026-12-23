@@ -20,9 +20,9 @@ Date: 2026-12-24. Owner: septem9907. This is the only handover: it replaces the 
 | What | State on 2026-12-24 |
 |---|---|
 | `feature/enhancements-20261224` | The merge `0d0f587` of `feature/pysystemtrade-integration` (`172ff9b`) and `feature/enhancements-20261220` (`a5e4bcb`), without a conflict. All work goes on here |
-| The two merged branches | Nothing in them is missing from the new branch. Deleted on this Mac; still on GitHub until the new branch is pushed and pull request 1 is replaced |
+| The two merged branches | Superseded: nothing in them is missing from the new branch. Deleted on this Mac; the copies on GitHub can go too |
 | `develop`, `main` | Both at `0ce08b4`, that is v3.0. They hold neither the integration nor the enhancements |
-| [Pull request 1](https://github.com/septem9907/afts3/pull/1) | A draft from the old integration branch into `develop`. A pull request from the new branch has to replace it |
+| [Pull request 2](https://github.com/septem9907/afts3/pull/2) | A draft from the new branch into `develop`; it replaces pull request 1. It stays a draft until decision 1 in section 6 is made |
 | `../pysystemtrade` (the owner's fork) | `feature-afts3-bridge` at `21c9f303`, clean and pushed. `afts3 pst check` says `pinned: yes` |
 | This Mac | MongoDB runs. pysystemtrade's private config is written, except for the two IB values |
 
