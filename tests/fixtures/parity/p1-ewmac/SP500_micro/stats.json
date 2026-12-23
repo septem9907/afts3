@@ -1,0 +1,33 @@
+{
+  "buffered_position": {
+    "rows": 10449.0,
+    "valid": 10447.0
+  },
+  "combined_forecast": {
+    "rows": 10449.0,
+    "valid": 10449.0
+  },
+  "forecast_ewmac16_64": {
+    "rows": 10449.0,
+    "valid": 10447.0
+  },
+  "forecast_raw_ewmac16_64": {
+    "rows": 10449.0,
+    "valid": 10447.0
+  },
+  "pnl": {
+    "rows": 10449.0,
+    "sum_costs": -2.821119886654434,
+    "sum_gross": 42.82989444478659,
+    "sum_net": 40.00877455813216,
+    "valid": 10449.0
+  },
+  "position": {
+    "rows": 10449.0,
+    "valid": 10447.0
+  },
+  "vol": {
+    "rows": 10449.0,
+    "valid": 10447.0
+  }
+}

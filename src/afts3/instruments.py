@@ -3,6 +3,7 @@
 import dataclasses
 import re
 from dataclasses import dataclass
+from typing import Any
 
 import pandas as pd
 
@@ -38,7 +39,7 @@ _STRING_FIELDS = {
 } | {"instrument_code"}
 
 
-def _plain(name: str, value: object) -> object:
+def _plain(name: str, value: Any) -> object:
     if value is None or pd.isna(value):
         return None
     return str(value) if name in _STRING_FIELDS else float(value)

@@ -1,9 +1,14 @@
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from afts3.trading.optimisation import (
+    REFRESH_STEPS,
     OptimisationInputs,
+    _extra_cost,
+    _objective,
     buffer_adjustment_factor,
     buffered_weights,
     cost_penalty,
@@ -12,6 +17,7 @@ from afts3.trading.optimisation import (
     optimise_positions,
     tracking_error,
 )
+from tests.reference_greedy import reference_greedy_weights
 
 
 def _inputs(
@@ -95,6 +101,328 @@ def test_greedy_first_asset_wins_ties():
     cov = 0.04 * np.array([[1.0, 0.95], [0.95, 1.0]])
     inputs = _inputs([0.05, 0.05], [0.1, 0.1], cov)
     assert greedy_weights(inputs) == pytest.approx([0.1, 0.0])
+
+
+def _random_correlation(rng: np.random.Generator, n: int) -> np.ndarray:
+    """A random correlation matrix with a few common factors, exactly symmetric."""
+    factors = rng.normal(size=(n, max(1, n // 2)))
+    covariance = factors @ factors.T + np.diag(rng.uniform(0.2, 2.0, size=n))
+    vol = np.sqrt(np.diag(covariance))
+    correlation = covariance / np.outer(vol, vol)
+    correlation = (correlation + correlation.T) / 2
+    np.fill_diagonal(correlation, 1.0)
+    return correlation
+
+
+def _random_case(seed: int, n: int, cost_multiplier: float) -> OptimisationInputs:
+    """Vols 5% to 40%, contract weights from 0.1% to 10%, long and short."""
+    rng = np.random.default_rng([seed, n, int(cost_multiplier)])
+    vol = rng.uniform(0.05, 0.40, size=n)
+    per_contract = np.exp(rng.uniform(np.log(0.001), np.log(0.1), size=n))
+    optimal = rng.normal(0.0, 0.8 / np.sqrt(n), size=n)
+    previous = cost = None
+    if cost_multiplier:
+        held = np.round(optimal / per_contract * rng.uniform(0.3, 1.6, size=n))
+        previous = held * per_contract
+        cost = np.exp(rng.uniform(np.log(1e-6), np.log(1e-3), size=n))
+    return _inputs(
+        optimal,
+        per_contract,
+        _random_correlation(rng, n) * np.outer(vol, vol),
+        previous=previous,
+        cost_per_weight=cost,
+    )
+
+
+def _contracts(weights: np.ndarray, inputs: OptimisationInputs) -> list[float]:
+    return np.round(weights / inputs.weight_per_contract).tolist()
+
+
+def _assert_matches_reference(
+    inputs: OptimisationInputs, cost_multiplier: float
+) -> int:
+    """Both searches buy the same whole contracts; return how many they bought."""
+    expected = reference_greedy_weights(inputs, cost_multiplier)
+    actual = greedy_weights(inputs, cost_multiplier)
+    assert _contracts(actual, inputs) == _contracts(expected, inputs)
+    return int(np.abs(_contracts(expected, inputs)).sum())
+
+
+@pytest.mark.parametrize("cost_multiplier", [0.0, 50.0])
+@pytest.mark.parametrize("n", [2, 5, 10, 30])
+def test_greedy_matches_the_reference_search(n, cost_multiplier):
+    # 8 x 25 = 200 random cases
+    bought = [
+        _assert_matches_reference(
+            _random_case(seed, n, cost_multiplier), cost_multiplier
+        )
+        for seed in range(25)
+    ]
+    # some searches are long enough to recompute the running sums on the way
+    assert max(bought) > REFRESH_STEPS
+    assert min(bought) >= 1
+
+
+def _tied_case(kind: str, seed: int, n: int) -> OptimisationInputs:
+    """A case in which candidates tie, so rounding decides in the reference."""
+    rng = np.random.default_rng([seed, n])
+    vol = rng.uniform(0.05, 0.40, size=n)
+    per_contract = np.exp(rng.uniform(np.log(0.01), np.log(0.1), size=n))
+    contracts = rng.integers(0, 8, size=n) * rng.choice([-1.0, 1.0], size=n)
+    correlation = np.eye(n)
+    if kind.startswith("half"):  # one contract more or less is equally good
+        contracts = contracts + 0.5
+    if kind.endswith("correlated"):
+        correlation = _random_correlation(rng, n)
+    if kind == "twins":  # every asset twice: equal rows, equal optimum
+        first = np.arange(n) // 2
+        correlation = np.where(first[:, None] == first, 0.95, 0.0)
+        np.fill_diagonal(correlation, 1.0)
+        vol, per_contract = vol[first], per_contract[first]
+        contracts = contracts[first] + 0.3
+    if kind == "perfect":  # any asset can stand in for any other
+        correlation = np.ones((n, n))
+        vol, per_contract = np.full(n, vol[0]), np.full(n, per_contract[0])
+    return _inputs(
+        contracts * per_contract,
+        per_contract,
+        correlation * np.outer(vol, vol),
+    )
+
+
+@pytest.mark.parametrize(
+    "kind",
+    ["half", "half correlated", "whole", "whole correlated", "twins", "perfect"],
+)
+def test_greedy_breaks_ties_as_the_reference_search(kind):
+    for n in (2, 5, 10):
+        for seed in range(20):
+            _assert_matches_reference(_tied_case(kind, seed, n), 0.0)
+
+
+def _cost_equals_risk(
+    wanted: int, previous: int, vol: float, multiplier: float = 1.0
+) -> OptimisationInputs:
+    """One asset; towards ``previous`` a contract saves the cost it adds in risk.
+
+    Up to ``wanted`` contracts each one lowers the tracking error by 0.1 x vol, and
+    beyond it raises it by as much. The trading cost per contract is also 0.1 x vol.
+    """
+    return _inputs(
+        [wanted * 0.1],
+        [0.1],
+        [[vol**2]],
+        previous=[previous * 0.1],
+        cost_per_weight=[vol / multiplier],
+    )
+
+
+@pytest.mark.parametrize("multiplier", [1.0, 50.0])
+def test_greedy_breaks_ties_between_cost_and_risk_as_the_reference_search(multiplier):
+    # buying one more contract or stopping is equally good in many of these cases
+    for vol in (0.1, 0.2):
+        for wanted in range(1, 13):
+            for previous in range(0, 25, 3):
+                inputs = _cost_equals_risk(wanted, previous, vol, multiplier)
+                _assert_matches_reference(inputs, multiplier)
+
+
+def test_greedy_at_the_optimum_allows_for_rounding_in_the_current_variance():
+    # at 11 contracts the tracking error is zero up to rounding, and the next contract
+    # costs in risk what it saves in trading cost: the current variance decides how
+    # large the rounding can be, not only the variances of the candidates
+    _assert_matches_reference(_cost_equals_risk(11, 33, vol=0.2), 1.0)
+
+
+def test_greedy_allows_for_the_rounding_of_an_idle_holding_with_a_large_cost():
+    # closing the second asset's holding costs 1e15. Next to that number the tracking
+    # error is lost in rounding, although no candidate trades that asset
+    inputs = _inputs(
+        [0.31, 0.0],
+        [0.1, 0.1],
+        0.04 * np.eye(2),
+        previous=[0.0, 1.0],
+        cost_per_weight=[0.0, 1e15],
+    )
+    _assert_matches_reference(inputs, 1.0)
+
+
+def test_greedy_allows_for_the_rounding_of_a_large_cost():
+    # the second asset's holding costs 1e15 to close. Next to that number a tracking
+    # error of 0.06 is lost in rounding, so in the full sum no contract is better
+    inputs = _inputs(
+        [0.31, 0.0],
+        [0.1, 0.1],
+        0.04 * np.eye(2),
+        previous=[0.0, 1e12],
+        cost_per_weight=[0.0, 1e3],
+    )
+    assert _assert_matches_reference(inputs, 1.0) == 0
+    assert _contracts(greedy_weights(inputs, 0.0), inputs) == [3, 0]
+
+
+def test_greedy_buys_nothing_when_the_cost_penalty_overflows():
+    # the penalty is infinite with or without one more contract: none is better
+    inputs = _inputs(
+        [0.35, 0.75],
+        [0.1, 0.1],
+        0.04 * np.eye(2),
+        previous=[0.0, 0.6],
+        cost_per_weight=[1e9, 1e9],
+    )
+    assert cost_penalty(np.zeros(2), inputs, 1e300) == float("inf")
+    assert _assert_matches_reference(inputs, 1e300) == 0
+
+
+def test_greedy_identical_assets_first_wins():
+    # two assets with equal rows: they tie in every round, and the first in the
+    # given order gets the odd contract
+    cov = 0.04 * np.array([[1.0, 0.5], [0.5, 1.0]])
+    for wanted, expected in ((0.05, [1, 0]), (0.15, [2, 1]), (0.25, [3, 2])):
+        inputs = _inputs([wanted, wanted], [0.1, 0.1], cov)
+        assert _contracts(greedy_weights(inputs), inputs) == expected
+        assert _contracts(reference_greedy_weights(inputs), inputs) == expected
+
+
+def test_greedy_stops_at_an_exact_tie_with_the_current_weights():
+    # half a contract is wanted: 0 and 1 contract are equally good, so none is bought
+    inputs = _one(0.5, per_contract=1.0, variance=0.25)
+    assert greedy_weights(inputs).tolist() == [0.0]
+    assert reference_greedy_weights(inputs).tolist() == [0.0]
+
+
+def test_greedy_does_not_buy_an_asset_without_direction():
+    # its step is zero: one "contract" more changes nothing, so it never helps
+    cov = 0.04 * np.array([[1.0, 0.3], [0.3, 1.0]])
+    inputs = _inputs([0.0, 0.31], [0.1, 0.1], cov)
+    assert _contracts(greedy_weights(inputs), inputs) == [0, 3]
+    nothing_wanted = _inputs([0.0, 0.0], [0.1, 0.1], cov)
+    assert greedy_weights(nothing_wanted).tolist() == [0.0, 0.0]
+
+
+def test_greedy_with_nothing_to_buy_still_checks_its_inputs():
+    no_assets = _inputs([], [], np.zeros((0, 0)))
+    missing_pair = np.array([[0.04, np.nan], [np.nan, 0.04]])
+    no_direction = _inputs([0.3, 0.2], [0.1, 0.1], missing_pair, direction=[0.0, 0.0])
+    for search in (reference_greedy_weights, greedy_weights):
+        assert search(no_assets).tolist() == []
+        with pytest.raises(ValueError, match="variance is not finite"):
+            search(no_direction)
+
+
+def test_greedy_accepts_a_covariance_that_is_not_symmetric():
+    # only gap' Σ gap counts: the two off-diagonal entries act through their mean
+    cov = 0.04 * np.array([[1.0, 0.9], [0.1, 1.0]])
+    mean = 0.04 * np.array([[1.0, 0.5], [0.5, 1.0]])
+    for wanted in ([0.75, 0.32], [0.21, -0.84], [0.44, 1.37]):
+        lopsided = _inputs(wanted, [0.1, 0.03], cov)
+        bought = _contracts(greedy_weights(lopsided), lopsided)
+        assert bought == _contracts(reference_greedy_weights(lopsided), lopsided)
+        even = _inputs(wanted, [0.1, 0.03], mean)
+        assert bought == _contracts(greedy_weights(even), even)
+
+
+def test_greedy_scores_few_candidates_in_full(monkeypatch):
+    # only candidates that rounding could reorder are scored with the whole formula;
+    # if many were, the contracts would still be right but the search slow
+    calls = []
+
+    def counted(*args):
+        calls.append(args)
+        return _objective(*args)
+
+    monkeypatch.setattr("afts3.trading.optimisation._objective", counted)
+    inputs = _random_case(seed=1, n=10, cost_multiplier=50.0)
+    bought = np.abs(_contracts(greedy_weights(inputs, 50.0), inputs)).sum()
+    assert bought > 100
+    assert 1 <= len(calls) <= bought / 10
+
+
+def test_greedy_recomputes_its_running_sums(monkeypatch):
+    # the bound on rounding holds for REFRESH_STEPS contracts, so the sums must be
+    # computed from scratch that often: then the cost changes of all assets at once
+    recomputed = []
+
+    def counted(trade, step, cost_per_weight):
+        if np.ndim(trade) == 1:
+            recomputed.append(len(trade))
+        return _extra_cost(trade, step, cost_per_weight)
+
+    monkeypatch.setattr("afts3.trading.optimisation._extra_cost", counted)
+    inputs = _random_case(seed=1, n=10, cost_multiplier=50.0)
+    bought = int(np.abs(_contracts(greedy_weights(inputs, 50.0), inputs)).sum())
+    assert bought > 2 * REFRESH_STEPS
+    assert len(recomputed) == 1 + bought // REFRESH_STEPS
+
+
+NOT_FINITE = [float("nan"), float("inf"), float("-inf")]
+
+
+def _broken(
+    field: str, position: int | tuple[int, int], value: float
+) -> OptimisationInputs:
+    """A good three-asset case with one number of one input replaced."""
+    good = _random_case(seed=1, n=3, cost_multiplier=50.0)
+    array = getattr(good, field).copy()
+    array[position] = value
+    return replace(good, **{field: array})
+
+
+NOT_FINITE_VARIANCE = [
+    pytest.param(
+        _broken(field, position, value),
+        "is not finite",
+        id=f"{field}-{position}-{value}",
+    )
+    for value in NOT_FINITE
+    for field, position in (
+        ("optimal_weights", 1),
+        ("weight_per_contract", 2),
+        ("direction", 2),
+        ("covariance", (1, 1)),
+        ("covariance", (0, 2)),
+    )
+]
+# A correlation of 2 is impossible. At zero weights the variance is still positive
+# (0.0013); it turns negative for a candidate of the second round.
+IMPOSSIBLE = _inputs(
+    [0.3, 0.05], [0.1, 0.1], 0.04 * np.array([[1.0, -2.0], [-2.0, 1.0]])
+)
+
+
+@pytest.mark.parametrize(
+    "inputs, message",
+    [
+        *NOT_FINITE_VARIANCE,
+        pytest.param(IMPOSSIBLE, "negative tracking-error variance", id="negative"),
+    ],
+)
+def test_greedy_refuses_a_non_finite_or_negative_variance(inputs, message):
+    for multiplier in (0.0, 50.0):
+        with pytest.raises(ValueError, match=message) as expected:
+            reference_greedy_weights(inputs, multiplier)
+        with pytest.raises(ValueError, match=message) as raised:
+            greedy_weights(inputs, multiplier)
+        assert str(raised.value) == str(expected.value)
+
+
+def test_greedy_warns_about_an_infinite_cost():
+    # zero trades times an infinite cost is not a number: numpy's warning is the only
+    # sign of it, because the result is an ordinary portfolio of zeros
+    inputs = _inputs([0.3], [0.1], [[0.04]], cost_per_weight=[float("inf")])
+    for search in (reference_greedy_weights, greedy_weights):
+        with pytest.warns(RuntimeWarning, match="invalid value"):
+            assert search(inputs, 50.0).tolist() == [0.0]
+
+
+@pytest.mark.parametrize("value", NOT_FINITE)
+@pytest.mark.parametrize("field", ["cost_per_weight", "previous_weights"])
+def test_greedy_buys_nothing_when_the_cost_is_unknown(field, value):
+    # the cost penalty is NaN or infinite for every candidate, so none is better
+    inputs = _broken(field, 1, value)
+    for multiplier in (0.0, 50.0):
+        for search in (reference_greedy_weights, greedy_weights):
+            assert search(inputs, multiplier).tolist() == [0.0, 0.0, 0.0]
 
 
 def test_cost_penalty_hand_value():

@@ -1,16 +1,14 @@
-"""Hygiene checks for the book: notebook pairing, no committed outputs, checks."""
+"""Hygiene checks for the book: notebooks only, no committed outputs, checks."""
 
 import json
-import sys
 from pathlib import Path
 
 import pytest
 
-BOOK = Path(__file__).resolve().parents[2] / "book"
-if str(BOOK) not in sys.path:
-    sys.path.insert(0, str(BOOK))
+from afts3.book.checks import check_close, check_true
+from afts3.book.helpers import setup_plotting, show_stats
 
-from _checks import check_close, check_true  # noqa: E402
+BOOK = Path(__file__).resolve().parents[2] / "book"
 
 
 def _notebooks():
@@ -23,9 +21,9 @@ def test_notebooks_have_no_outputs():
         assert all(not c.get("outputs") for c in cells if c["cell_type"] == "code"), nb
 
 
-def test_every_notebook_has_py_pair():
-    for nb in _notebooks():
-        assert nb.with_suffix(".py").exists(), nb
+def test_book_holds_no_python_files():
+    assert _notebooks()
+    assert [p for p in BOOK.rglob("*.py")] == []
 
 
 def test_check_close_hides_expected(capsys):
@@ -100,15 +98,12 @@ def test_check_true_messages(capsys):
 
 
 def test_show_stats_shapes():
-    from _helpers import show_stats
-
     assert show_stats({"a": 1.0, "b": 2.0}).shape == (1, 2)
     assert show_stats({"r1": {"a": 1.0}, "r2": {"a": 2.0}}).shape == (2, 1)
 
 
 def test_setup_plotting_keeps_backend():
     import matplotlib
-    from _helpers import setup_plotting
 
     before = matplotlib.get_backend()
     setup_plotting()

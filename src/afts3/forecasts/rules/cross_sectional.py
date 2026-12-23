@@ -48,17 +48,30 @@ def median_class_carry(universe: Universe, code: str, span: int) -> pd.Series:
     skipped. ``span`` is forwarded (the original's median helpers drop it and use
     their default of 90, the same at the recipe's span).
 
+    Computed once per run for each class and span.
+
     AFTS: ch20 · original: chapter20.median_carry_for_asset_class
     """
-    forecasts = []
-    for peer in universe.peers(code):
-        carry = universe.members[peer]
-        if carry.carry is None:
-            raise ValueError(
-                f"cross_sectional_carry rule needs carry data for {peer!r}"
+    peers = universe.peers(code)
+    asset_class = universe.asset_classes[code]
+
+    def compute() -> pd.Series:
+        forecasts = []
+        for peer in peers:
+            carry = universe.members[peer]
+            if carry.carry is None:
+                raise ValueError(
+                    f"cross_sectional_carry rule needs carry data for {peer!r}"
+                )
+            forecasts.append(
+                universe.once(
+                    ("carry_forecast", peer, span),
+                    lambda carry=carry: carry_forecast(carry, span),
+                )
             )
-        forecasts.append(carry_forecast(carry, span))
-    return pd.concat(forecasts, axis=1).median(axis=1)
+        return pd.concat(forecasts, axis=1, sort=True).median(axis=1)
+
+    return universe.once(("median_class_carry", asset_class, span), compute)
 
 
 @register("cross_sectional_carry", needs=("carry", "universe"))
@@ -78,7 +91,14 @@ def cross_sectional_carry(
         raise ValueError("cross_sectional_carry rule needs carry data")
     if inputs.universe is None or inputs.code is None:
         raise ValueError("cross_sectional_carry rule needs the universe of instruments")
-    own = carry_forecast(inputs, span)
+    member = inputs.universe.members.get(inputs.code)
+    if member is not None and member.carry is inputs.carry and member.vol is inputs.vol:
+        own = inputs.universe.once(
+            ("carry_forecast", inputs.code, span),
+            lambda: carry_forecast(member, span),
+        )
+    else:
+        own = carry_forecast(inputs, span)
     median = median_class_carry(inputs.universe, inputs.code, span)
     relative = own - median.reindex(own.index).ffill()
     relative = relative.mask(relative == 0, np.nan)

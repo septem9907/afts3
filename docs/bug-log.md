@@ -95,6 +95,7 @@ does about each. Line numbers refer to the files in `legacy/afts_original/`, whi
 | NOTE-027 | chapter28.py:52-56, 119-120, 141-142; chapter29.py:52-54 | ratios are in price points and the synthetic contract takes the base's multiplier, so one synthetic contract is `ratio x M_base / M_i` contracts of component i; chapter 28's name `1.5us10_us5` puts the 1.5 on US10, its ratio list on US5 | kept |
 | NOTE-028 | chapter28.py:52-60, 62-70, 72-106 | a synthetic price exists only on dates where every component has one; the carry row needs every component and the base's contracts and is carried forward when incomplete (the port refuses legs whose contract spacing differs from the base's); the current price is not cut at `start_date` | kept |
 | NOTE-029 | `chapter1.py:183-192` quantile ratio on the recipe 30 returns | the quantile ratio drops exact zeros; on flat days the original and the port both leave rounding dust (below 1e-14) on different days, so `quant_ratio_upper` differs for recipes 30 and 30-spread | deviation (port design) |
+| NOTE-030 | `chapter5.py:171-181` (final vol at :177, used by `chapter5.py:158`) and `chapter5.py:108-143`, `compute_returns` | with costs on and a NaN last price the final vol is NaN, every deflated cost and every return of that instrument is NaN, and `aggregate_returns` drops it without an error; the port raises `ValueError` naming the instrument | fixed |
 | MIG-001 | various | pandas-3 migration group | candidate |
 
 ## Entries
@@ -241,7 +242,7 @@ With t-1 notional, recipe 1's monthly Sharpe ratio is 0.58 instead of 0.31 and t
 **Resolution:** open
 **Fix location:** n/a. Behaviour is kept (recipe 1 runner and `afts3.analytics.returns.perc_returns`
 with `capital=multiplier * current_price`) for golden-master parity until the book text is checked.
-**Evidence:** notebook `book/01_2_buy_and_hold_one_contract.py` (the volatility-drag derivation and
+**Evidence:** notebook `book/01_2_buy_and_hold_one_contract.ipynb` (the volatility-drag derivation and
 Exercise 4 measure the difference).
 **Effect on results:** Recipe 1 understates the buy-and-hold return (see above); no other recipe
 uses this capital definition.
@@ -406,7 +407,7 @@ Share of days the final combined forecast sits at +-20 (non-NaN days): recipe 17
 **Intended behaviour:** An instrument that ended must not freeze the others. The author's own shrinkage step (correlation_estimate.py:274) explains the prior: "We have to do this because we sometimes get slightly non PSD matrices", towards a matrix with off-diagonal 0. A pair with real but unmeasured correlation between two instruments that both have data is treated as uncorrelated (the shrinkage prior, off-diagonal 0, so covariance 0); a NaN on the diagonal (no data for that instrument) stays NaN.
 **Root cause:** The covariance is built with matrix products, which mix NaN across entries.
 **Resolution:** fixed
-**Fix location:** `afts3.portfolio.correlation.covariance_from_correlation` computes elementwise (`sub * np.outer(s, s)`), so a NaN stays in its own entry, and sets a NaN pair between two assets that have data to 0. Tests: `test_covariance_keeps_a_nan_pair_local`, `test_portfolio_risk_with_a_missing_pair` (in `tests/unit/test_portfolio_risk.py`) and `test_instrument_that_ended_does_not_freeze_the_others` in `tests/unit/test_engine.py`.
+**Fix location:** `afts3.portfolio.correlation.covariance_from_correlation` computes elementwise (`sub * np.outer(s, s)`), so a NaN stays in its own entry, and sets a NaN pair between two assets that have data to 0. `afts3.portfolio.correlation.covariance_matrices`, which the engine calls, applies the same rule to all weeks at once. Tests: `test_covariance_keeps_a_nan_pair_local`, `test_covariance_matrices_match_the_per_date_functions`, `test_portfolio_risk_with_a_missing_pair` (in `tests/unit/test_portfolio_risk.py`) and `test_instrument_that_ended_does_not_freeze_the_others` in `tests/unit/test_engine.py`.
 **Effect on results:** None on recipes 25, 25-costs-buffering, tactic4 and `correlation`: all goldens are unchanged. After the fix the same four runs change positions on 633, 633, 637 and 460 days after 2014-05 (0 before) and hold EUROSTX on 844, 844, 845 and 846 days (0 before); Sharpe ratios 0.474, 0.483, 0.513 and 0.390 (0.449, 0.460, 0.495, 0.511 before; one noisy sample each, not an improvement claim).
 
 ### BUG-027 - hourly CSVs cannot be parsed
@@ -764,6 +765,15 @@ on gives 1.27 for six rules.
 **Resolution:** deviation (port design)
 **Fix location:** none in `src`. `tests/regression/test_recipes_ch28_30.py` skips only `quant_ratio_upper` of the instrument and the aggregate for `30` and `30-spread` (`SKIP_PER_RECIPE`) and covers them with `test_quant_ratio_matches_golden_without_dust`: with values below 1e-12 set to zero on both sides the ratios agree to 1e-9, and the port's reported statistic equals its own series' ratio.
 **Effect on results:** `quant_ratio_upper`, golden against port: `VIX123` and its aggregate 3.4908 against 3.4648 (3.2624 on both with the dust removed); `VIX12` and its aggregate 2.1113 against 2.1034 (2.0804 on both). Every return series, position and other statistic matches. Measured by scratch scripts (not committed) on the fixtures `30@BUG-004` and `30-spread@BUG-004+BUG-032` and the recipe runs: counts of non-NaN `perc_return__X` values and of the first difference of `adjusted__X`, thresholds as stated.
+
+### NOTE-030 - a NaN final vol made a whole instrument's returns NaN without an error
+**Location:** `chapter5.py:171-181` (`calculate_deflated_costs`: `final_stdev = stdev_daily_price[-1]` at :177, the deflator at :178, NOTE-001), called by `chapter5.py:146-168` (`calculate_costs_deflated_for_vol`, call at :158) and used by `chapter5.py:108-143` (`calculate_perc_returns_with_costs`); AFTS chapter 5 and every recipe with costs on.
+**Symptom:** If an instrument's last price (or vol) is NaN, the last vol is NaN, so every deflated cost per contract and every cost-adjusted return of that instrument is NaN, on all dates. The original returns the NaN series silently, and the portfolio aggregation (`aggregate_returns` here, the NaN-skipping sum in the original) drops the instrument, so the portfolio is a plausible series of the other instruments. Seen on a store read from pysystemtrade, where the daily `current` price is NaN on SP500_micro's last 15 dates (PST-002): the store's SP500_micro returns were NaN on all 10 449 dates and the aggregate lost 2 115 dates before 2022-09-09.
+**Intended behaviour:** A missing cost must be an error, not a missing instrument (the same rule as `engine._unit_cost` for the optimiser).
+**Root cause:** Port design: the original has no check; the NaN follows from NOTE-001's whole-sample deflation by the final vol.
+**Resolution:** fixed
+**Fix location:** `afts3.backtest.engine.compute_returns`: with `costs_enabled`, an instrument whose `deflated_cost_per_contract(vol, cost)` has no finite value raises `ValueError` naming it; test `test_compute_returns_raises_on_nan_final_vol` in `tests/unit/test_engine.py` (and `test_costs_on_store_backtest_raises_for_sp500_micro`, marker `pysystemtrade`). With costs off nothing is deflated and nothing raises.
+**Effect on results:** None on the 55 recipes (regression 55 of 55 unchanged): none of them has a NaN final vol; the guard only stops runs the original would have continued with a dropped instrument.
 
 ### MIG-001 - pandas-3 migrations (group)
 **Location:** throughout `legacy/afts_original/`.

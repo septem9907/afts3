@@ -1,2 +1,0 @@
-# Pair every notebook with a py:percent script (edit either one; jupytext syncs them).
-formats = "ipynb,py:percent"

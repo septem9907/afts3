@@ -1,0 +1,12 @@
+# Parity case p1-ewmac (spec S§5.1): SP500_micro, one rule EWMAC 16/64, no
+# buffering, fixed capital, costs on. Read by tools/make_pst_parity.py.
+name: p1_ewmac
+capital: 1_000_000
+risk_target: 0.20
+idm: 1.0
+instruments:
+  SP500_micro: {weight: 1.0}
+rules:
+  - {rule: ewmac, fast_span: 16}
+fdm: 1.0
+position_management: {method: none}

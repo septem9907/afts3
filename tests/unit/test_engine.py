@@ -516,15 +516,39 @@ class _NaNLastPrice(FakeRepository):
         return frame
 
 
+def _held_by_stages(config, repo):
+    """``manage_positions``' output, without ``compute_returns``."""
+    inputs = prepare_inputs(config, repo)
+    universe = build_universe(config, inputs)
+    forecasts = compute_forecasts(config, inputs, universe)
+    positions = compute_positions(config, inputs, forecasts)
+    return manage_positions(config, inputs, positions)
+
+
 def test_nan_last_price_without_penalty_still_trades():
-    held = run_backtest(_optimised(), _NaNLastPrice()).traded_positions
-    assert (held != 0).any().all()
+    """The optimiser trades without a penalty when the final vol is NaN."""
+    held = _held_by_stages(_optimised(), _NaNLastPrice())
+    assert all((series != 0).any() for series in held.values())
+
+
+def test_compute_returns_raises_on_nan_final_vol():
+    cfg = _optimised()
+    assert cfg.costs_enabled
+    repo = _NaNLastPrice()
+    inputs = prepare_inputs(cfg, repo)
+    held = _held_by_stages(cfg, repo)
+    with pytest.raises(ValueError, match=r"'AAA'.*cost_per_contract.*final vol"):
+        compute_returns(cfg, inputs, held)
+    free = compute_returns(cfg.with_updates(costs_enabled=False), inputs, held)
+    assert free["AAA"].notna().any()  # costs off: no deflated cost, no error
 
 
 def test_nan_costs_with_penalty_raise():
     cfg = _optimised(cost_multiplier=10)
-    with pytest.raises(ValueError, match=r"'AAA'.*cost_per_contract"):
-        run_backtest(cfg, _NaNLastPrice())
+    # stop at manage_positions: the optimiser's own guard (`_unit_cost`), not the one
+    # of `compute_returns`
+    with pytest.raises(ValueError, match=r"'AAA'.*cost_multiplier is 10.*cost_per"):
+        _held_by_stages(cfg, _NaNLastPrice())
 
 
 def test_tracking_error_buffer_trades_less(fake_repo):

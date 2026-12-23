@@ -29,10 +29,11 @@ dev = [
     "pytest-cov",
     "nbmake",
     "jupyterlab",
-    "jupytext",
     "black",
     "isort",
     "ruff",
+    "mypy",
+    "pandas-stubs",
 ]
 
 [tool.pytest.ini_options]
@@ -41,6 +42,8 @@ markers = [
     "unit: fast isolated unit tests",
     "regression: golden-master regression tests against the original code",
     "integration: tests touching the filesystem or several modules",
+    "parity: AFTS3 against committed pysystemtrade parity fixtures (no checkout needed)",
+    "pysystemtrade: needs the sibling checkout; skipped unless AFTS3_PST_ROOT is set",
 ]
 filterwarnings = [
     "error::FutureWarning:afts3",
@@ -57,6 +60,35 @@ profile = "black"
 line_length = 88
 src_paths = ["src", "tests"]
 extend_skip = ["legacy", "book"]
+
+# Checked without errors; add a package once it is clean, never remove one.
+[tool.mypy]
+files = [
+    "src/afts3/analytics",
+    "src/afts3/book",
+    "src/afts3/config",
+    "src/afts3/integrations",
+    "src/afts3/risk",
+    "src/afts3/trading",
+    "src/afts3/__init__.py",
+    "src/afts3/chapters.py",
+    "src/afts3/cli.py",
+    "src/afts3/constants.py",
+    "src/afts3/instruments.py",
+    "src/afts3/log.py",
+    "src/afts3/timeseries.py",
+]
+python_version = "3.12"
+follow_imports = "silent"
+check_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_defs = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+
+[[tool.mypy.overrides]]
+module = ["scipy.*", "yaml"]
+ignore_missing_imports = true
 
 [tool.ruff]
 line-length = 88

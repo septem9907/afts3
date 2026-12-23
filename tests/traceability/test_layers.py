@@ -11,6 +11,7 @@ _ALL = {
 }  # fmt: skip
 ALLOWED: dict[str, set[str]] = {
     "constants": set(),
+    "log": set(),
     "timeseries": {"constants"},
     "instruments": {"constants", "timeseries"},
     "data": {"constants", "instruments", "timeseries"},
@@ -25,12 +26,16 @@ ALLOWED: dict[str, set[str]] = {
     },
     "reporting": {"constants", "analytics", "timeseries"},
     # engine takes a StrategyConfig (Task 6), so backtest may import config.models
-    "backtest": (_ALL - {"backtest"}) | {"config"},
+    "backtest": (_ALL - {"backtest"}) | {"config", "log"},
     "config": {"constants", "instruments", "forecasts", "trading", "timeseries"},
     "chapters": _ALL | {"config", "reporting"},
+    # answer checks and plot style for the notebooks; nothing in the package imports it
+    "book": set(),
+    # edge package: may read the core and the Parquet repository, nothing imports it
+    "integrations": _ALL | {"config"},
 }  # fmt: skip
 PARQUET = "afts3.data.parquet"
-PARQUET_USERS = {"chapters", "cli"}
+PARQUET_USERS = {"chapters", "cli", "integrations"}
 ANY = "cli"
 
 
@@ -48,7 +53,10 @@ def violations_for(pairs) -> list[str]:
             and mod != PARQUET
             and layer not in PARQUET_USERS
         ):
-            out.append(f"{mod} ({layer}) imports {target}: only chapters and cli may")
+            out.append(
+                f"{mod} ({layer}) imports {target}: "
+                "only chapters, cli and integrations may"
+            )
             continue
         if layer in (ANY, "__root__") or target_layer == "__root__":
             continue
@@ -90,7 +98,7 @@ def test_every_existing_module_has_known_layer():
     assert unknown == set()
 
 
-def test_only_chapters_and_cli_import_parquet():
+def test_only_chapters_cli_and_integrations_import_parquet():
     pairs = [
         ("afts3.backtest.engine", "afts3.data.parquet"),
         ("afts3.data.repository", "afts3.data.parquet"),
@@ -99,6 +107,37 @@ def test_only_chapters_and_cli_import_parquet():
     assert len(violations_for(pairs)) == 3
     assert violations_for([("afts3.chapters.ch04", "afts3.data.parquet")]) == []
     assert violations_for([("afts3.cli", "afts3.data.parquet")]) == []
+    repository = "afts3.integrations.pysystemtrade.repository"
+    assert violations_for([(repository, "afts3.data.parquet")]) == []
     src = "from afts3.data.parquet import ParquetRepository\n"
     found = afts3_imports_in_source("afts3.risk.vol", src)
     assert len(violations_for([("afts3.risk.vol", t) for t in found])) == 1
+
+
+def test_integrations_layer_rules():
+    pst = "afts3.integrations.pysystemtrade"
+    violating = [
+        ("afts3.backtest.engine", pst),
+        ("afts3.data.parquet", pst + ".repository"),
+        (pst + ".x", "afts3.reporting.report"),
+        (pst + ".x", "afts3.chapters"),
+    ]
+    for pair in violating:
+        assert len(violations_for([pair])) == 1, pair
+    allowed = [
+        (pst + ".repository", "afts3.data.parquet"),
+        (pst + ".x", "afts3.config.models"),
+        ("afts3.cli", pst),
+    ]
+    for pair in allowed:
+        assert violations_for([pair]) == [], pair
+
+
+def test_no_core_layer_may_import_integrations():
+    offenders = [
+        layer
+        for layer, allowed in ALLOWED.items()
+        if layer != "integrations" and "integrations" in allowed
+    ]
+    assert offenders == []
+    assert "integrations" in ALLOWED

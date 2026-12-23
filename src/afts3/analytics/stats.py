@@ -4,9 +4,9 @@ Performance statistics for percentage returns.
 """  # noqa: E501
 
 from enum import Enum
+from statistics import NormalDist
 
 import pandas as pd
-from scipy.stats import norm
 
 from afts3.constants import (
     BUSINESS_DAYS_IN_YEAR,
@@ -34,7 +34,9 @@ _RESAMPLE_RULES = {Frequency.YEAR: "YE", Frequency.WEEK: "7D", Frequency.MONTH: 
 
 QUANT_PERCENTILE_EXTREME = 0.01
 QUANT_PERCENTILE_STD = 0.3
-NORMAL_DISTR_RATIO = norm.ppf(QUANT_PERCENTILE_EXTREME) / norm.ppf(QUANT_PERCENTILE_STD)
+NORMAL_DISTR_RATIO = NormalDist().inv_cdf(QUANT_PERCENTILE_EXTREME) / (
+    NormalDist().inv_cdf(QUANT_PERCENTILE_STD)
+)
 
 
 def calculate_stats(

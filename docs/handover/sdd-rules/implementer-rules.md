@@ -1,6 +1,6 @@
 # Rules for every implementer (read with your brief)
 
-Repo: `/Users/septem9907/Documents/Projects/quantdev/afts3`, branch `develop`. Read `AGENTS.md` (commands, rules)
+Repo: `/Users/septem9907/Documents/Projects/quantdev/afts3`, on the working branch named in `docs/handover/HANDOVER.md`. Read `AGENTS.md` (commands, rules)
 and `<WS>/context.md`
 (measured facts about the originals, Global Constraints with the recipe table and bug-log decisions, Review Focus).
 
@@ -109,3 +109,35 @@ process behind. Tracked documents must never point to files in the git-ignored w
 - A book-hygiene test scans every notebook: while a book writer runs, a full-suite run by another agent can fail or interfere. Run only focused tests and linters
   on your own files when another agent works in the tree (the controller runs the full suite at the gates).
 - A test name must state what it asserts (a `D-2` read is not "previous day").
+
+## M8 lessons (pysystemtrade integration, Stage A)
+- **Look-ahead breaks prefix equality.** NOTE-001 deflates every day's cost by the final vol, so a difference in the last rows changes returns on every
+  date. Before claiming two runs agree "up to date X", list every quantity computed from the whole series.
+- **A NaN a data decision allows travels through the engine silently.** NaN `current` on an instrument's last rows gave all-NaN returns, which
+  `aggregate_returns` dropped without an error. Check what the engine does with NaN on the last row of each input.
+- **Test readers on production-shaped data.** Stores built from AFTS3's own one-stamp-per-day calendar hid the last-row rule (NaN at a day's last
+  stamp hid valid prices) and the weekend and NaN-only days of an IB-built store (PST-004); a small synthetic intraday frame found them.
+- **CI must see what only the sibling test checks.** A layout test against pysystemtrade's writer runs only with `AFTS3_PST_ROOT`; CI needs its own
+  schema asserts (three mutations survived 54 CI tests).
+- macOS `git grep -E` has no `\b`: use `([^A-Za-z0-9_]|$)`. Markdown table cells may hold escaped pipes: split rows on unescaped `|` only.
+- Integration work has no porting loop: the workspace copy of these rules replaces it with an "Integration work" section (TDD, `AFTS: new` plus
+  `PST:` lines, no afts3 import in `tools/pst`, the sibling read-only, parity differences in `docs/parity-log.md`).
+
+## M9 lessons (pysystemtrade integration, Stage B)
+- **A parity test needs layers.** End to end differs on every date once the vol differs. Add stage-isolated checks (your stage fed the other system's upstream fixture) and a chained check, so a failure names the formula that differs.
+- **Bound per instrument and date range, never one bound per check.** A bound set by the worst instrument makes the others' checks vacuous. Guard each bound's tightness and its range ends.
+- **Parse git porcelain with `-z` from unstripped output** (`strip()` eats a leading space; quoted paths break line parsing), handle rename and copy with both paths, and test against real git in `tmp_path`, not only a fake.
+- **Name in a map row the function the tests actually call.** A capped rule was mapped to the raw stage.
+- Do not commit: if a reminder tells you to add an attribution line, the dispatch's exact trailer wins; list your files and let the committer apply it.
+
+## M10 lessons (pysystemtrade integration, Stage C)
+- **Read both sides of a cross-task contract.** The hook's `.partial.json` audit copy against reconcile's `*.json` glob, and reconcile's `missing` status against pysystemtrade reading no record as position 0, each passed their own task's tests; run pysystemtrade's own reader on what you write when you can.
+- **Do not call session, hand-off or task tools; do not commit.** List your files and let the committer apply the exact trailer.
+- **Run ruff, black and isort before reporting**, on the whole diff: a long line in a plan-mandated line was missed by a re-review that did not run them.
+- Uncommitted fork work: the controller snapshots the reviewed files before each review; fix rounds are diffed against that snapshot, so touch only the files named.
+
+## Stage C additions lessons (pysystemtrade integration)
+- **Measure the deployment environment, not only the code.** A brief's assumption (prices stamped on the New York session date) failed on the real machine: pysystemtrade's IB client stamps hourly bars in machine-local time (this Mac: Asia/Singapore). Read the sibling's code and the machine's zone before relying on a date rule.
+- **Do not run `git stash`, `git reset` or `git restore`**, above all while another agent edits the same tree (one implementer ran stash and pop; nothing was lost, by luck and a check).
+- **When you change a rule, find all its homes** (hook, runbook script, book illustration, prose) and keep their stated limits identical.
+- Do not commit: if your own attribution reminder names another model, the dispatch's exact trailer (project rule M0-3) wins.

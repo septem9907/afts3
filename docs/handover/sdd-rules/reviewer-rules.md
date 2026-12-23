@@ -85,3 +85,34 @@ process behind. Tracked documents must never point to files in the git-ignored w
 - A review may run beside the next implementer when their files are disjoint (Task 1's review beside Task 2; Task 5's review beside Task 6's writer).
 - Check each report change against a rendered report (`afts3 chapter <id> --out`), not only the unit tests; look at odd values (NaT, None, pd.NA, bool).
 - Scoped re-reviews by Haiku suffice for wording; the controller may check a two-line fix from the diff and say so in the ledger.
+
+## M8 lessons (pysystemtrade integration, Stage A)
+- **Look-ahead breaks prefix equality.** NOTE-001 deflates every day's cost by the final vol, so a difference in the last rows changes returns on every
+  date. Before claiming two runs agree "up to date X", list every quantity computed from the whole series.
+- **A NaN a data decision allows travels through the engine silently.** NaN `current` on an instrument's last rows gave all-NaN returns, which
+  `aggregate_returns` dropped without an error. Check what the engine does with NaN on the last row of each input.
+- **Test readers on production-shaped data.** Stores built from AFTS3's own one-stamp-per-day calendar hid the last-row rule (NaN at a day's last
+  stamp hid valid prices) and the weekend and NaN-only days of an IB-built store (PST-004); a small synthetic intraday frame found them.
+- **CI must see what only the sibling test checks.** A layout test against pysystemtrade's writer runs only with `AFTS3_PST_ROOT`; CI needs its own
+  schema asserts (three mutations survived 54 CI tests).
+- macOS `git grep -E` has no `\b`: use `([^A-Za-z0-9_]|$)`. Markdown table cells may hold escaped pipes: split rows on unescaped `|` only.
+- Integration work has no porting loop: the workspace copy of these rules replaces it with an "Integration work" section (TDD, `AFTS: new` plus
+  `PST:` lines, no afts3 import in `tools/pst`, the sibling read-only, parity differences in `docs/parity-log.md`).
+
+## M9 lessons (pysystemtrade integration, Stage B)
+- **Mutate each bound of a parity or tolerance test, per instrument.** One shared bound hid vacuous checks (zero, half or negated carry passed on one instrument); move each range start and end and expect a failure.
+- **Check that parity layers can tell formulas apart:** an end-to-end layer that only compares the vol proves nothing for later stages; look for the isolated and chained layers and what they stop at.
+- **Verify git-parsing code against real git** (`-z`, renames, quoted paths), not only the fake the tests use.
+- **Check each map row against the function the tests call**, and each claim in a parity entry against a measurement ("not measured" is an acceptable answer; an unmeasured classification is not).
+- **Re-run the whole-stage review from a clean clone**, and regenerate the fixtures from the code to prove they reproduce.
+
+## M10 lessons (pysystemtrade integration, Stage C)
+- **Run ruff, black and isort in every re-review**, scoped or not; a scoped re-review that skipped them missed an E501.
+- **Run pysystemtrade's own reader end to end** (the order generator on a real Parquet store) on what the hook writes; it gave the strongest evidence of the stage. Contracts between tasks (a file name and a glob; a status and the other system's default for no record) show only when one reviewer reads both sides.
+- For uncommitted fork work, review against the controller's snapshot diff; a read-only role writes nothing into the checkouts (scratch files go to the scratchpad).
+- If your dispatch prompt looks truncated, report it and stop.
+
+## Stage C additions lessons (pysystemtrade integration)
+- **Measure the deployment environment against the brief's assumptions.** The Opus reviewer of Task 18 read pysystemtrade's IB client and the machine's zone and ran the real functions in a scratch run: the check passed a store one session stale. Fixtures that share the brief's assumption (stamps on the session date) cannot show it.
+- **Compare every home of one rule.** The hook, the runbook script, the book illustration and the prose had drifted in their stated limits; the whole-change review found it by reading them side by side. List the homes, then compare limits, scope and examples.
+- Uncommitted fork work is reviewed through the controller's snapshot diff (`fork-diff.sh SNAPDIR OUTFILE`); check that commit trailers carry the Opus line.

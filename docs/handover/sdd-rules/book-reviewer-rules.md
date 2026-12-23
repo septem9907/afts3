@@ -1,7 +1,6 @@
 # Rules for every book-notebook reviewer
 
-You review two new notebooks of the AFTS3 Book (jupytext `.py` sources in the diff; `.ipynb` files are excluded
-from the diff but listed in the stat) plus their solutions and the README/glossary/pointer updates. Task-scoped
+You review two new notebooks of the AFTS3 Book (the `.ipynb` files are in the diff, without outputs) plus their solutions and the README/glossary/pointer updates. Task-scoped
 gate. Read-only: never modify files, the index, HEAD or branches. No subagents. **Run the
 notebooks and solutions on a scratch copy outside the repo** (that is how the M4 and M5 errors were found): compare the prose with the
 output, and test that each exercise's unrestricted or naive answer fails its check.
@@ -56,3 +55,13 @@ Output — begin directly with:
 - Check that `check_close` failure messages reveal neither the expected value nor, for arrays, which element is wrong or by how much.
 - Execute notebooks in scratch copies; re-executing after a fix round is required, and a stray cell marker or a stale sentence is a typical fix-round regression.
 - The book-hygiene test scans every notebook: do not run the full suite while a book writer works in the tree.
+
+## M9 lessons (pysystemtrade integration, Stage B)
+- Compare every PST id, range and number in a notebook with the final parity log and tests; a draft written before the last fix round names stale ids ("PST-005 to PST-015") and stale causes.
+- Attempt each exercise with the naive answer (a constant of 1.0, a copied table) and confirm the check fails it; check that one planted setting is actually excluded, not only one of several.
+- After a fix round re-execute the notebook: a stray `# ` can turn a bullet into a heading, and "two layers" survives when the text now has three.
+
+## M10 lessons (pysystemtrade integration, Stage C)
+- Compare every claim about the hook, the guard and reconcile with the code at the final commit, not the draft's: the stale claims of Stage C were all about checks added in a later fix round.
+- Try each exercise's naive answer (copying a printed table, a guessed constant, indexing the notebook's own variable) and confirm the check fails it; re-execute after every fix round.
+- Check that the notebook and its solution still agree after the fix.

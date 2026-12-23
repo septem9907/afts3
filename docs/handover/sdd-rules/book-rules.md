@@ -1,16 +1,16 @@
 # Rules for every book-notebook writer
 
-Repo `/Users/septem9907/Documents/Projects/quantdev/afts3`, branch `develop`. You write two notebooks of the AFTS3
+Repo `/Users/septem9907/Documents/Projects/quantdev/afts3`, on the working branch named in `docs/handover/HANDOVER.md`. You write two notebooks of the AFTS3
 Book plus their solutions. The book is the owner's main learning tool: writing quality matters as much as code.
 
 ## Read first
-- `book/README.md` (naming, exercises/checks, jupytext pairing, index table you must extend).
+- `book/README.md` (naming, exercises/checks, editing, index table you must extend).
 - Spec template: `docs/spec/spec-afts3.md` §10.1–10.2 (sections: Where this comes from · Why this matters ·
   Learning objectives & prerequisites · Intuition first · The maths, explained · Build it yourself · The library way
   · Experiment · Pitfalls · Recap, glossary terms, further reading).
-- Style models (read fully before writing): `book/06_3_costs_and_buffering.py` and its solution
-  `book/solutions/06_3_costs_and_buffering_solution.py`; also skim `book/03_4_forecasts_scaling_capping.py`.
-- Helpers: `book/_helpers.py` (plot styling/display only — no trading logic), `book/_checks.py`
+- Style models (read fully before writing): `book/06_3_costs_and_buffering.ipynb` and its solution
+  `book/solutions/06_3_costs_and_buffering_solution.ipynb`; also skim `book/03_4_forecasts_scaling_capping.ipynb`.
+- Helpers: `afts3.book.helpers` (plot styling/display only — no trading logic), `afts3.book.checks`
   (`check_close`, `check_true`). `tests/unit/test_book_hygiene.py` enforces book rules — read it.
 - The code you teach: the relevant modules in `src/afts3/` and recipes (`afts3.chapters.run_recipe("<id>")`),
   `docs/bug-log.md` entries named in your brief (link to them by ID), `docs/chapter-map.md`.
@@ -65,18 +65,16 @@ Book plus their solutions. The book is the owner's main learning tool: writing q
 - Counts or dates in the bug log may come from another sample than yours: compute yours, and say why they differ.
 
 ## Mechanics
-- Write the `.py` (jupytext py:percent) first, then `uv run jupytext --sync book/<name>.py` (and the same for the
-  solution) to create/update the `.ipynb`. Commit-ready notebooks have no outputs (`nbstripout`-clean; jupytext
-  sync produces output-free notebooks — verify with `uv run nbstripout --verify` if available, else check that no
-  `"outputs": [` entries are non-empty).
+- Write the `.ipynb` files directly; `book/` holds no `.py` files (owner decision, 2026-12-24). Commit-ready notebooks
+  have no outputs and `execution_count: null`; `tests/unit/test_book_hygiene.py` checks the outputs.
 - Exercises: answer variable `= None  # TODO`, followed by a check cell (`check_close` / `check_true`) that
   passes with ⏳ when None. The solution notebook is the same notebook with answers filled in (follow the style
   model's solution: it may be shorter, but every exercise answered and checked).
 - Plots via matplotlib with `_helpers` styling; no `matplotlib.use`; notebooks must run headless.
 - Runtime: each notebook should execute in well under a minute (reuse one `run_recipe` result; avoid re-running
   backtests in loops unless small).
-- Verify: `uv run pytest --nbmake book/<nn>_*.ipynb book/solutions/<nn>_*.ipynb` (use `*.ipynb` globs, never
-  `*.py`), `uv run pytest tests/unit/test_book_hygiene.py -q`.
+- Verify: `uv run pytest --nbmake book/<nn>_*.ipynb book/solutions/<nn>_*.ipynb`,
+  `uv run pytest tests/unit/test_book_hygiene.py -q`.
 - Update: `book/README.md` index rows (format of existing rows), `book/glossary.md` (alphabetical, existing
   format), the previous notebook's "Next" pointer (and any "coming later" mention of your notebooks elsewhere in
   `book/` — grep for it).
@@ -137,4 +135,13 @@ one-line test summary, concerns, proposed commit subject.
 - **`check_close` no longer reveals the expected value** (owner decision 2026-11-27); a failure says only that the value is off (arrays: no largest-difference
   hint either, since one wrong element would then be solvable). Do not promise an expected value in the prose or the README.
 - A standard error or an "exact" claim is conservative or exact only if you computed which; say "conservative" where the formula assumes more than the data do.
-- A stray `# %% [markdown]` glued to prose breaks the cell split: check the `.py` source and the `.ipynb` cell list after every edit.
+
+## M9 lessons (pysystemtrade integration, Stage B)
+- A notebook that reads a parity log must follow its final entries: re-read the log and the parity tests after the last fix round and align ids, layers (end to end, stage-isolated, chained) and classes.
+- Say what a check does not prove (the end-to-end layer compares only the vol; the chain stops at the buffered position) instead of calling it a full proof; do not claim what the log does not state.
+- Give exercises on one shared case with the settings stated, and make the planted difference something no naive answer can read off the output above.
+
+## M10 lessons (pysystemtrade integration, Stage C)
+- **Write after the code you describe is reviewed.** Writers dispatched while a code fix round ran described the old hook (no price or config hash check; nothing refusing a dropped instrument); re-read the hook, runbook and reconcile after the last fix round, or expect the book review to re-align you.
+- Say what a printed report does and does not show (reconcile reads no record as position 0 and marks it unrecorded); do not claim a check the hook does not make, and keep hook and guard code as labelled illustrations when they cannot run without IB.
+- Pick exercise data so the planted difference cannot be read from the setup cell or the sweep table printed above.

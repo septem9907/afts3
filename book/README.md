@@ -41,12 +41,13 @@ New words are defined where they first appear and collected in the [glossary](gl
 uv run pytest --nbmake book book/solutions
 ```
 
-## Notebooks and `.py` files (jupytext)
+## Editing notebooks
 
-Every `.ipynb` is paired with a `.py` file in the `py:percent` format (see
-`jupytext.toml`). The `.py` file is easy to diff and review; the `.ipynb` is what you open
-in Jupyter. Edit either one and run `uv run jupytext --sync book/<name>.py` to update the
-other. Notebooks are committed **without outputs**, so run them yourself to see the results.
+Edit the `.ipynb` files in Jupyter; there are no `.py` copies. Notebooks are committed **without outputs**, so
+run them yourself to see the results, and clear them before you commit ("Restart Kernel and Clear Outputs of
+All Cells", then save). A test refuses a notebook with outputs.
+
+The answer checks and the plot style that every notebook imports are in the package, in `afts3.book`.
 
 ## Index
 
@@ -108,3 +109,8 @@ other. Notebooks are committed **without outputs**, so run them yourself to see 
 | 09.1 | [Running AFTS3 as an application](09_1_running_afts3.ipynb) | — | the application layer is new (`afts3.cli`, `afts3.config`, `afts3.reporting`) |
 | 09.2 | [Overfitting, look-ahead and how to trust a backtest](09_2_trusting_a_backtest.ipynb) | whole book | — (look-ahead cases of `chapter5.py`, `chapter15.py`, `chapter16.py`, `chapter25objects_and_functions.py`, `chapter26.py`) |
 | 09.3 | [Paper trading and operations; what Interactive Brokers and pysystemtrade add, and the book wrap-up](09_3_paper_trading_and_operations.ipynb) | whole book | — (operations and checks are new in `afts3`; formulas of `chapter2.py` and `chapter8.py` reused) |
+| **Part X** | **From backtest to broker** | | |
+| 10.1 | [One instrument, many contracts; how pysystemtrade stores prices](10_1_one_instrument_many_contracts.ipynb) | — | — (the bridge `afts3.integrations.pysystemtrade` is new in `afts3`; data model of pysystemtrade, parity entries PST-001 to PST-004) |
+| 10.2 | [Two systems, one strategy; how to read the parity log](10_2_two_systems_one_strategy.ipynb) | — | — (the comparison of `afts3` with pysystemtrade is new; parity entries PST-005 onwards, fixtures in `tests/fixtures/parity/`) |
+| 10.3 | [The production loop; how the hook asks AFTS3 for targets](10_3_the_production_loop.ipynb) | — | — (the P3 production slice is new in `afts3`: `afts3.backtest.targets`, `afts3.integrations.pysystemtrade.targets_file`, `afts3 pst positions`; the paper config `examples/configs/pst_paper_trend_carry.yaml`) |
+| 10.4 | [Paper trading safely; the guard, the daily reconciliation, the failure modes and what a short history means](10_4_paper_trading_safely.ipynb) | — | — (the reconciliation `afts3.integrations.pysystemtrade.reconcile` and `afts3 pst reconcile` are new in `afts3`; spec concerns C1, C4, C9; NOTE-030, PST-004) |

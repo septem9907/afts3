@@ -157,13 +157,14 @@ step with the code.
 ## Continuous integration
 
 `.github/workflows/ci.yml` runs the three linters (`ruff`, `black`, `isort`),
-`uv run pytest -q` and the book (`uv run pytest --nbmake book book/solutions`) on pushes
-and pull requests to `develop`. It needs a GitHub remote to run; the same commands run
-locally.
+`uv run pytest -q` (on Python 3.12 and 3.13) on every push (to any branch or tag), and on pull
+requests to `develop`. The book job (`uv run pytest --nbmake book book/solutions`) runs on
+pull requests and on pushes to `develop`. A newer commit cancels the older run of the same
+branch and event. It needs a GitHub remote to run; the same commands run locally.
 
 ## The book
 
-`book/` holds the notebooks (jupytext `.py` + `.ipynb` pairs) and `book/solutions/`. Start
+`book/` holds the notebooks and `book/solutions/` their solutions. Start
 with [book/README.md](book/README.md) and run `uv run jupyter lab`.
 
 ## Documentation
@@ -171,10 +172,15 @@ with [book/README.md](book/README.md) and run `uv run jupyter lab`.
 - Architecture: [docs/architecture.md](docs/architecture.md)
 - Intent: [docs/intent/intent-afts3.md](docs/intent/intent-afts3.md)
 - Spec: [docs/spec/spec-afts3.md](docs/spec/spec-afts3.md)
-- Roadmap: [docs/plan/plan-afts3.md](docs/plan/plan-afts3.md)
+- Plans, one folder per intent: [docs/plan/README.md](docs/plan/README.md)
 - Bug log: [docs/bug-log.md](docs/bug-log.md); chapter map (original function to new
   location): [docs/chapter-map.md](docs/chapter-map.md)
-- Handover and working method: [docs/handover/HANDOVER.md](docs/handover/HANDOVER.md)
+- Parity log (differences between AFTS3 and pysystemtrade): [docs/parity-log.md](docs/parity-log.md);
+  pysystemtrade map (AFTS3 concept to module, class or config key):
+  [docs/pysystemtrade-map.md](docs/pysystemtrade-map.md)
+- Current state, next steps and working method: [docs/handover/HANDOVER.md](docs/handover/HANDOVER.md);
+  numbered decisions: [docs/rulings.md](docs/rulings.md)
+- Setting up Interactive Brokers for paper trading: [docs/runbooks/ib-setup.md](docs/runbooks/ib-setup.md)
 - Agent guide: [AGENTS.md](AGENTS.md)
 
 ## Limitations
